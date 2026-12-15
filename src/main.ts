@@ -130,10 +130,47 @@ function main(): void {
     }
   };
 
+  const tryEnterMobileFullscreen = (): void => {
+    if (!isMobileTouch()) return;
+    const doc = document as Document & { webkitFullscreenElement?: Element };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      tryLockLandscape();
+      return;
+    }
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (el.requestFullscreen) {
+        el.requestFullscreen({ navigationUI: 'hide' })
+          .then(tryLockLandscape)
+          .catch(tryLockLandscape);
+      } else if (el.webkitRequestFullscreen) {
+        Promise.resolve(el.webkitRequestFullscreen())
+          .then(tryLockLandscape)
+          .catch(tryLockLandscape);
+      } else {
+        tryLockLandscape();
+      }
+    } catch {
+      tryLockLandscape();
+    }
+  };
+
+  window.addEventListener(
+    'pointerup',
+    (e) => {
+      if (!isMobileTouch()) return;
+      if (e.target instanceof Element && e.target.closest('a')) return;
+      tryEnterMobileFullscreen();
+    },
+    { passive: true }
+  );
+
   const startRace = (): void => {
     if (phase !== 'title') return;
     closeInfoModal();
-    tryLockLandscape();
+    tryEnterMobileFullscreen();
     audio.unlock();
     phase = 'countdown';
     countdownTimer = 3.2;
@@ -142,6 +179,7 @@ function main(): void {
   };
 
   const restartRace = (): void => {
+    tryEnterMobileFullscreen();
     racers = createInitialRacers();
     player = racers.find((r) => r.isPlayer)!;
     sim.reset();
