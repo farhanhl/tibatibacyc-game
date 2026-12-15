@@ -541,56 +541,35 @@ canvas#game {
   pointer-events: none;
 }
 
-@media (hover: none) and (pointer: coarse) {
-  #touch {
-    display: block;
-  }
-  #help {
-    display: none;
-  }
-  .hud-dash,
-  .hud-timer {
-    bottom: 84px;
-  }
-  .touch-left,
-  .touch-right {
-    bottom: 14px;
-  }
-  #touch button {
-    height: 54px;
-    min-width: 56px;
-  }
-}
-
 .touch-left {
   position: absolute;
-  left: 18px;
-  bottom: 22px;
-  display: flex;
-  gap: 12px;
-  pointer-events: auto;
-}
-
-.touch-right {
-  position: absolute;
-  right: 18px;
-  bottom: 22px;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
   display: flex;
   gap: 10px;
   pointer-events: auto;
 }
 
+.touch-right {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
 #touch button {
-  height: 60px;
-  min-width: 60px;
-  padding: 0 14px;
+  height: 52px;
+  min-width: 54px;
+  padding: 0 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--panel);
   backdrop-filter: blur(8px);
   color: var(--fg);
   font-family: var(--font-display);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -727,12 +706,128 @@ canvas#game {
   margin-top: 0.4rem;
 }
 
-@media (max-width: 780px) {
+@media (hover: none) and (pointer: coarse), (max-height: 500px), (max-width: 860px) {
+  #touch {
+    display: block;
+  }
   #help {
     display: none;
   }
+  .hud-brand {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    padding: 5px 9px;
+    gap: 7px;
+    max-width: 34vw;
+  }
+  .hud-logo {
+    width: 24px;
+    height: 24px;
+  }
+  .hud-brand strong {
+    font-size: 0.76rem;
+    white-space: nowrap;
+  }
+  #district-label {
+    font-size: 0.54rem;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 24vw;
+  }
+  #lap-label {
+    font-size: 0.58rem;
+  }
+  .hud-top-center {
+    top: max(8px, env(safe-area-inset-top));
+    padding: 4px 12px;
+    gap: 3px;
+  }
+  #pos-rank {
+    font-size: 1.32rem;
+  }
+  .rank-wrap small {
+    font-size: 0.68rem;
+  }
+  .progress-track {
+    width: 108px;
+    height: 3px;
+  }
+  .hud-top-right {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    gap: 6px;
+  }
+  .hud-actions {
+    gap: 5px;
+  }
+  .hud-actions button {
+    width: 30px;
+    height: 30px;
+  }
+  .hud-actions svg {
+    width: 14px;
+    height: 14px;
+  }
   .minimap-box {
-    width: 82px;
-    height: 82px;
+    width: 66px;
+    height: 66px;
+    padding: 4px;
+  }
+  #toast {
+    top: 56px;
+    padding: 4px 12px;
+    font-size: 0.74rem;
+  }
+  #countdown {
+    font-size: clamp(3rem, 10vw, 4.4rem);
+  }
+  .touch-left {
+    left: max(10px, env(safe-area-inset-left));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  .touch-right {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+  #touch button {
+    height: 44px;
+    min-width: 46px;
+    padding: 0 10px;
+    font-size: 0.72rem;
+  }
+  .hud-dash {
+    left: max(10px, env(safe-area-inset-left));
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 52px);
+    padding: 5px 9px;
+    gap: 4px;
+  }
+  .telemetry-row {
+    gap: 10px;
+  }
+  .metric strong {
+    font-size: 1.12rem;
+  }
+  .metric small,
+  .stamina-tag {
+    font-size: 0.58rem;
+  }
+  .stamina-track {
+    width: 84px;
+    height: 4px;
+  }
+  .hud-timer {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 52px);
+    padding: 5px 9px;
+  }
+  #timer {
+    font-size: 0.96rem;
+  }
+  #gap {
+    font-size: 0.56rem;
   }
 }
