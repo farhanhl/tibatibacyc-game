@@ -1,0 +1,754 @@
+import * as THREE from 'three';
+import { CityLife } from './traffic';
+import { CityTrack, ROAD_HALF_WIDTH } from './track';
+import { DistrictInfo, RacerState, TrackSample } from './types';
+
+export const TOTAL_LAPS = 2;
+
+export interface RaceInput {
+  pedal: boolean;
+  brake: boolean;
+  steer: number; // -1..1
+  sprint: boolean;
+  hop: boolean;
+  bell: boolean;
+}
+
+export interface RaceCallbacks {
+  onBoostPad: () => void;
+  onCloseCall: (kind: 'cone' | 'moto' | 'car') => void;
+  onHop: () => void;
+  onLand: () => void;
+  onHopClear: () => void;
+  onBell: (reactedCount: number) => void;
+  onSidewalkHop: () => void;
+  onShortcutEnter: (name: string) => void;
+  onShortcutExit: (name: string) => void;
+  onSpeedBumpHit: () => void;
+  onSpeedBumpClear: () => void;
+  onHazardHit: () => void;
+  onTrafficBump: (kind: 'moto' | 'car') => void;
+  onOvertake: (newRank: number) => void;
+  onLap: (lap: number) => void;
+  onDistrictChange: (district: DistrictInfo) => void;
+  onFinish: (playerRank: number, finishTime: number) => void;
+}
+
+const NPC_ROSTER: Array<{
+  name: string;
+  jersey: string;
+  accent: string;
+  pace: number;
+  skill: number;
+  prefLat: number;
+}> = [
+  { name: 'Raka', jersey: '#2563eb', accent: '#dbeafe', pace: 16.75, skill: 0.92, prefLat: -6.4 },
+  { name: 'Nadia', jersey: '#06b6d4', accent: '#cffafe', pace: 16.35, skill: 0.88, prefLat: -4.4 },
+  { name: 'Bima', jersey: '#ff4da6', accent: '#ffd4eb', pace: 15.90, skill: 0.85, prefLat: -2.0 },
+  { name: 'Sari', jersey: '#ffd23f', accent: '#fff5c2', pace: 15.40, skill: 0.80, prefLat: 0.4 },
+  { name: 'Dito', jersey: '#9b6bff', accent: '#e2d4ff', pace: 14.90, skill: 0.76, prefLat: -5.4 },
+  { name: 'Kira', jersey: '#39e59c', accent: '#c9ffea', pace: 14.40, skill: 0.72, prefLat: 2.4 },
+  { name: 'Fajar', jersey: '#ff9248', accent: '#ffe1c8', pace: 13.95, skill: 0.68, prefLat: -3.2 },
+];
+
+export function createInitialRacers(): RacerState[] {
+  const racers: RacerState[] = [];
+  // Staggered 2x4 starting grid behind s = 0
+  // Player starts in P6 (index 5) for exciting early overtakes!
+  const gridSlots: Array<{ isPlayer: boolean; npcIdx: number }> = [
+    { isPlayer: false, npcIdx: 0 },
+    { isPlayer: false, npcIdx: 1 },
+    { isPlayer: false, npcIdx: 2 },
+    { isPlayer: false, npcIdx: 3 },
+    { isPlayer: false, npcIdx: 4 },
+    { isPlayer: true, npcIdx: -1 },
+    { isPlayer: false, npcIdx: 5 },
+    { isPlayer: false, npcIdx: 6 },
+  ];
+
+  gridSlots.forEach((slot, idx) => {
+    const row = Math.floor(idx / 2);
+    const col = idx % 2 === 0 ? -7.0 : -4.4; // Start on left green bike lane / left lane
+    const startS = -8 - row * 4.6;
+
+    if (slot.isPlayer) {
+      racers.push({
+        id: idx,
+        name: 'KAMU',
+        isPlayer: true,
+        jerseyColor: '#d64038',
+        accentColor: '#ffffff',
+        totalS: startS,
+        lat: col,
+        latVel: 0,
+        steerAngle: 0,
+        speed: 0,
+        stamina: 1.0,
+        lean: 0,
+        sprinting: false,
+        coasting: false,
+        drafting: false,
+        draftTargetId: -1,
+        boostTimer: 0,
+        wobbleTimer: 0,
+        pedalPhase: 0,
+        wheelAngle: 0,
+        hopY: 0,
+        hopVel: 0,
+        hopPitch: 0,
+        hopCooldown: 0,
+        shortcutId: -1,
+        shortcutS: 0,
+        shortcutLat: 0,
+        surfaceY: 0,
+        bellCooldown: 0,
+        finished: false,
+        finishTime: 0,
+        targetLat: col,
+        aiBasePace: 14.5,
+        aiLaneTimer: 0,
+        aiSkill: 1,
+        rank: idx + 1,
+      });
+    } else {
+      const npc = NPC_ROSTER[slot.npcIdx];
+      racers.push({
+        id: idx,
+        name: npc.name,
+        isPlayer: false,
+        jerseyColor: npc.jersey,
+        accentColor: npc.accent,
+        totalS: startS,
+        lat: col,
+        latVel: 0,
+        steerAngle: 0,
+        speed: 0,
+        stamina: 1.0,
+        lean: 0,
+        sprinting: false,
+        coasting: false,
+        drafting: false,
+        draftTargetId: -1,
+        boostTimer: 0,
+        wobbleTimer: 0,
+        pedalPhase: (idx * 0.9) % (Math.PI * 2),
+        wheelAngle: 0,
+        hopY: 0,
+        hopVel: 0,
+        hopPitch: 0,
+        hopCooldown: 0,
+        shortcutId: -1,
+        shortcutS: 0,
+        shortcutLat: 0,
+        surfaceY: 0,
+        bellCooldown: 0,
+        finished: false,
+        finishTime: 0,
+        targetLat: col,
+        aiBasePace: npc.pace,
+        aiLaneTimer: 1 + idx * 0.4,
+        aiSkill: npc.skill,
+        rank: idx + 1,
+      });
+    }
+  });
+
+  return racers;
+}
+
+const FIXED_DT = 1 / 120;
+
+export class RaceSimulation {
+  raceTime = 0;
+  private lastPlayerRank = 6;
+  private lastPlayerLap = 1;
+  private lastDistrictId = 0;
+
+  private readonly tmpSample: TrackSample = {
+    pos: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    slope: 0,
+  };
+
+  reset(): void {
+    this.raceTime = 0;
+    this.lastPlayerRank = 6;
+    this.lastPlayerLap = 1;
+    this.lastDistrictId = 0;
+  }
+
+  step(
+    racers: RacerState[],
+    input: RaceInput,
+    track: CityTrack,
+    cityLife: CityLife,
+    callbacks: RaceCallbacks,
+    dt: number
+  ): void {
+    const clamped = Math.min(dt, 0.05);
+    const substeps = Math.max(1, Math.ceil(clamped / FIXED_DT));
+    const stepDt = clamped / substeps;
+
+    for (let s = 0; s < substeps; s++) {
+      this.stepFixed(
+        racers,
+        s === 0 ? input : { ...input, hop: false, bell: false },
+        track,
+        cityLife,
+        callbacks,
+        stepDt
+      );
+    }
+  }
+
+  private stepFixed(
+    racers: RacerState[],
+    input: RaceInput,
+    track: CityTrack,
+    cityLife: CityLife,
+    callbacks: RaceCallbacks,
+    dt: number
+  ): void {
+    this.raceTime += dt;
+    const totalRaceDist = track.length * TOTAL_LAPS;
+
+    for (const h of track.hazards) {
+      if (h.hitCooldown > 0) h.hitCooldown = Math.max(0, h.hitCooldown - dt);
+      if (h.closeCallCooldown > 0) h.closeCallCooldown = Math.max(0, h.closeCallCooldown - dt);
+    }
+    for (const b of track.speedBumps) {
+      if (b.hitCooldown > 0) b.hitCooldown = Math.max(0, b.hitCooldown - dt);
+      if (b.clearCooldown > 0) b.clearCooldown = Math.max(0, b.clearCooldown - dt);
+    }
+
+    for (const r of racers) {
+      if (r.boostTimer > 0) r.boostTimer = Math.max(0, r.boostTimer - dt);
+      if (r.wobbleTimer > 0) r.wobbleTimer = Math.max(0, r.wobbleTimer - dt);
+      if (r.hopCooldown > 0) r.hopCooldown = Math.max(0, r.hopCooldown - dt);
+      if (r.bellCooldown > 0) r.bellCooldown = Math.max(0, r.bellCooldown - dt);
+
+      // Bunnyhop takeoff & vertical gravity
+      if (r.isPlayer && !r.finished && input.hop && r.hopY <= 0.01 && r.hopCooldown <= 0 && r.speed > 3.5) {
+        r.hopVel = 6.2;
+        r.hopY = 0.02;
+        r.stamina = Math.max(0, r.stamina - 0.06);
+        callbacks.onHop();
+      }
+      if (r.hopY > 0 || r.hopVel !== 0) {
+        r.hopVel -= 18.5 * dt;
+        r.hopY += r.hopVel * dt;
+        const targetPitch = -THREE.MathUtils.clamp(r.hopVel * 0.055, -0.14, 0.34);
+        r.hopPitch += (targetPitch - r.hopPitch) * 14 * dt;
+        if (r.hopY <= 0) {
+          r.hopY = 0;
+          r.hopVel = 0;
+          r.hopCooldown = 0.24;
+          if (r.isPlayer) callbacks.onLand();
+        }
+      } else {
+        r.hopPitch += (0 - r.hopPitch) * 16 * dt;
+      }
+
+      track.sampleRacerPose(r, this.tmpSample);
+      const wrappedS = ((r.totalS % track.length) + track.length) % track.length;
+
+      // Interactive Bicycle Bell ("Kring-Kring!")
+      if (r.isPlayer && !r.finished && input.bell && r.bellCooldown <= 0) {
+        r.bellCooldown = 0.65;
+        let reacted = cityLife.ringBell(wrappedS, track.getRacerLat(r), track);
+        for (const other of racers) {
+          if (other.id === r.id) continue;
+          const ds = other.totalS - r.totalS;
+          if (ds > 2.5 && ds < 22 && Math.abs(other.lat - r.lat) < 2.2) {
+            const dir = other.lat >= r.lat ? 1 : -1;
+            other.targetLat = THREE.MathUtils.clamp(other.lat + dir * 2.2, -7.4, 7.2);
+            reacted++;
+          }
+        }
+        callbacks.onBell(reacted);
+      }
+
+      // Drafting check: behind another cyclist OR behind a motorbike/car!
+      r.drafting = false;
+      r.draftTargetId = -1;
+      for (const other of racers) {
+        if (other.id === r.id) continue;
+        const ds = other.totalS - r.totalS;
+        if (ds > 2.8 && ds < 22 && Math.abs(other.lat - r.lat) < 2.35) {
+          r.drafting = true;
+          r.draftTargetId = other.id;
+          break;
+        }
+      }
+      if (!r.drafting) {
+        for (const v of cityLife.vehicles) {
+          let ds = v.s - wrappedS;
+          if (ds < 0) ds += track.length;
+          if (ds > 3.2 && ds < 20 && Math.abs(v.lat - r.lat) < v.halfWidth + 0.95) {
+            r.drafting = true;
+            break;
+          }
+        }
+      }
+
+      if (r.isPlayer && !r.finished) {
+        // Realistic Cycling Physics: Power / Drag / Grade / Rolling Resistance
+        const wantsSprint = input.sprint && r.stamina > 0.03;
+        r.sprinting = wantsSprint;
+        r.coasting = !input.pedal && !wantsSprint && !input.brake && r.speed > 5.0;
+
+        if (wantsSprint) {
+          r.stamina = Math.max(0, r.stamina - 0.27 * dt);
+        } else {
+          const regen = r.drafting ? 0.35 : r.coasting ? 0.16 : 0.11;
+          r.stamina = Math.min(1, r.stamina + regen * dt);
+        }
+
+        const curbLat = ROAD_HALF_WIDTH - 0.55;
+        const onSidewalk = r.shortcutId < 0 && Math.abs(r.lat) > curbLat;
+        const drivePower = wantsSprint ? 156 : input.pedal ? 84 : 0;
+        const driveForce = drivePower / Math.max(r.speed, 3.8);
+        const cda = r.drafting ? 0.0115 : 0.0175; // 34% drag reduction in slipstream
+        const dragForce = cda * r.speed * r.speed;
+        const rollingRes = r.speed > 0.2 ? (onSidewalk ? 0.46 : 0.34) : 0;
+        const gradeForce = -9.81 * this.tmpSample.slope * 1.65;
+        const boostForce = r.boostTimer > 0 ? 4.8 : 0;
+        const brakeForce = input.brake ? 10.5 : 0;
+
+        const netAccel =
+          driveForce + boostForce + gradeForce - dragForce - rollingRes - brakeForce;
+        r.speed = THREE.MathUtils.clamp(r.speed + netAccel * dt, 0, 28.5);
+
+        // Realistic lean-based lateral carving
+        const speedTurnFactor = Math.min(1, r.speed / 10);
+        const targetLean = input.steer * 0.4 * speedTurnFactor;
+        r.lean += (targetLean - r.lean) * 7.5 * dt;
+        r.steerAngle += (input.steer * 0.24 - r.steerAngle) * 10 * dt;
+
+        if (Math.abs(input.steer) > 0.02) {
+          const targetLatVel = r.lean * 25 * Math.min(1.25, r.speed / 11);
+          r.latVel += (targetLatVel - r.latVel) * 7.0 * dt;
+        } else {
+          r.latVel *= Math.exp(-6.0 * dt);
+        }
+
+        if (r.shortcutId >= 0) {
+          const sc = track.shortcuts[r.shortcutId];
+          r.shortcutLat += r.latVel * dt;
+          const scMax = sc.halfWidth - 0.55;
+          if (r.shortcutLat > scMax) {
+            r.shortcutLat = scMax;
+            r.latVel = Math.min(0, r.latVel);
+            r.speed *= 0.992;
+          } else if (r.shortcutLat < -scMax) {
+            r.shortcutLat = -scMax;
+            r.latVel = Math.max(0, r.latVel);
+            r.speed *= 0.992;
+          }
+          r.surfaceY += (0.04 - r.surfaceY) * Math.min(1, 14 * dt);
+        } else {
+          const prevLat = r.lat;
+          r.lat += r.latVel * dt;
+
+          const streetLevel = this.tmpSample.pos.y < 1.35;
+          const sidewalkMax = ROAD_HALF_WIDTH + 3.15;
+
+          if (!streetLevel) {
+            // Flyover guardrails keep rider safely on the bridge deck
+            const flyMax = ROAD_HALF_WIDTH - 1.0;
+            if (r.lat > flyMax) {
+              r.lat = flyMax;
+              r.latVel = Math.min(0, r.latVel);
+            } else if (r.lat < -flyMax) {
+              r.lat = -flyMax;
+              r.latVel = Math.max(0, r.latVel);
+            }
+            r.surfaceY += (0 - r.surfaceY) * Math.min(1, 14 * dt);
+          } else {
+            // Street-level: Bunnyhop over curb onto trotoar!
+            if (Math.abs(prevLat) <= curbLat && Math.abs(r.lat) > curbLat) {
+              if (r.hopY >= 0.14) {
+                callbacks.onSidewalkHop();
+              } else {
+                r.lat = Math.sign(r.lat) * curbLat;
+                r.latVel = 0;
+                r.speed *= 0.992;
+              }
+            }
+            if (Math.abs(r.lat) > sidewalkMax) {
+              r.lat = Math.sign(r.lat) * sidewalkMax;
+              r.latVel = 0;
+              r.speed *= 0.992;
+            }
+            const targetSurfY = Math.abs(r.lat) > curbLat ? 0.22 : 0;
+            r.surfaceY += (targetSurfY - r.surfaceY) * Math.min(1, 14 * dt);
+
+            // Check Jalan Tikus shortcut entry on right side
+            if (r.lat >= ROAD_HALF_WIDTH - 2.2 && r.speed > 4.0) {
+              for (const sc of track.shortcuts) {
+                let dEntry = wrappedS - sc.entryS;
+                if (dEntry > track.length * 0.5) dEntry -= track.length;
+                if (dEntry < -track.length * 0.5) dEntry += track.length;
+                if (Math.abs(dEntry) < 15.0) {
+                  r.shortcutId = sc.id;
+                  r.shortcutS = 0;
+                  r.shortcutLat = 0;
+                  callbacks.onShortcutEnter(sc.name);
+                  break;
+                }
+              }
+            }
+          }
+        }
+      } else {
+        // Skilled Criterium NPC AI: obstacle avoidance, boost-pad hunting, slipstream drafting & sprint attack
+        const player = racers.find((x) => x.isPlayer)!;
+        r.coasting = false;
+        r.aiLaneTimer -= dt;
+
+        let chosenLane = false;
+
+        // Priority 1: Avoid road cones & traffic vehicles ahead (42m lookahead)
+        for (const h of track.hazards) {
+          let ds = h.s - wrappedS;
+          if (ds < 0) ds += track.length;
+          if (ds > 1.5 && ds < 42 && Math.abs(h.lat - r.lat) < 2.6) {
+            chosenLane = true;
+            const preferRight = r.id % 2 === 1 && h.lat < 3.5;
+            r.targetLat = preferRight
+              ? Math.min(7.2, h.lat + 3.6)
+              : h.lat > -2
+                ? Math.max(-7.2, h.lat - 3.6)
+                : Math.min(7.2, h.lat + 3.6);
+            break;
+          }
+        }
+        if (!chosenLane) {
+          for (const v of cityLife.vehicles) {
+            let ds = v.s - wrappedS;
+            if (ds < 0) ds += track.length;
+            if (ds > 1.5 && ds < 42 && Math.abs(v.lat - r.lat) < v.halfWidth + 1.9) {
+              chosenLane = true;
+              r.targetLat = v.lat > -2 ? Math.max(-7.2, v.lat - 3.5) : Math.min(7.2, v.lat + 3.5);
+              break;
+            }
+          }
+        }
+
+        // Priority 2: Maintain personal space around nearby cyclists so NPCs don't clump
+        if (!chosenLane) {
+          let crowdingRepel = 0;
+          let crowded = false;
+          for (const other of racers) {
+            if (other.id === r.id) continue;
+            const absDs = Math.abs(other.totalS - r.totalS);
+            const dLat = r.lat - other.lat;
+            if (absDs < 6.0 && Math.abs(dLat) < 2.4) {
+              crowded = true;
+              const side = Math.abs(dLat) > 0.15 ? Math.sign(dLat) : r.id % 2 === 0 ? -1 : 1;
+              crowdingRepel += side * (2.6 - Math.abs(dLat));
+            }
+          }
+          if (crowded) {
+            chosenLane = true;
+            r.targetLat = THREE.MathUtils.clamp(
+              r.lat + THREE.MathUtils.clamp(crowdingRepel, -3.0, 3.0),
+              -7.2,
+              5.5
+            );
+          }
+        }
+
+        // Priority 3: Selective Boost Pads & local-lane Slipstream Drafting
+        if (!chosenLane && r.aiSkill >= 0.85) {
+          for (const pad of track.boostPads) {
+            let ds = pad.s - wrappedS;
+            if (ds < 0) ds += track.length;
+            if (ds > 4 && ds < 46 && Math.abs(pad.lat - r.lat) < 4.5) {
+              chosenLane = true;
+              r.targetLat = pad.lat;
+              break;
+            }
+          }
+        }
+
+        if (!chosenLane) {
+          let aheadRider: RacerState | null = null;
+          let minDs = 18;
+          for (const other of racers) {
+            if (other.id === r.id) continue;
+            const ds = other.totalS - r.totalS;
+            if (ds > 7.0 && ds < minDs && Math.abs(other.lat - r.lat) < 2.6) {
+              minDs = ds;
+              aheadRider = other;
+            }
+          }
+          if (aheadRider) {
+            chosenLane = true;
+            if (minDs < 10 && r.stamina > 0.58) {
+              const passRight = r.id % 2 === 1 && aheadRider.lat < 4.0;
+              r.targetLat = passRight
+                ? Math.min(6.5, aheadRider.lat + 2.6)
+                : aheadRider.lat > -4.0
+                  ? Math.max(-7.2, aheadRider.lat - 2.6)
+                  : Math.min(6.5, aheadRider.lat + 2.6);
+            } else {
+              r.targetLat = THREE.MathUtils.clamp(aheadRider.lat, -7.2, 6.5);
+            }
+          }
+        }
+
+        if (!chosenLane && r.aiLaneTimer <= 0) {
+          const npcSpec = NPC_ROSTER.find((n) => n.name === r.name);
+          const baseLat = npcSpec ? npcSpec.prefLat : -4.0;
+          r.aiLaneTimer = 2.0 + Math.random() * 2.2;
+          r.targetLat = THREE.MathUtils.clamp(baseLat + (Math.random() - 0.5) * 2.4, -7.2, 5.2);
+        }
+
+        const latDiff = r.targetLat - r.lat;
+        const steerDir = THREE.MathUtils.clamp(latDiff * 1.6, -1, 1);
+        r.lat = THREE.MathUtils.clamp(
+          r.lat + steerDir * 8.2 * dt,
+          -ROAD_HALF_WIDTH + 1.15,
+          ROAD_HALF_WIDTH - 1.15
+        );
+        r.lean += (steerDir * 0.28 - r.lean) * 9 * dt;
+        r.steerAngle += (steerDir * 0.18 - r.steerAngle) * 9 * dt;
+
+        const gapToPlayer = r.totalS - player.totalS;
+        let elasticity = 0;
+        if (!r.finished && !player.finished) {
+          if (gapToPlayer > 65) elasticity = -1.2;
+          else if (gapToPlayer < -75) elasticity = 1.4 * r.aiSkill;
+        }
+
+        // Smart Sprint Hysteresis (climbs, overtakes, duels, and final 450m kick)
+        const distRemaining = totalRaceDist - r.totalS;
+        const tacticalSprintTrigger =
+          this.tmpSample.slope > 0.015 ||
+          r.drafting ||
+          Math.abs(gapToPlayer) < 20 ||
+          distRemaining < 450;
+
+        const sprintStartThresh = 0.52 + (r.id % 4) * 0.08;
+        let wantsSprint = r.sprinting;
+        if (r.finished) {
+          wantsSprint = false;
+        } else if (!wantsSprint && r.stamina > sprintStartThresh && tacticalSprintTrigger) {
+          wantsSprint = true;
+        } else if (wantsSprint && r.stamina < 0.14) {
+          wantsSprint = false;
+        }
+
+        r.sprinting = wantsSprint;
+        if (wantsSprint) {
+          r.stamina = Math.max(0, r.stamina - 0.23 * dt);
+        } else {
+          const regen = r.drafting ? 0.34 : 0.15;
+          r.stamina = Math.min(1, r.stamina + regen * dt);
+        }
+
+        const slopeEffect = -this.tmpSample.slope * 15.0;
+        const sprintBonus = 1.2 + r.aiSkill * 1.4;
+        let targetSpeed = r.finished
+          ? 9.5
+          : r.aiBasePace +
+            elasticity +
+            (wantsSprint ? sprintBonus : 0) +
+            (r.drafting ? 0.85 : 0) +
+            (r.boostTimer > 0 ? 3.8 : 0) +
+            slopeEffect * 0.72;
+        targetSpeed = THREE.MathUtils.clamp(targetSpeed, 6, 24.5);
+        r.speed += (targetSpeed - r.speed) * 2.4 * dt;
+      }
+
+      // Advance along circuit or Jalan Tikus shortcut (cap cadence rate so high speed never vibrates legs)
+      if (r.isPlayer && r.shortcutId >= 0) {
+        const sc = track.shortcuts[r.shortcutId];
+        const lapBase = Math.floor(Math.max(0, r.totalS) / track.length) * track.length;
+        r.shortcutS += r.speed * dt;
+        const u = Math.min(1, r.shortcutS / sc.length);
+        r.totalS = lapBase + sc.entryS + u * (sc.exitS - sc.entryS);
+        if (r.shortcutS >= sc.length) {
+          r.totalS = lapBase + sc.exitS;
+          r.shortcutId = -1;
+          r.shortcutS = 0;
+          r.lat = ROAD_HALF_WIDTH - 1.6;
+          r.boostTimer = Math.max(r.boostTimer, 0.85);
+          callbacks.onShortcutExit(sc.name);
+        }
+      } else {
+        r.totalS += r.speed * dt;
+      }
+      r.wheelAngle += (r.speed / 0.42) * dt;
+      if (!r.coasting) {
+        const cadenceMult = r.sprinting ? 1.2 : 0.95;
+        const pedalRate = Math.min(10.0, r.speed * 0.44 * cadenceMult);
+        r.pedalPhase += pedalRate * dt;
+      }
+
+      // Boost Pads check (main road only)
+      if (r.shortcutId < 0) {
+        for (const pad of track.boostPads) {
+          if (
+            Math.abs(wrappedS - pad.s) < pad.length * 0.5 &&
+            Math.abs(r.lat - pad.lat) < pad.width
+          ) {
+            if (r.boostTimer < 1.2) {
+              r.boostTimer = 1.55;
+              r.stamina = Math.min(1, r.stamina + 0.28);
+              if (r.isPlayer) callbacks.onBoostPad();
+            }
+          }
+        }
+      }
+
+      // Hazards, Polisi Tidur & Traffic Vehicles interaction for Player (main road only)
+      if (r.isPlayer && !r.finished && r.shortcutId < 0) {
+        if (Math.abs(r.lat) < ROAD_HALF_WIDTH - 0.2) {
+          for (const b of track.speedBumps) {
+            if (Math.abs(wrappedS - b.s) < 1.15 && b.hitCooldown <= 0) {
+              b.hitCooldown = 2.0;
+              if (r.hopY > 0.24) {
+                r.stamina = Math.min(1, r.stamina + 0.18);
+                r.boostTimer = Math.max(r.boostTimer, 0.65);
+                callbacks.onSpeedBumpClear();
+              } else {
+                r.speed *= 0.88;
+                r.hopVel = Math.max(r.hopVel, 2.1);
+                r.hopY = Math.max(r.hopY, 0.03);
+                r.wobbleTimer = 0.28;
+                callbacks.onSpeedBumpHit();
+              }
+            }
+          }
+        }
+        for (const h of track.hazards) {
+          const ds = Math.abs(wrappedS - h.s);
+          const dLat = Math.abs(r.lat - h.lat);
+          if (ds < 2.1 && dLat < h.radius && h.hitCooldown <= 0) {
+            if (r.hopY > 0.45) {
+              h.hitCooldown = 1.2;
+              h.closeCallCooldown = 4.0;
+              r.stamina = Math.min(1, r.stamina + 0.26);
+              r.boostTimer = Math.max(r.boostTimer, 0.9);
+              callbacks.onHopClear();
+            } else {
+              h.hitCooldown = 1.8;
+              r.speed *= 0.72;
+              r.wobbleTimer = 0.55;
+              callbacks.onHazardHit();
+            }
+          } else if (
+            ds < 2.2 &&
+            dLat >= h.radius &&
+            dLat < 3.2 &&
+            r.speed > 13 &&
+            h.hitCooldown <= 0 &&
+            h.closeCallCooldown <= 0
+          ) {
+            h.closeCallCooldown = 4.0;
+            r.stamina = Math.min(1, r.stamina + 0.24);
+            callbacks.onCloseCall('cone');
+          }
+        }
+
+        for (const v of cityLife.vehicles) {
+          let ds = wrappedS - v.s;
+          if (ds > track.length * 0.5) ds -= track.length;
+          if (ds < -track.length * 0.5) ds += track.length;
+          const absDs = Math.abs(ds);
+          const dLat = r.lat - v.lat;
+          const absDLat = Math.abs(dLat);
+
+          if (absDs < v.halfLength + 0.9 && absDLat < v.halfWidth + 0.58 && v.hitCooldown <= 0) {
+            v.hitCooldown = 1.6;
+            r.speed = Math.max(4.5, r.speed * 0.7);
+            r.wobbleTimer = 0.55;
+            const pushDir = dLat >= 0 ? 1 : -1;
+            r.lat = THREE.MathUtils.clamp(
+              v.lat + pushDir * (v.halfWidth + 0.85),
+              -ROAD_HALF_WIDTH + 1.15,
+              ROAD_HALF_WIDTH - 1.15
+            );
+            callbacks.onTrafficBump(v.kind);
+          } else if (
+            absDs < v.halfLength + 1.0 &&
+            absDLat >= v.halfWidth + 0.58 &&
+            absDLat < v.halfWidth + 1.85 &&
+            r.speed > 12 &&
+            v.hitCooldown <= 0 &&
+            v.closeCallCooldown <= 0
+          ) {
+            v.closeCallCooldown = 4.5;
+            r.stamina = Math.min(1, r.stamina + 0.22);
+            callbacks.onCloseCall(v.kind);
+          }
+        }
+      }
+
+      if (!r.finished && r.totalS >= totalRaceDist) {
+        r.finished = true;
+        r.finishTime = this.raceTime;
+      }
+    }
+
+    // Smooth bike-to-bike lateral separation so peloton maintains breathing room
+    for (let i = 0; i < racers.length; i++) {
+      for (let j = i + 1; j < racers.length; j++) {
+        const a = racers[i];
+        const b = racers[j];
+        if (a.shortcutId >= 0 || b.shortcutId >= 0) continue;
+        const ds = Math.abs(a.totalS - b.totalS);
+        const dLat = a.lat - b.lat;
+        if (ds < 2.8 && Math.abs(dLat) < 1.75) {
+          const push = (1.75 - Math.abs(dLat)) * 0.5;
+          const shift = Math.min(push, 4.8 * dt);
+          const dir = dLat >= 0 ? 1 : -1;
+          if (Math.abs(a.lat) <= ROAD_HALF_WIDTH - 0.55) {
+            a.lat = THREE.MathUtils.clamp(a.lat + dir * shift, -ROAD_HALF_WIDTH + 1.1, ROAD_HALF_WIDTH - 1.1);
+          }
+          if (Math.abs(b.lat) <= ROAD_HALF_WIDTH - 0.55) {
+            b.lat = THREE.MathUtils.clamp(b.lat - dir * shift, -ROAD_HALF_WIDTH + 1.1, ROAD_HALF_WIDTH - 1.1);
+          }
+        }
+      }
+    }
+
+    // Compute live race rankings
+    const sorted = [...racers].sort((a, b) => {
+      if (a.finished && b.finished) return a.finishTime - b.finishTime;
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.totalS - a.totalS;
+    });
+    sorted.forEach((r, idx) => {
+      r.rank = idx + 1;
+    });
+
+    // Player events
+    const player = racers.find((r) => r.isPlayer)!;
+    if (player.rank < this.lastPlayerRank && player.totalS > 20) {
+      callbacks.onOvertake(player.rank);
+    }
+    this.lastPlayerRank = player.rank;
+
+    const currentLap = Math.min(TOTAL_LAPS, Math.floor(Math.max(0, player.totalS) / track.length) + 1);
+    if (currentLap > this.lastPlayerLap) {
+      this.lastPlayerLap = currentLap;
+      callbacks.onLap(currentLap);
+    }
+
+    const district = track.getDistrict(Math.max(0, player.totalS));
+    if (district.id !== this.lastDistrictId) {
+      this.lastDistrictId = district.id;
+      callbacks.onDistrictChange(district);
+    }
+
+    if (player.finished) {
+      callbacks.onFinish(player.rank, player.finishTime);
+    }
+  }
+}

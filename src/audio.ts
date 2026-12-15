@@ -1,0 +1,294 @@
+import { WeatherMode } from './types';
+
+export class ProceduralAudio {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private draftGain: GainNode | null = null;
+  private rainGain: GainNode | null = null;
+  private muted = false;
+  private initialized = false;
+  private ratchetTimer = 0;
+  private birdTimer = 2.5;
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  toggleMute(): boolean {
+    this.muted = !this.muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.06);
+    }
+    return this.muted;
+  }
+
+  unlock(): void {
+    if (this.initialized) {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+      return;
+    }
+
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    this.ctx = ctx;
+
+    const master = ctx.createGain();
+    master.gain.value = this.muted ? 0 : 0.72;
+    master.connect(ctx.destination);
+    this.masterGain = master;
+
+    // Wind & tire roll noise
+    const bufferSize = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99 * b0 + w * 0.04;
+      b1 = 0.92 * b1 + w * 0.08;
+      data[i] = (b0 + b1) * 0.35;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 320;
+    filter.Q.value = 0.7;
+
+    const wGain = ctx.createGain();
+    wGain.gain.value = 0.0001;
+
+    src.connect(filter);
+    filter.connect(wGain);
+    wGain.connect(master);
+    src.start();
+
+    this.windFilter = filter;
+    this.windGain = wGain;
+
+    // Subtle drafting hum
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = 146.83;
+    const dGain = ctx.createGain();
+    dGain.gain.value = 0.0001;
+    osc.connect(dGain);
+    dGain.connect(master);
+    osc.start();
+    this.draftGain = dGain;
+
+    // Subtle rain / drizzle ambience
+    const rFilter = ctx.createBiquadFilter();
+    rFilter.type = 'bandpass';
+    rFilter.frequency.value = 1350;
+    rFilter.Q.value = 0.65;
+    const rGain = ctx.createGain();
+    rGain.gain.value = 0.0001;
+    src.connect(rFilter);
+    rFilter.connect(rGain);
+    rGain.connect(master);
+    this.rainGain = rGain;
+
+    this.initialized = true;
+  }
+
+  updateRace(
+    speed: number,
+    drafting: boolean,
+    sprinting: boolean,
+    coasting: boolean,
+    active: boolean,
+    dt: number,
+    weather: WeatherMode = 'cerah'
+  ): void {
+    if (!this.ctx || !this.windFilter || !this.windGain || !this.draftGain) return;
+    const now = this.ctx.currentTime;
+    const norm = Math.min(1, Math.max(0, speed / 26));
+    const freq = 240 + norm * 920 + (sprinting ? 220 : 0);
+    const gain = active ? 0.015 + norm * 0.14 + (sprinting ? 0.04 : 0) : 0.0001;
+
+    this.windFilter.frequency.setTargetAtTime(freq, now, 0.08);
+    this.windGain.gain.setTargetAtTime(gain, now, 0.08);
+    this.draftGain.gain.setTargetAtTime(active && drafting ? 0.055 : 0.0001, now, 0.09);
+    if (this.rainGain) {
+      this.rainGain.gain.setTargetAtTime(
+        active && weather === 'gerimis' ? 0.028 : 0.0001,
+        now,
+        0.25
+      );
+    }
+
+    // Subtle morning bird chirps
+    if (active && !this.muted && weather === 'cerah') {
+      this.birdTimer -= dt;
+      if (this.birdTimer <= 0) {
+        this.birdTimer = 3.8 + Math.random() * 3.5;
+        this.playBirdChirp();
+      }
+    }
+
+    // Subtle freehub ratchet click when coasting
+    if (active && !this.muted && coasting && speed > 6) {
+      this.ratchetTimer += dt * (8 + speed * 1.1);
+      if (this.ratchetTimer >= 1) {
+        this.ratchetTimer = 0;
+        this.tone(1850, 'triangle', 0.014, 0.025);
+      }
+    }
+  }
+
+  private playBirdChirp(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    for (let k = 0; k < 2; k++) {
+      const start = now + k * 0.14;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(2850 + k * 250, start);
+      osc.frequency.exponentialRampToValueAtTime(3850, start + 0.08);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(0.022, start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.1);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.11);
+    }
+  }
+
+  playBicycleBell(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const ringOnce = (delaySec: number): void => {
+      if (!this.ctx || !this.masterGain) return;
+      const t = this.ctx.currentTime + delaySec;
+      const partials = [
+        { freq: 2680, vol: 0.13, dur: 0.28 },
+        { freq: 5360, vol: 0.06, dur: 0.2 },
+        { freq: 7120, vol: 0.035, dur: 0.14 },
+      ];
+      for (const p of partials) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(p.freq, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(p.vol, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + p.dur);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(t);
+        osc.stop(t + p.dur + 0.02);
+      }
+    };
+    ringOnce(0);
+    ringOnce(0.115);
+  }
+
+  playSpeedBump(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(95, 'sine', 0.11, 0.09);
+    setTimeout(() => this.tone(75, 'sine', 0.1, 0.09), 65);
+  }
+
+  playHorn(isMoto: boolean): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (isMoto) {
+      // Crisp Indonesian "Tin-tin!"
+      this.tone(660, 'triangle', 0.085, 0.065);
+      setTimeout(() => this.tone(700, 'triangle', 0.09, 0.075), 90);
+    } else {
+      this.tone(370, 'sawtooth', 0.065, 0.14);
+      this.tone(465, 'sawtooth', 0.055, 0.14);
+    }
+  }
+
+  playCountdown(go: boolean): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(go ? 880 : 440, 'triangle', 0.14, go ? 0.38 : 0.18);
+  }
+
+  playBoost(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(392, 'triangle', 0.12, 0.35);
+    setTimeout(() => this.tone(587.33, 'sine', 0.12, 0.45), 55);
+  }
+
+  playCloseCall(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(783.99, 'sine', 0.1, 0.32);
+    setTimeout(() => this.tone(1046.5, 'sine', 0.1, 0.42), 55);
+  }
+
+  playHazardBump(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(110, 'sawtooth', 0.14, 0.22);
+  }
+
+  playHop(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(360, now + 0.12);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  playLand(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(95, 'sine', 0.08, 0.09);
+  }
+
+  playOvertake(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(659.25, 'sine', 0.09, 0.25);
+  }
+
+  playLapBell(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(1046.5, 'sine', 0.16, 0.85);
+    setTimeout(() => this.tone(1046.5, 'sine', 0.14, 0.9), 150);
+  }
+
+  playFinish(podium: boolean): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const notes = podium ? [523.25, 659.25, 783.99, 1046.5] : [392, 493.88, 587.33];
+    notes.forEach((n, idx) => {
+      setTimeout(() => this.tone(n, 'sine', 0.15, 0.95), idx * 100);
+    });
+  }
+
+  private tone(freq: number, type: OscillatorType, volume: number, duration: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(volume, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + duration + 0.04);
+  }
+}

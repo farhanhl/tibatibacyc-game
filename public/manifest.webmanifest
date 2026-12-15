@@ -1,0 +1,21 @@
+{
+  "name": "TIBA-TIBA CYCLING",
+  "short_name": "TIBA-TIBA",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0a0c10",
+  "theme_color": "#07080b",
+  "icons": [
+    {
+      "src": "./assets/favicon.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    },
+    {
+      "src": "./assets/logo.webp",
+      "sizes": "512x512",
+      "type": "image/webp"
+    }
+  ]
+}
