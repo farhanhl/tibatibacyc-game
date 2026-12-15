@@ -130,12 +130,11 @@ function main(): void {
     }
   };
 
-  const tryEnterMobileFullscreen = (): void => {
-    if (!isMobileTouch()) return;
+  const requestFullscreenSafe = (): boolean => {
     const doc = document as Document & { webkitFullscreenElement?: Element };
     if (doc.fullscreenElement || doc.webkitFullscreenElement) {
       tryLockLandscape();
-      return;
+      return true;
     }
     const el = document.documentElement as HTMLElement & {
       webkitRequestFullscreen?: () => Promise<void> | void;
@@ -145,23 +144,29 @@ function main(): void {
         el.requestFullscreen({ navigationUI: 'hide' })
           .then(tryLockLandscape)
           .catch(tryLockLandscape);
-      } else if (el.webkitRequestFullscreen) {
+        return true;
+      }
+      if (el.webkitRequestFullscreen) {
         Promise.resolve(el.webkitRequestFullscreen())
           .then(tryLockLandscape)
           .catch(tryLockLandscape);
-      } else {
-        tryLockLandscape();
+        return true;
       }
     } catch {
-      tryLockLandscape();
+      // Unsupported (e.g., iPhone Safari tab)
     }
+    tryLockLandscape();
+    return false;
+  };
+
+  const tryEnterMobileFullscreen = (): void => {
+    if (!isMobileTouch()) return;
+    requestFullscreenSafe();
   };
 
   window.addEventListener(
-    'pointerup',
-    (e) => {
-      if (!isMobileTouch()) return;
-      if (e.target instanceof Element && e.target.closest('a')) return;
+    'touchend',
+    () => {
       tryEnterMobileFullscreen();
     },
     { passive: true }
@@ -251,6 +256,23 @@ function main(): void {
   document.getElementById('info-start-btn')?.addEventListener('click', startRace);
   document.getElementById('controls-btn')?.addEventListener('click', openInfoModal);
   document.getElementById('info-close-btn')?.addEventListener('click', closeInfoModal);
+  document.getElementById('fullscreen-btn')?.addEventListener('click', () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      if (document.exitFullscreen) void document.exitFullscreen().catch(() => {});
+      else if (doc.webkitExitFullscreen) void doc.webkitExitFullscreen();
+      return;
+    }
+    const ok = requestFullscreenSafe();
+    if (!ok) {
+      window.alert(
+        'Browser ini (seperti Safari iPhone) tidak mendukung Layar Penuh otomatis di tab. Tekan Share (↑) → Add to Home Screen untuk bermain layar penuh.'
+      );
+    }
+  });
   document.getElementById('btn-cam')?.addEventListener('click', (e) => {
     (e.currentTarget as HTMLElement).blur();
     cycleCamera();
