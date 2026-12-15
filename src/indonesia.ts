@@ -118,8 +118,8 @@ export function buildIndonesianProps(
     if (!isClearOfShops(sx, sz, 6.0) || !isClearOfShortcuts(sx, sz, 7.0)) continue;
 
     const grp = new THREE.Group();
-    grp.position.set(sx, sample.pos.y, sz);
-    grp.lookAt(sample.pos.x, sample.pos.y, sample.pos.z);
+    grp.position.set(sx, -0.35, sz);
+    grp.lookAt(sample.pos.x, -0.35, sample.pos.z);
 
     const wallColor =
       ls.kind === 'mart' ? '#f8fafc' : ls.kind === 'warmindo' ? '#fef3c7' : '#d1d5db';
@@ -181,22 +181,24 @@ export function buildIndonesianProps(
     if (!isClearOfShops(px, pz, 2.5) || !isClearOfShortcuts(px, pz, 3.0)) return;
 
     const stall = new THREE.Group();
-    stall.position.set(px, sample.pos.y + 0.18, pz);
-    stall.lookAt(sample.pos.x, sample.pos.y + 0.18, sample.pos.z);
+    stall.position.set(px, -0.35, pz);
+    stall.lookAt(sample.pos.x, -0.35, sample.pos.z);
 
-    // Gerobak body + glass case + wheels
+    // Gerobak body + glass case + all 4 wheels
     const cart = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.95, 0.88), woodMat);
     cart.position.set(0, 0.72, 0);
     const caseGlass = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 0.68), glassMat);
     caseGlass.position.set(-0.2, 1.42, 0);
     for (const wx of [-0.65, 0.65]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 10), tireMat);
-      w.rotation.x = Math.PI / 2;
-      w.position.set(wx, 0.24, 0.44);
-      stall.add(w);
+      for (const wz of [-0.44, 0.44]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 10), tireMat);
+        w.rotation.x = Math.PI / 2;
+        w.position.set(wx, 0.24, wz);
+        stall.add(w);
+      }
     }
 
-    // Tenda Terpal Biru / Oranye overhead
+    // Tenda Terpal Biru / Oranye overhead + all 4 corner poles
     const tarp = new THREE.Mesh(
       new THREE.BoxGeometry(3.2, 0.08, 2.2),
       idx % 2 === 0 ? blueTarpMat : orangeTarpMat
@@ -204,9 +206,11 @@ export function buildIndonesianProps(
     tarp.position.set(0.2, 2.35, -0.2);
     tarp.rotation.x = -0.1;
     for (const tx of [-1.25, 1.55]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.35, 6), steelMat);
-      pole.position.set(tx, 1.18, -1.1);
-      stall.add(pole);
+      const poleBack = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.26, 6), steelMat);
+      poleBack.position.set(tx, 1.13, -1.1);
+      const poleFront = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.45, 6), steelMat);
+      poleFront.position.set(tx, 1.22, 0.75);
+      stall.add(poleBack, poleFront);
     }
 
     // Payung Pelangi beside stall
@@ -242,34 +246,44 @@ export function buildIndonesianProps(
     if (!isClearOfShortcuts(sx, sz, 2.5)) return;
 
     const starling = new THREE.Group();
-    starling.position.set(sx, sample.pos.y + 0.24, sz);
-    starling.lookAt(sample.pos.clone().add(sample.tangent));
+    starling.position.set(sx, sample.pos.y + 0.30, sz);
+    starling.lookAt(
+      sample.pos.x + sample.tangent.x * 10,
+      sample.pos.y + 0.30,
+      sample.pos.z + sample.tangent.z * 10
+    );
 
     const w1 = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 6, 12), tireMat);
     w1.rotation.y = Math.PI / 2;
     w1.position.set(0, 0.3, 0.55);
     const w2 = w1.clone();
     w2.position.set(0, 0.3, -0.55);
+    const frameBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 1.15), steelMat);
+    frameBar.position.set(0, 0.48, 0);
+    const stemPost = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.72, 0.06), steelMat);
+    stemPost.position.set(0, 0.72, 0.42);
+    const rearRack = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.35, 0.06), steelMat);
+    rearRack.position.set(0, 0.45, -0.45);
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.55), woodMat);
-    box.position.set(0, 0.75, -0.42);
+    box.position.set(0, 0.72, -0.42);
     const thermos = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.36, 8), thermosMat);
-    thermos.position.set(0.12, 1.12, -0.4);
+    thermos.position.set(0.12, 1.09, -0.4);
     const sachet = new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.26, 0.08),
       new THREE.MeshBasicMaterial({ color: 0xfacc15 })
     );
-    sachet.position.set(0, 1.05, 0.35);
+    sachet.position.set(0, 1.05, 0.42);
 
-    starling.add(w1, w2, box, thermos, sachet);
+    starling.add(w1, w2, frameBar, stemPost, rearRack, box, thermos, sachet);
     scene.add(starling);
   });
 
   // 4. Tiang Listrik PLN & Kabel Melintang
-  const polePositions: THREE.Vector3[] = [];
+  const poleEntries: Array<{ pos: THREE.Vector3; yaw: number }> = [];
   const wireVerts: number[] = [];
   const stepM = 46;
   const count = Math.floor(track.length / stepM);
-  const poleGeo = new THREE.CylinderGeometry(0.13, 0.19, 8.6, 6);
+  const poleGeo = new THREE.CylinderGeometry(0.13, 0.19, 8.9, 6);
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.85 });
   const armGeo = new THREE.BoxGeometry(1.5, 0.12, 0.12);
 
@@ -285,11 +299,12 @@ export function buildIndonesianProps(
       continue;
     }
 
+    const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
     const leftBase = sample.pos.clone().addScaledVector(sample.right, -(ROAD_HALF_WIDTH + 3.8));
     const rightBase = sample.pos.clone().addScaledVector(sample.right, ROAD_HALF_WIDTH + 3.8);
     const rightClear = isClearOfShortcuts(rightBase.x, rightBase.z, 5.5);
 
-    polePositions.push(leftBase);
+    poleEntries.push({ pos: leftBase, yaw });
     const leftTop = new THREE.Vector3(leftBase.x, leftBase.y + 8.3, leftBase.z);
     if (prevLeftTop) {
       for (const hOff of [0, -0.45]) {
@@ -304,7 +319,7 @@ export function buildIndonesianProps(
     prevLeftTop = leftTop;
 
     if (rightClear) {
-      polePositions.push(rightBase);
+      poleEntries.push({ pos: rightBase, yaw });
       const rightTop = new THREE.Vector3(rightBase.x, rightBase.y + 8.3, rightBase.z);
       if (prevRightTop) {
         const a = prevRightTop;
@@ -327,17 +342,18 @@ export function buildIndonesianProps(
     }
   }
 
-  if (polePositions.length > 0) {
-    const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, polePositions.length);
-    const armInst = new THREE.InstancedMesh(armGeo, steelMat, polePositions.length);
+  if (poleEntries.length > 0) {
+    const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, poleEntries.length);
+    const armInst = new THREE.InstancedMesh(armGeo, steelMat, poleEntries.length);
     const dummy = new THREE.Object3D();
-    polePositions.forEach((p, idx) => {
-      dummy.position.set(p.x, p.y + 4.3, p.z);
-      dummy.rotation.set(0, 0, 0);
+    poleEntries.forEach(({ pos: p, yaw }, idx) => {
+      dummy.position.set(p.x, p.y + 3.95, p.z);
+      dummy.rotation.set(0, yaw, 0);
       dummy.updateMatrix();
       poleInst.setMatrixAt(idx, dummy.matrix);
 
       dummy.position.set(p.x, p.y + 8.3, p.z);
+      dummy.rotation.set(0, yaw, 0);
       dummy.updateMatrix();
       armInst.setMatrixAt(idx, dummy.matrix);
     });
@@ -355,7 +371,7 @@ export function buildIndonesianProps(
 
   // 5. Landmark Bekasi di Kejauhan: Piramida Terbalik Summarecon & Tugu Patriot
   const invPyramidGrp = new THREE.Group();
-  invPyramidGrp.position.set(225, 0, -95);
+  invPyramidGrp.position.set(225, -0.35, -95);
   const plaza = new THREE.Mesh(
     new THREE.BoxGeometry(28, 2.4, 28),
     new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.7 })
@@ -371,17 +387,17 @@ export function buildIndonesianProps(
   );
   invPyr.rotation.x = Math.PI;
   invPyr.rotation.y = Math.PI * 0.25;
-  invPyr.position.y = 22;
+  invPyr.position.y = 20.0;
   const pyrCap = new THREE.Mesh(
     new THREE.BoxGeometry(26, 1.6, 26),
     new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 })
   );
-  pyrCap.position.y = 40.5;
+  pyrCap.position.y = 38.6;
   invPyramidGrp.add(plaza, invPyr, pyrCap);
   scene.add(invPyramidGrp);
 
   const tuguGrp = new THREE.Group();
-  tuguGrp.position.set(-105, 0, -35);
+  tuguGrp.position.set(-105, -0.35, -35);
   const tuguBase = new THREE.Mesh(
     new THREE.CylinderGeometry(7, 9, 4, 8),
     new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.6 })

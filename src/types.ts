@@ -1,8 +1,21 @@
 import * as THREE from 'three';
 
-export type GamePhase = 'title' | 'countdown' | 'racing' | 'paused' | 'finished';
+export type GamePhase = 'title' | 'garage' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type CameraMode = 'chase' | 'low' | 'helmet';
 export type WeatherMode = 'cerah' | 'gerimis';
+export type BikeType = 'roadbike' | 'fixie' | 'seli';
+
+export interface RaceStats {
+  distanceKm: number;
+  avgSpeedKmh: number;
+  maxSpeedKmh: number;
+  bunnyhops: number;
+  nearMisses: number;
+  shortcutsUsed: number;
+  photosTaken: number;
+  wheelieSeconds: number;
+  bikeType: BikeType;
+}
 
 export interface DistrictInfo {
   id: number;
@@ -56,6 +69,9 @@ export interface RacerState {
   id: number;
   name: string;
   isPlayer: boolean;
+  isAnomaly?: boolean;
+  isAnomalyVest?: boolean;
+  bikeType: BikeType;
   jerseyColor: string;
   accentColor: string;
   totalS: number;
@@ -82,6 +98,11 @@ export interface RacerState {
   shortcutLat: number;
   surfaceY: number;
   bellCooldown: number;
+  wheelieAngle: number;
+  wheelieHoldTimer: number;
+  skidAngle: number;
+  skidding: boolean;
+  celebrating: boolean;
   finished: boolean;
   finishTime: number;
   targetLat: number;
@@ -94,7 +115,7 @@ export interface RacerState {
 export interface TrafficVehicle {
   id: number;
   kind: 'moto' | 'car';
-  variant: 'ojol' | 'matic' | 'mpv' | 'taxi' | 'angkot' | 'cfd_bike';
+  variant: 'ojol' | 'matic' | 'mpv' | 'taxi' | 'angkot' | 'cfd_bike' | 'emak';
   s: number;
   lat: number;
   targetLat: number;

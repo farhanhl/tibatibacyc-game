@@ -5,16 +5,18 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
+import { AnomalyCyclist, AnomalyPeloton } from './anomaly';
 import { ProceduralAudio } from './audio';
 import { buildCity } from './city';
 import { CyclistMesh } from './cyclist';
+import { StreetEvents } from './events';
 import { HudController } from './hud';
 import { WeatherController } from './indonesia';
 import { InputController } from './input';
 import { createInitialRacers, RaceCallbacks, RaceSimulation } from './race';
 import { CityTrack } from './track';
 import { CityLife } from './traffic';
-import { CameraMode, GamePhase, SaveData, TrackSample } from './types';
+import { BikeType, CameraMode, GamePhase, SaveData, TrackSample } from './types';
 
 const SAVE_KEY = 'tibatiba_cyc_save_v1';
 
@@ -95,10 +97,17 @@ function main(): void {
   const weather = new WeatherController(scene);
   const sim = new RaceSimulation();
   const audio = new ProceduralAudio();
+  const anomaly = new AnomalyCyclist(scene);
+  const anomalyPeloton = new AnomalyPeloton(scene);
+  const streetEvents = new StreetEvents(scene, track, (x, z, r) =>
+    track.isClearOfShortcuts(x, z, r)
+  );
 
-  let racers = createInitialRacers();
+  let selectedBike: BikeType = 'roadbike';
+  let racers = createInitialRacers(selectedBike);
   const cyclistMeshes = racers.map((r) => new CyclistMesh(scene, r));
   let player = racers.find((r) => r.isPlayer)!;
+  let finishModalTimer: number | null = null;
 
   let phase: GamePhase = 'title';
   let cameraMode: CameraMode = 'chase';
@@ -172,11 +181,41 @@ function main(): void {
     { passive: true }
   );
 
-  const startRace = (): void => {
+  const openGarage = (): void => {
     if (phase !== 'title') return;
     closeInfoModal();
     tryEnterMobileFullscreen();
     audio.unlock();
+    phase = 'garage';
+    player.bikeType = selectedBike;
+    cyclistMeshes.forEach((m, i) => {
+      m.root.visible = racers[i].isPlayer;
+      if (racers[i].isPlayer) m.setBikeType(selectedBike);
+    });
+    hud.enterGarage();
+    hud.updateGarageStats(selectedBike);
+  };
+
+  const backToTitle = (): void => {
+    if (phase !== 'garage') return;
+    phase = 'title';
+    cyclistMeshes.forEach((m) => {
+      m.root.visible = true;
+    });
+    hud.leaveGarageToTitle();
+  };
+
+  const launchCountdown = (): void => {
+    if (phase !== 'garage' && phase !== 'title') return;
+    closeInfoModal();
+    tryEnterMobileFullscreen();
+    audio.unlock();
+    player.bikeType = selectedBike;
+    sim.stats.bikeType = selectedBike;
+    cyclistMeshes.forEach((m, i) => {
+      m.root.visible = true;
+      m.setBikeType(racers[i].bikeType);
+    });
     phase = 'countdown';
     countdownTimer = 3.2;
     lastBeep = 4;
@@ -185,10 +224,18 @@ function main(): void {
 
   const restartRace = (): void => {
     tryEnterMobileFullscreen();
-    racers = createInitialRacers();
+    if (finishModalTimer !== null) {
+      clearTimeout(finishModalTimer);
+      finishModalTimer = null;
+    }
+    racers = createInitialRacers(selectedBike);
     player = racers.find((r) => r.isPlayer)!;
-    sim.reset();
+    cyclistMeshes.forEach((m, i) => m.setBikeType(racers[i].bikeType));
+    sim.reset(selectedBike);
     cityLife.reset();
+    anomaly.reset();
+    anomalyPeloton.reset();
+    streetEvents.reset();
     hud.initMinimap(track, racers);
     phase = 'countdown';
     countdownTimer = 3.2;
@@ -230,6 +277,7 @@ function main(): void {
   const toggleWeather = (): void => {
     const next = weather.mode === 'cerah' ? 'gerimis' : 'cerah';
     weather.setMode(next, scene, city.skyMat, track.roadMat, hemi, sun);
+    streetEvents.setWeather(next);
     hud.setWeather(next);
     hud.showToast(
       next === 'gerimis' ? 'Cuaca: Habis Hujan (Aspal Basah)' : 'Cuaca: Pagi Cerah 06:45 WIB',
@@ -248,12 +296,30 @@ function main(): void {
       }
     },
     onStartFromKey: () => {
-      if (phase === 'title') startRace();
+      if (phase === 'title') openGarage();
+      else if (phase === 'garage') launchCountdown();
     },
   });
 
-  document.getElementById('start-btn')?.addEventListener('click', startRace);
-  document.getElementById('info-start-btn')?.addEventListener('click', startRace);
+  document.querySelectorAll<HTMLButtonElement>('#bike-picker .bike-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const b = btn.dataset.bike as BikeType | undefined;
+      if (!b) return;
+      selectedBike = b;
+      player.bikeType = b;
+      sim.stats.bikeType = b;
+      cyclistMeshes[player.id]?.setBikeType(b);
+      hud.updateGarageStats(b);
+      document
+        .querySelectorAll('#bike-picker .bike-opt')
+        .forEach((el) => el.classList.toggle('active', el === btn));
+    });
+  });
+
+  document.getElementById('start-btn')?.addEventListener('click', openGarage);
+  document.getElementById('info-start-btn')?.addEventListener('click', openGarage);
+  document.getElementById('garage-go-btn')?.addEventListener('click', launchCountdown);
+  document.getElementById('garage-back-btn')?.addEventListener('click', backToTitle);
   document.getElementById('controls-btn')?.addEventListener('click', openInfoModal);
   document.getElementById('info-close-btn')?.addEventListener('click', closeInfoModal);
   document.getElementById('fullscreen-btn')?.addEventListener('click', () => {
@@ -305,11 +371,18 @@ function main(): void {
     },
     onCloseCall: (kind) => {
       audio.playCloseCall();
-      if (kind === 'moto' || kind === 'car') {
-        audio.playHorn(kind === 'moto');
+      if (kind === 'moto' || kind === 'car' || kind === 'emak') {
+        audio.playHorn(kind !== 'car');
       }
-      const label = kind === 'moto' ? 'Near Miss Motor!' : kind === 'car' ? 'Near Miss Mobil!' : 'Close Call!';
-      hud.showToast(`${label}  +Stamina`, 1.4);
+      const label =
+        kind === 'emak'
+          ? 'Emak-Emak Sein Kanan Belok Kiri!'
+          : kind === 'moto'
+            ? 'Near Miss Motor!'
+            : kind === 'car'
+              ? 'Near Miss Mobil!'
+              : 'Close Call!';
+      hud.showToast(`${label}  +Stamina`, 1.5);
     },
     onHop: () => {
       audio.playHop();
@@ -320,6 +393,19 @@ function main(): void {
     onHopClear: () => {
       audio.playCloseCall();
       hud.showToast('Bunnyhop Clear!  +Stamina', 1.4);
+    },
+    onWheelieBonus: () => {
+      audio.playCloseCall();
+      hud.showToast('🔥 Wheelie Keren!  +Stamina', 1.5);
+    },
+    onSkid: () => {
+      audio.playSkid();
+      track.sampleRacerPose(player, sampleTmp);
+      const skidPos = sampleTmp.pos
+        .clone()
+        .addScaledVector(sampleTmp.right, track.getRacerLat(player))
+        .addScaledVector(sampleTmp.tangent, -0.7);
+      streetEvents.spawnSkidPuff(skidPos);
     },
     onBell: (reactedCount) => {
       audio.playBicycleBell();
@@ -369,7 +455,17 @@ function main(): void {
     onFinish: (rank, finishTime) => {
       if (phase === 'finished') return;
       phase = 'finished';
-      audio.playFinish(rank <= 3);
+      if (rank <= 3) {
+        audio.playCheer();
+        track.sampleRacerPose(player, sampleTmp);
+        const partyPos = sampleTmp.pos
+          .clone()
+          .addScaledVector(sampleTmp.right, track.getRacerLat(player));
+        streetEvents.spawnConfetti(partyPos);
+        hud.showToast(`🏆 PODIUM JUARA ${rank}!`, 2.2);
+      } else {
+        audio.playFinish(false);
+      }
       const isBetterRank = save.bestRank === null || rank < save.bestRank;
       const isBetterTime =
         save.bestTime === null || (rank <= (save.bestRank ?? 99) && finishTime < save.bestTime);
@@ -381,7 +477,14 @@ function main(): void {
         };
         writeSave(save);
       }
-      hud.showFinishModal(racers, player);
+      const statsCopy = { ...sim.stats };
+      const delayMs = rank <= 3 ? 1400 : 350;
+      finishModalTimer = window.setTimeout(() => {
+        finishModalTimer = null;
+        if (phase === 'finished') {
+          hud.showFinishModal(racers, player, statsCopy);
+        }
+      }, delayMs);
     },
   };
 
@@ -431,9 +534,40 @@ function main(): void {
     track.boostMat.uniforms.uTime.value = elapsed;
     city.skyMat.uniforms.uTime.value = elapsed;
 
-    // Update live Indonesian morning traffic & sidewalk pedestrians
+    // Update live Indonesian morning traffic, sidewalk pedestrians & street events
     cityLife.update(dt, track, elapsed);
     weather.update(dt, camera.position);
+    streetEvents.update(
+      dt,
+      player,
+      track,
+      {
+        onPhotoSnap: () => {
+          audio.playCameraShutter();
+          hud.triggerCameraFlash();
+          sim.stats.photosTaken++;
+          hud.showToast('📸 Pose Keren!  +Stamina', 1.5);
+        },
+        onCatHit: () => {
+          audio.playCatMeow();
+          hud.showToast('🐈 Kucing Oren Nyebrang!', 1.5);
+        },
+        onCatClear: () => {
+          audio.playCloseCall();
+          hud.showToast('🐈 Lompati Kucing Oren!  +Boost', 1.5);
+        },
+        onPotholeHit: (isWet) => {
+          if (isWet) audio.playSplash();
+          else audio.playSpeedBump();
+          hud.showToast(isWet ? '💦 Genangan Air!' : '🕳️ Lubang Jalan!', 1.2);
+        },
+        onPotholeClear: () => {
+          audio.playCloseCall();
+          hud.showToast('✨ Lompati Lubang!  +Boost', 1.4);
+        },
+      },
+      phase === 'racing'
+    );
 
     if (phase === 'countdown') {
       countdownTimer -= dt;
@@ -452,6 +586,24 @@ function main(): void {
     } else if (phase === 'racing' || phase === 'finished') {
       const raceInput = input.sample();
       sim.step(racers, raceInput, track, cityLife, callbacks, dt);
+      if (phase === 'racing') {
+        anomaly.update(
+          dt,
+          player,
+          track,
+          cityLife,
+          () => {
+            audio.playAnomalyAudio();
+            hud.showToast('⚡ PESEPEDA ANOMALI — TIBA-TIBA.CYC!', 2.4);
+          },
+          () => {
+            anomalyPeloton.scheduleSpawn(20.0);
+          }
+        );
+        anomalyPeloton.update(dt, player, track, cityLife, () => {
+          hud.showToast('🔥 PLETON ANOMALI (10) — ROMPI TIBA-TIBA.CYC!', 2.5);
+        });
+      }
       audio.updateRace(
         player.speed,
         player.drafting,
@@ -463,6 +615,11 @@ function main(): void {
       );
       const district = track.getDistrict(Math.max(0, player.totalS));
       hud.update(racers, player, track, district, sim.raceTime, dt);
+    }
+
+    if (phase === 'garage') {
+      player.wheelAngle += 2.2 * dt;
+      player.pedalPhase += 1.6 * dt;
     }
 
     // Update all 8 cyclist meshes
@@ -479,7 +636,22 @@ function main(): void {
       .addScaledVector(sampleTmp.up, player.surfaceY);
     city.skyDome.position.copy(riderPos);
 
-    if (phase === 'title') {
+    if (phase === 'garage') {
+      const sway = Math.sin(elapsed * 0.55) * 0.45;
+      desiredCamPos
+        .copy(riderPos)
+        .addScaledVector(sampleTmp.right, 2.85)
+        .addScaledVector(sampleTmp.tangent, 1.35 + sway)
+        .addScaledVector(sampleTmp.up, 1.05);
+      desiredTarget
+        .copy(riderPos)
+        .addScaledVector(sampleTmp.tangent, 0.35)
+        .addScaledVector(sampleTmp.up, 0.78);
+      camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
+      camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));
+      camera.position.copy(camPos);
+      camera.lookAt(camTarget);
+    } else if (phase === 'title') {
       const angle = elapsed * 0.25;
       desiredCamPos
         .copy(riderPos)

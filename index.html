@@ -21,6 +21,7 @@
 
 <body>
   <canvas id="game" aria-label="Tiba-Tiba Cycling — Bekasi Morning Crit"></canvas>
+  <div id="flash-fx" aria-hidden="true"></div>
 
   <div id="loading">TIBA-TIBA CYCLING</div>
 
@@ -47,6 +48,41 @@
         <button id="start-btn" type="button" class="btn-primary">MULAI GOWES</button>
         <button id="controls-btn" type="button" class="btn-secondary">KONTROL</button>
         <button id="fullscreen-btn" type="button" class="btn-secondary">LAYAR PENUH</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3D Bike Selection Garage (after Mulai Gowes) -->
+  <section id="garage" aria-labelledby="garage-heading" hidden>
+    <div class="garage-card">
+      <div class="garage-head">
+        <h2 id="garage-heading">PILIH SEPEDA</h2>
+        <p>Semua jenis sepeda boleh ikut.</p>
+      </div>
+      <div id="bike-picker" role="radiogroup" aria-label="Pilih Jenis Sepeda">
+        <button type="button" class="bike-opt active" data-bike="roadbike">
+          <strong>ROADBIKE</strong>
+          <span>700c Aero</span>
+        </button>
+        <button type="button" class="bike-opt" data-bike="fixie">
+          <strong>FIXIE</strong>
+          <span>Deep Dish</span>
+        </button>
+        <button type="button" class="bike-opt" data-bike="seli">
+          <strong>SELI</strong>
+          <span>20&quot; Lipat</span>
+        </button>
+      </div>
+      <p id="bike-desc">Ringan &amp; aerodinamis. Top speed tertinggi di trek lurus Jl. Ahmad Yani &amp; turunan Flyover.</p>
+      <div class="stat-bars">
+        <div class="stat-row"><span>TOP SPEED</span><div class="stat-track"><div id="stat-speed" class="stat-fill"></div></div></div>
+        <div class="stat-row"><span>AKSELERASI</span><div class="stat-track"><div id="stat-accel" class="stat-fill"></div></div></div>
+        <div class="stat-row"><span>BUNNYHOP</span><div class="stat-track"><div id="stat-hop" class="stat-fill"></div></div></div>
+        <div class="stat-row"><span>KELINCAHAN</span><div class="stat-track"><div id="stat-agile" class="stat-fill"></div></div></div>
+      </div>
+      <div class="garage-actions">
+        <button id="garage-go-btn" type="button" class="btn-primary">GAS GOWES!</button>
+        <button id="garage-back-btn" type="button" class="btn-secondary">KEMBALI</button>
       </div>
     </div>
   </section>
@@ -148,6 +184,7 @@
       <span><kbd>S</kbd> Rem</span>
       <span><kbd>SHIFT</kbd> Sprint</span>
       <span><kbd>SPACE</kbd> Bunnyhop</span>
+      <span><kbd>E</kbd> Wheelie</span>
       <span><kbd>B</kbd> Bel</span>
       <span><kbd>T</kbd> Cuaca</span>
       <span><kbd>C</kbd> Kamera</span>
@@ -163,6 +200,7 @@
       <div class="touch-right">
         <button id="touch-brake" type="button">REM</button>
         <button id="touch-bell" type="button">BEL</button>
+        <button id="touch-wheelie" type="button">WLI</button>
         <button id="touch-hop" type="button">HOP</button>
         <button id="touch-sprint" type="button">SPRINT</button>
         <button id="touch-pedal" type="button">KAYUH</button>
@@ -175,6 +213,7 @@
     <div class="modal-card">
       <h2 id="modal-heading">Balap Dijeda</h2>
       <p id="modal-sub"></p>
+      <div id="strava-card" hidden></div>
       <div id="leaderboard" hidden></div>
       <div class="modal-actions">
         <button id="btn-resume" type="button" class="btn-primary">Lanjutkan</button>
@@ -203,9 +242,9 @@
           <ul>
             <li><kbd>W</kbd> / <kbd>↑</kbd> Kayuh · <kbd>S</kbd> / <kbd>↓</kbd> Rem · <kbd>A</kbd><kbd>D</kbd> Belok
             </li>
-            <li><kbd>SHIFT</kbd> Sprint · <kbd>SPACE</kbd> Bunnyhop (naik trotoar, lompati cone &amp; polisi tidur!)</li>
-            <li><kbd>B</kbd> Bel Sepeda (bikin motor &amp; pejalan kaki minggir) · <kbd>T</kbd> Cuaca · <kbd>C</kbd> Kamera</li>
-            <li><strong>Jalan Tikus:</strong> Ambil sisi kanan di panah kuning untuk memotong tikungan lewat gang!</li>
+            <li><kbd>SHIFT</kbd> Sprint · <kbd>SPACE</kbd> Bunnyhop (naik trotoar, lompati cone, kucing &amp; polisi tidur!)</li>
+            <li><kbd>E</kbd> Wheelie · <kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>B</kbd> Bel · <kbd>T</kbd> Cuaca · <kbd>C</kbd> Kamera</li>
+            <li><strong>Fotografer CFD &amp; Jalan Tikus:</strong> Sprint/Bunnyhop/Wheelie depan fotografer untuk bonus stamina, atau potong tikungan lewat gang!</li>
           </ul>
         </div>
       </div>

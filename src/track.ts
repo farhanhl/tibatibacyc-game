@@ -359,7 +359,7 @@ export class CityTrack {
       slope: 0,
     };
 
-    const poleGeo = new THREE.BoxGeometry(0.65, 8.2, 0.65);
+    const poleGeo = new THREE.BoxGeometry(0.65, 8.6, 0.65);
     const barGeo = new THREE.BoxGeometry(ROAD_HALF_WIDTH * 2 + 2.2, 1.1, 0.9);
     const frameMat = new THREE.MeshStandardMaterial({
       color: 0xe8edf2,
@@ -418,9 +418,9 @@ export class CityTrack {
       group.lookAt(lookPos);
 
       const leftP = new THREE.Mesh(poleGeo, frameMat);
-      leftP.position.set(-ROAD_HALF_WIDTH - 0.6, 4.1, 0);
+      leftP.position.set(-ROAD_HALF_WIDTH - 0.6, 3.9, 0);
       const rightP = new THREE.Mesh(poleGeo, frameMat);
-      rightP.position.set(ROAD_HALF_WIDTH + 0.6, 4.1, 0);
+      rightP.position.set(ROAD_HALF_WIDTH + 0.6, 3.9, 0);
       const bar = new THREE.Mesh(barGeo, frameMat);
       bar.position.set(0, 8.2, 0);
 
@@ -441,13 +441,15 @@ export class CityTrack {
       signFace.position.set(0, 9.95, -0.1);
       signFace.rotation.y = Math.PI;
 
-      // Merah Putih pennants on gantry sides
+      // Merah Putih pennants attached directly to gantry poles via steel brackets
       for (const side of [-1, 1]) {
+        const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.1), frameMat);
+        bracket.position.set(side * (ROAD_HALF_WIDTH + 0.92), 8.2, 0);
         const topFlag = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.2, 1.4), redMat);
-        topFlag.position.set(side * (ROAD_HALF_WIDTH + 1.2), 7.8, 0);
+        topFlag.position.set(side * (ROAD_HALF_WIDTH + 1.02), 7.75, 0);
         const botFlag = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.2, 1.4), whiteMat);
-        botFlag.position.set(side * (ROAD_HALF_WIDTH + 1.2), 6.6, 0);
-        group.add(topFlag, botFlag);
+        botFlag.position.set(side * (ROAD_HALF_WIDTH + 1.02), 6.55, 0);
+        group.add(bracket, topFlag, botFlag);
       }
 
       group.add(leftP, rightP, bar, strip, signBack, signFace);

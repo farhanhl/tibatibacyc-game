@@ -136,37 +136,37 @@ export function buildCoffeeShops(scene: THREE.Scene, track: CityTrack): ShopFoot
     const offset = ROAD_HALF_WIDTH + 8.6;
     shopGroup.position.set(
       sample.pos.x + sample.right.x * p.side * offset,
-      sample.pos.y,
+      -0.35,
       sample.pos.z + sample.right.z * p.side * offset
     );
 
-    // Orient +Z of shopGroup toward the road centerline
+    // Orient +Z of shopGroup toward the road centerline (strictly horizontal)
     const roadTarget = sample.pos.clone();
-    roadTarget.y = shopGroup.position.y;
+    roadTarget.y = -0.35;
     shopGroup.lookAt(roadTarget);
 
     const wallMat = new THREE.MeshStandardMaterial({ color: palette.wallColor, roughness: 0.78 });
     const trimMat = new THREE.MeshStandardMaterial({ color: palette.trimColor, roughness: 0.55 });
     const canopyMat = new THREE.MeshStandardMaterial({ color: palette.canopyColor, roughness: 0.6 });
 
-    // Main cafe building (width 11m along street, height 5.2m, depth 7.6m)
+    // Main cafe building (width 11m along street, height 5.2m, depth 7.6m, bottom flush on ground)
     const mainBody = new THREE.Mesh(new THREE.BoxGeometry(11.0, 5.2, 7.6), wallMat);
-    mainBody.position.set(0, 2.4, 0);
+    mainBody.position.set(0, 2.6, 0);
     shopGroup.add(mainBody);
 
     // Roof fascia trim
     const roof = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.55, 8.0), trimMat);
-    roof.position.set(0, 5.15, 0);
+    roof.position.set(0, 5.35, 0);
     shopGroup.add(roof);
 
     // Glass storefront window facing road (+Z)
     const windowMesh = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.6, 0.2), glassMat);
-    windowMesh.position.set(0, 1.55, 3.82);
+    windowMesh.position.set(0, 1.85, 3.82);
     shopGroup.add(windowMesh);
 
     // Awning / Canopy jutting toward sidewalk
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.22, 2.4), canopyMat);
-    canopy.position.set(0, 3.15, 4.9);
+    canopy.position.set(0, 3.45, 4.9);
     canopy.rotation.x = 0.14;
     shopGroup.add(canopy);
 
@@ -175,28 +175,28 @@ export function buildCoffeeShops(scene: THREE.Scene, track: CityTrack): ShopFoot
       new THREE.PlaneGeometry(7.8, 2.1),
       signMaterials[p.brand]
     );
-    signBoard.position.set(0, 4.35, 3.92);
+    signBoard.position.set(0, 4.65, 3.92);
     shopGroup.add(signBoard);
 
     // Patio deck slab connecting shop to sidewalk
     const patio = new THREE.Mesh(
-      new THREE.BoxGeometry(11.0, 0.24, 2.2),
+      new THREE.BoxGeometry(11.0, 0.54, 2.2),
       new THREE.MeshStandardMaterial({ color: 0xb9b0a2, roughness: 0.88 })
     );
-    patio.position.set(0, 0.12, 4.8);
+    patio.position.set(0, 0.27, 4.8);
     shopGroup.add(patio);
 
     // Outdoor Ngopi Tables + Stools
     for (const tx of [-2.8, 0.2, 3.2]) {
       const tableTop = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 12), woodMat);
-      tableTop.position.set(tx, 0.92, 5.05);
+      tableTop.position.set(tx, 1.22, 5.05);
       const tableLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.72, 6), trimMat);
-      tableLeg.position.set(tx, 0.54, 5.05);
+      tableLeg.position.set(tx, 0.84, 5.05);
       shopGroup.add(tableTop, tableLeg);
 
       for (const sx of [-0.65, 0.65]) {
         const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.44, 8), woodMat);
-        stool.position.set(tx + sx, 0.44, 5.05);
+        stool.position.set(tx + sx, 0.74, 5.05);
         shopGroup.add(stool);
       }
     }
@@ -204,24 +204,24 @@ export function buildCoffeeShops(scene: THREE.Scene, track: CityTrack): ShopFoot
     // Potted tropical plants flanking entrance
     for (const px of [-4.8, 4.8]) {
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.5, 8), plantPotMat);
-      pot.position.set(px, 0.45, 4.8);
+      pot.position.set(px, 0.75, 4.8);
       const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.52, 0), leafMat);
-      bush.position.set(px, 1.05, 4.8);
+      bush.position.set(px, 1.35, 4.8);
       shopGroup.add(pot, bush);
     }
 
     // Mini Bike Rack with 2 parked bicycles
     const rack = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.5), trimMat);
-    rack.position.set(-4.0, 0.3, 5.45);
+    rack.position.set(-4.0, 0.6, 5.45);
     shopGroup.add(rack);
     for (const bx of [-4.45, -3.55]) {
       const w1 = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 6, 14), bikeMat);
       w1.rotation.y = Math.PI / 2;
-      w1.position.set(bx, 0.52, 5.25);
+      w1.position.set(bx, 0.82, 5.25);
       const w2 = w1.clone();
-      w2.position.set(bx, 0.52, 5.75);
+      w2.position.set(bx, 0.82, 5.75);
       const frame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.36, 0.68), canopyMat);
-      frame.position.set(bx, 0.68, 5.5);
+      frame.position.set(bx, 0.98, 5.5);
       shopGroup.add(w1, w2, frame);
     }
 

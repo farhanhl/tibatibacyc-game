@@ -7,6 +7,8 @@ interface VehicleVisual {
   group: THREE.Group;
   wheels: THREE.Object3D[];
   blinkers?: THREE.Mesh[];
+  blinkerL?: THREE.Mesh;
+  blinkerR?: THREE.Mesh;
 }
 
 interface PedestrianSlot {
@@ -185,8 +187,13 @@ export class CityLife {
         variant = 'cfd_bike';
         color = cfdColors[(i - 24) % cfdColors.length];
       } else if (isMoto) {
-        variant = i % 2 === 0 ? 'ojol' : 'matic';
-        if (variant === 'ojol') color = '#00aa5b';
+        if (i === 3 || i === 9) {
+          variant = 'emak';
+          color = i === 3 ? '#ec4899' : '#a855f7';
+        } else {
+          variant = i % 2 === 0 ? 'ojol' : 'matic';
+          if (variant === 'ojol') color = '#00aa5b';
+        }
       } else {
         const cIdx = i - 14;
         if (cIdx % 4 === 1) {
@@ -233,6 +240,8 @@ export class CityLife {
       const grp = new THREE.Group();
       const wheels: THREE.Object3D[] = [];
       const blinkers: THREE.Mesh[] = [];
+      let blinkerL: THREE.Mesh | undefined;
+      let blinkerR: THREE.Mesh | undefined;
       const bodyMat = new THREE.MeshStandardMaterial({
         color,
         roughness: 0.35,
@@ -288,13 +297,13 @@ export class CityLife {
         const tl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.06), tailLightMat);
         tl.position.set(0, 0.68, -0.74);
 
-        // Rider with jacket (green ojol or casual) + helmet
+        // Rider with jacket (green ojol, pastel hijab emak-emak, or casual) + helmet
         const jacketMat = new THREE.MeshStandardMaterial({
-          color: variant === 'ojol' ? '#00aa5b' : '#334155',
+          color: variant === 'ojol' ? '#00aa5b' : variant === 'emak' ? '#f472b6' : '#334155',
           roughness: 0.65,
         });
         const helmetMat = new THREE.MeshStandardMaterial({
-          color: variant === 'ojol' ? '#00aa5b' : '#f8fafc',
+          color: variant === 'ojol' ? '#00aa5b' : variant === 'emak' ? '#fbcfe8' : '#f8fafc',
           roughness: 0.25,
         });
         const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.55, 0.26), jacketMat);
@@ -309,6 +318,17 @@ export class CityLife {
         helmet.position.set(0, 1.58, 0.06);
 
         grp.add(fWheel, rWheel, body, shield, hl, tl, torso, head, helmet);
+
+        if (variant === 'emak') {
+          const seinMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+          blinkerL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.08), seinMat);
+          blinkerL.position.set(-0.22, 0.66, -0.74);
+          blinkerL.visible = false;
+          blinkerR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.08), seinMat);
+          blinkerR.position.set(0.22, 0.66, -0.74);
+          blinkerR.visible = false;
+          grp.add(blinkerL, blinkerR);
+        }
 
         if (variant === 'ojol') {
           const delivBox = new THREE.Mesh(
@@ -390,7 +410,7 @@ export class CityLife {
       }
 
       scene.add(grp);
-      this.visuals.push({ group: grp, wheels, blinkers });
+      this.visuals.push({ group: grp, wheels, blinkers, blinkerL, blinkerR });
     }
   }
 
@@ -466,6 +486,21 @@ export class CityLife {
         }
       }
 
+      // Emak-Emak Matic: "Sein Kanan, Belok Kiri" (signals one side, swerves opposite!)
+      let emakSwerve = 0;
+      let emakFakeRight = false;
+      let emakSignaling = false;
+      if (v.variant === 'emak') {
+        v.ngetemTimer = (v.ngetemTimer + dt) % 11.0;
+        emakFakeRight = v.id === 3;
+        if (v.ngetemTimer >= 5.0 && v.ngetemTimer < 10.2) {
+          emakSignaling = true;
+        }
+        if (v.ngetemTimer >= 7.2 && v.ngetemTimer < 10.2 && v.dodgeTimer <= 0) {
+          emakSwerve = emakFakeRight ? -2.7 : 2.7;
+        }
+      }
+
       // Keep safe headway behind slower vehicles in same lane
       for (let j = 0; j < this.vehicles.length; j++) {
         if (i === j) continue;
@@ -477,10 +512,10 @@ export class CityLife {
         }
       }
 
-      // Ojol gentle weaving & bell dodge lateral smoothing
+      // Ojol gentle weaving, Emak-emak sudden swerve, & bell dodge lateral smoothing
       const ojolWeave = v.variant === 'ojol' ? Math.sin(elapsed * 0.45 + v.id * 1.7) * 0.85 : 0;
       const desiredLat = THREE.MathUtils.clamp(
-        v.targetLat + ojolWeave + v.dodgeOffset,
+        v.targetLat + ojolWeave + emakSwerve + v.dodgeOffset,
         -ROAD_HALF_WIDTH + 1.1,
         ROAD_HALF_WIDTH - 1.1
       );
@@ -502,6 +537,11 @@ export class CityLife {
       if (vis.blinkers && vis.blinkers.length > 0) {
         const blinkOn = isAngkotStopped && Math.sin(elapsed * 14) > 0;
         for (const b of vis.blinkers) b.visible = blinkOn;
+      }
+      if (vis.blinkerL && vis.blinkerR) {
+        const pulse = emakSignaling && Math.sin(elapsed * 16) > 0;
+        vis.blinkerL.visible = pulse && !emakFakeRight;
+        vis.blinkerR.visible = pulse && emakFakeRight;
       }
 
       for (const w of vis.wheels) {

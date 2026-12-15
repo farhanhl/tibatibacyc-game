@@ -16,6 +16,7 @@ export class InputController {
   private touchPedal = false;
   private touchBrake = false;
   private touchSprint = false;
+  private touchWheelie = false;
   private pendingHop = false;
   private pendingBell = false;
 
@@ -69,6 +70,7 @@ export class InputController {
       this.touchPedal = false;
       this.touchBrake = false;
       this.touchSprint = false;
+      this.touchWheelie = false;
     });
 
     this.bindTouch('touch-left', (v) => (this.touchLeft = v));
@@ -76,6 +78,7 @@ export class InputController {
     this.bindTouch('touch-pedal', (v) => (this.touchPedal = v));
     this.bindTouch('touch-brake', (v) => (this.touchBrake = v));
     this.bindTouch('touch-sprint', (v) => (this.touchSprint = v));
+    this.bindTouch('touch-wheelie', (v) => (this.touchWheelie = v));
 
     const hopBtn = document.getElementById('touch-hop');
     if (hopBtn) {
@@ -119,12 +122,13 @@ export class InputController {
       this.held.has('ShiftLeft') ||
       this.held.has('ShiftRight') ||
       this.touchSprint;
+    const wheelie = this.held.has('KeyE') || this.touchWheelie;
 
     const hop = this.pendingHop;
     this.pendingHop = false;
     const bell = this.pendingBell;
     this.pendingBell = false;
 
-    return { pedal, brake, steer, sprint, hop, bell };
+    return { pedal, brake, steer, sprint, hop, bell, wheelie };
   }
 }

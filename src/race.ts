@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CityLife } from './traffic';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
-import { DistrictInfo, RacerState, TrackSample } from './types';
+import { BikeType, DistrictInfo, RacerState, RaceStats, TrackSample } from './types';
 
 export const TOTAL_LAPS = 2;
 
@@ -12,14 +12,17 @@ export interface RaceInput {
   sprint: boolean;
   hop: boolean;
   bell: boolean;
+  wheelie: boolean;
 }
 
 export interface RaceCallbacks {
   onBoostPad: () => void;
-  onCloseCall: (kind: 'cone' | 'moto' | 'car') => void;
+  onCloseCall: (kind: 'cone' | 'moto' | 'car' | 'emak') => void;
   onHop: () => void;
   onLand: () => void;
   onHopClear: () => void;
+  onWheelieBonus: () => void;
+  onSkid: () => void;
   onBell: (reactedCount: number) => void;
   onSidewalkHop: () => void;
   onShortcutEnter: (name: string) => void;
@@ -41,17 +44,18 @@ const NPC_ROSTER: Array<{
   pace: number;
   skill: number;
   prefLat: number;
+  bikeType: BikeType;
 }> = [
-  { name: 'Raka', jersey: '#2563eb', accent: '#dbeafe', pace: 16.75, skill: 0.92, prefLat: -6.4 },
-  { name: 'Nadia', jersey: '#06b6d4', accent: '#cffafe', pace: 16.35, skill: 0.88, prefLat: -4.4 },
-  { name: 'Bima', jersey: '#ff4da6', accent: '#ffd4eb', pace: 15.90, skill: 0.85, prefLat: -2.0 },
-  { name: 'Sari', jersey: '#ffd23f', accent: '#fff5c2', pace: 15.40, skill: 0.80, prefLat: 0.4 },
-  { name: 'Dito', jersey: '#9b6bff', accent: '#e2d4ff', pace: 14.90, skill: 0.76, prefLat: -5.4 },
-  { name: 'Kira', jersey: '#39e59c', accent: '#c9ffea', pace: 14.40, skill: 0.72, prefLat: 2.4 },
-  { name: 'Fajar', jersey: '#ff9248', accent: '#ffe1c8', pace: 13.95, skill: 0.68, prefLat: -3.2 },
+  { name: 'Bandot', jersey: '#2563eb', accent: '#dbeafe', pace: 16.75, skill: 0.92, prefLat: -6.4, bikeType: 'roadbike' },
+  { name: 'Ariman', jersey: '#06b6d4', accent: '#cffafe', pace: 16.35, skill: 0.88, prefLat: -4.4, bikeType: 'fixie' },
+  { name: 'Farhan', jersey: '#ff4da6', accent: '#ffd4eb', pace: 15.90, skill: 0.85, prefLat: -2.0, bikeType: 'roadbike' },
+  { name: 'Kelvin', jersey: '#ffd23f', accent: '#fff5c2', pace: 15.40, skill: 0.80, prefLat: 0.4, bikeType: 'seli' },
+  { name: 'Fai', jersey: '#9b6bff', accent: '#e2d4ff', pace: 14.90, skill: 0.76, prefLat: -5.4, bikeType: 'fixie' },
+  { name: 'Ryan', jersey: '#39e59c', accent: '#c9ffea', pace: 14.40, skill: 0.72, prefLat: 2.4, bikeType: 'seli' },
+  { name: 'Arga', jersey: '#ff9248', accent: '#ffe1c8', pace: 13.95, skill: 0.68, prefLat: -3.2, bikeType: 'roadbike' },
 ];
 
-export function createInitialRacers(): RacerState[] {
+export function createInitialRacers(playerBike: BikeType = 'roadbike'): RacerState[] {
   const racers: RacerState[] = [];
   // Staggered 2x4 starting grid behind s = 0
   // Player starts in P6 (index 5) for exciting early overtakes!
@@ -76,6 +80,7 @@ export function createInitialRacers(): RacerState[] {
         id: idx,
         name: 'KAMU',
         isPlayer: true,
+        bikeType: playerBike,
         jerseyColor: '#d64038',
         accentColor: '#ffffff',
         totalS: startS,
@@ -102,6 +107,11 @@ export function createInitialRacers(): RacerState[] {
         shortcutLat: 0,
         surfaceY: 0,
         bellCooldown: 0,
+        wheelieAngle: 0,
+        wheelieHoldTimer: 0,
+        skidAngle: 0,
+        skidding: false,
+        celebrating: false,
         finished: false,
         finishTime: 0,
         targetLat: col,
@@ -116,6 +126,7 @@ export function createInitialRacers(): RacerState[] {
         id: idx,
         name: npc.name,
         isPlayer: false,
+        bikeType: npc.bikeType,
         jerseyColor: npc.jersey,
         accentColor: npc.accent,
         totalS: startS,
@@ -142,6 +153,11 @@ export function createInitialRacers(): RacerState[] {
         shortcutLat: 0,
         surfaceY: 0,
         bellCooldown: 0,
+        wheelieAngle: 0,
+        wheelieHoldTimer: 0,
+        skidAngle: 0,
+        skidding: false,
+        celebrating: false,
         finished: false,
         finishTime: 0,
         targetLat: col,
@@ -160,6 +176,17 @@ const FIXED_DT = 1 / 120;
 
 export class RaceSimulation {
   raceTime = 0;
+  readonly stats: RaceStats = {
+    distanceKm: 0,
+    avgSpeedKmh: 0,
+    maxSpeedKmh: 0,
+    bunnyhops: 0,
+    nearMisses: 0,
+    shortcutsUsed: 0,
+    photosTaken: 0,
+    wheelieSeconds: 0,
+    bikeType: 'roadbike',
+  };
   private lastPlayerRank = 6;
   private lastPlayerLap = 1;
   private lastDistrictId = 0;
@@ -172,11 +199,20 @@ export class RaceSimulation {
     slope: 0,
   };
 
-  reset(): void {
+  reset(playerBike: BikeType = 'roadbike'): void {
     this.raceTime = 0;
     this.lastPlayerRank = 6;
     this.lastPlayerLap = 1;
     this.lastDistrictId = 0;
+    this.stats.distanceKm = 0;
+    this.stats.avgSpeedKmh = 0;
+    this.stats.maxSpeedKmh = 0;
+    this.stats.bunnyhops = 0;
+    this.stats.nearMisses = 0;
+    this.stats.shortcutsUsed = 0;
+    this.stats.photosTaken = 0;
+    this.stats.wheelieSeconds = 0;
+    this.stats.bikeType = playerBike;
   }
 
   step(
@@ -231,9 +267,12 @@ export class RaceSimulation {
 
       // Bunnyhop takeoff & vertical gravity
       if (r.isPlayer && !r.finished && input.hop && r.hopY <= 0.01 && r.hopCooldown <= 0 && r.speed > 3.5) {
-        r.hopVel = 6.2;
+        r.hopVel = r.bikeType === 'seli' ? 7.45 : r.bikeType === 'fixie' ? 6.35 : 6.2;
         r.hopY = 0.02;
+        r.wheelieAngle = 0;
+        r.wheelieHoldTimer = 0;
         r.stamina = Math.max(0, r.stamina - 0.06);
+        this.stats.bunnyhops++;
         callbacks.onHop();
       }
       if (r.hopY > 0 || r.hopVel !== 0) {
@@ -308,9 +347,14 @@ export class RaceSimulation {
 
         const curbLat = ROAD_HALF_WIDTH - 0.55;
         const onSidewalk = r.shortcutId < 0 && Math.abs(r.lat) > curbLat;
-        const drivePower = wantsSprint ? 156 : input.pedal ? 84 : 0;
+        const topSpeed = r.bikeType === 'roadbike' ? 29.6 : r.bikeType === 'fixie' ? 28.2 : 27.6;
+        const powerMult = r.bikeType === 'fixie' ? 1.13 : r.bikeType === 'seli' ? 1.07 : 1.0;
+        const cdaMult = r.bikeType === 'roadbike' ? 0.94 : r.bikeType === 'seli' ? 1.03 : 1.0;
+        const steerMult = r.bikeType === 'seli' ? 1.24 : r.bikeType === 'fixie' ? 1.08 : 1.0;
+
+        const drivePower = (wantsSprint ? 156 : input.pedal ? 84 : 0) * powerMult;
         const driveForce = drivePower / Math.max(r.speed, 3.8);
-        const cda = r.drafting ? 0.0115 : 0.0175; // 34% drag reduction in slipstream
+        const cda = (r.drafting ? 0.0115 : 0.0175) * cdaMult;
         const dragForce = cda * r.speed * r.speed;
         const rollingRes = r.speed > 0.2 ? (onSidewalk ? 0.46 : 0.34) : 0;
         const gradeForce = -9.81 * this.tmpSample.slope * 1.65;
@@ -319,7 +363,43 @@ export class RaceSimulation {
 
         const netAccel =
           driveForce + boostForce + gradeForce - dragForce - rollingRes - brakeForce;
-        r.speed = THREE.MathUtils.clamp(r.speed + netAccel * dt, 0, 28.5);
+        r.speed = THREE.MathUtils.clamp(r.speed + netAccel * dt, 0, topSpeed);
+        this.stats.maxSpeedKmh = Math.max(this.stats.maxSpeedKmh, r.speed * 3.6);
+        this.stats.bikeType = r.bikeType;
+
+        // Wheelie control (E / WLI)
+        const doingWheelie =
+          input.wheelie && !input.brake && r.hopY <= 0.01 && r.speed > 4.5 && r.stamina > 0.05;
+        if (doingWheelie) {
+          r.wheelieAngle += (0.48 - r.wheelieAngle) * 8.0 * dt;
+          r.stamina = Math.max(0, r.stamina - 0.08 * dt);
+          this.stats.wheelieSeconds += dt;
+          const prevHold = r.wheelieHoldTimer;
+          r.wheelieHoldTimer += dt;
+          if (prevHold < 2.0 && r.wheelieHoldTimer >= 2.0) {
+            r.stamina = Math.min(1, r.stamina + 0.22);
+            callbacks.onWheelieBonus();
+          }
+        } else {
+          r.wheelieAngle += (0 - r.wheelieAngle) * 11.0 * dt;
+          r.wheelieHoldTimer = 0;
+        }
+
+        // Fixie Skid (Brake + Steer)
+        if (
+          r.bikeType === 'fixie' &&
+          input.brake &&
+          Math.abs(input.steer) > 0.2 &&
+          r.speed > 6.5 &&
+          r.hopY <= 0.01
+        ) {
+          r.skidding = true;
+          r.skidAngle += (input.steer * 0.28 - r.skidAngle) * 10 * dt;
+          callbacks.onSkid();
+        } else {
+          r.skidding = false;
+          r.skidAngle += (0 - r.skidAngle) * 10 * dt;
+        }
 
         // Realistic lean-based lateral carving
         const speedTurnFactor = Math.min(1, r.speed / 10);
@@ -328,7 +408,8 @@ export class RaceSimulation {
         r.steerAngle += (input.steer * 0.24 - r.steerAngle) * 10 * dt;
 
         if (Math.abs(input.steer) > 0.02) {
-          const targetLatVel = r.lean * 25 * Math.min(1.25, r.speed / 11);
+          const skidBoost = r.skidding ? 1.35 : 1.0;
+          const targetLatVel = r.lean * 25 * steerMult * skidBoost * Math.min(1.25, r.speed / 11);
           r.latVel += (targetLatVel - r.latVel) * 7.0 * dt;
         } else {
           r.latVel *= Math.exp(-6.0 * dt);
@@ -395,6 +476,7 @@ export class RaceSimulation {
                   r.shortcutId = sc.id;
                   r.shortcutS = 0;
                   r.shortcutLat = 0;
+                  this.stats.shortcutsUsed++;
                   callbacks.onShortcutEnter(sc.name);
                   break;
                 }
@@ -516,6 +598,34 @@ export class RaceSimulation {
         );
         r.lean += (steerDir * 0.28 - r.lean) * 9 * dt;
         r.steerAngle += (steerDir * 0.18 - r.steerAngle) * 9 * dt;
+
+        // NPC Bunnyhop over Polisi Tidur & close cone hazards
+        if (!r.finished && r.hopY <= 0.01 && r.hopCooldown <= 0 && r.speed > 6.5 && r.stamina > 0.16) {
+          let wantsHop = false;
+          for (const b of track.speedBumps) {
+            let ds = b.s - wrappedS;
+            if (ds < 0) ds += track.length;
+            if (ds > 2.2 && ds < 6.8 && r.aiSkill >= 0.7) {
+              wantsHop = true;
+              break;
+            }
+          }
+          if (!wantsHop) {
+            for (const h of track.hazards) {
+              let ds = h.s - wrappedS;
+              if (ds < 0) ds += track.length;
+              if (ds > 1.8 && ds < 6.2 && Math.abs(h.lat - r.lat) < h.radius + 0.35) {
+                wantsHop = true;
+                break;
+              }
+            }
+          }
+          if (wantsHop) {
+            r.hopVel = r.bikeType === 'seli' ? 7.1 : 6.0;
+            r.hopY = 0.02;
+            r.stamina = Math.max(0, r.stamina - 0.05);
+          }
+        }
 
         const gapToPlayer = r.totalS - player.totalS;
         let elasticity = 0;
@@ -651,6 +761,7 @@ export class RaceSimulation {
           ) {
             h.closeCallCooldown = 4.0;
             r.stamina = Math.min(1, r.stamina + 0.24);
+            this.stats.nearMisses++;
             callbacks.onCloseCall('cone');
           }
         }
@@ -684,7 +795,8 @@ export class RaceSimulation {
           ) {
             v.closeCallCooldown = 4.5;
             r.stamina = Math.min(1, r.stamina + 0.22);
-            callbacks.onCloseCall(v.kind);
+            this.stats.nearMisses++;
+            callbacks.onCloseCall(v.variant === 'emak' ? 'emak' : v.kind);
           }
         }
       }
@@ -748,6 +860,15 @@ export class RaceSimulation {
     }
 
     if (player.finished) {
+      player.wheelieAngle += (0 - player.wheelieAngle) * 8 * dt;
+      player.skidAngle += (0 - player.skidAngle) * 8 * dt;
+      player.skidding = false;
+      if (player.rank <= 3) {
+        player.celebrating = true;
+      }
+      this.stats.distanceKm = Math.max(0, player.totalS) / 1000;
+      this.stats.avgSpeedKmh =
+        player.finishTime > 0 ? (Math.max(0, player.totalS) / player.finishTime) * 3.6 : 0;
       callbacks.onFinish(player.rank, player.finishTime);
     }
   }

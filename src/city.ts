@@ -171,7 +171,7 @@ export function buildCity(scene: THREE.Scene, track: CityTrack): CityEnvironment
         dummy.updateMatrix();
         rukoInst.setMatrixAt(rCount, dummy.matrix);
 
-        dummy.position.set(bx, h + 1.4, bz);
+        dummy.position.set(bx, h + 0.41, bz);
         dummy.scale.set(w * 1.08, 3.6, d * 1.08);
         dummy.updateMatrix();
         roofInst.setMatrixAt(rCount, dummy.matrix);
@@ -240,12 +240,15 @@ export function buildCity(scene: THREE.Scene, track: CityTrack): CityEnvironment
     const s = (i / 48) * track.length;
     track.sampleTrack(s, sample);
     for (const side of [-1, 1]) {
-      const lx = sample.pos.x + sample.right.x * side * (ROAD_HALF_WIDTH + 0.8);
-      const lz = sample.pos.z + sample.right.z * side * (ROAD_HALF_WIDTH + 0.8);
+      const onFlyover = sample.pos.y >= 1.4;
+      const lampOffset = onFlyover ? ROAD_HALF_WIDTH + 0.35 : ROAD_HALF_WIDTH + 0.8;
+      const lx = sample.pos.x + sample.right.x * side * lampOffset;
+      const lz = sample.pos.z + sample.right.z * side * lampOffset;
       if (side === 1 && !track.isClearOfShortcuts(lx, lz, 4.5)) continue;
       const ly = sample.pos.y;
+      const baseLift = onFlyover ? 0.9 : -0.1;
 
-      dummy.position.set(lx, ly + 3.5, lz);
+      dummy.position.set(lx, ly + 3.5 + baseLift, lz);
       dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z), 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -253,7 +256,7 @@ export function buildCity(scene: THREE.Scene, track: CityTrack): CityEnvironment
 
       dummy.position.set(
         lx - sample.right.x * side * 0.42,
-        ly + 7.0,
+        ly + 7.0 + baseLift,
         lz - sample.right.z * side * 0.42
       );
       dummy.updateMatrix();
@@ -307,7 +310,7 @@ export function buildCity(scene: THREE.Scene, track: CityTrack): CityEnvironment
     const rot = rand() * Math.PI * 2;
     const sc = 0.85 + rand() * 0.4;
 
-    dummy.position.set(tx, 1.9, tz);
+    dummy.position.set(tx, 1.55, tz);
     dummy.rotation.set(0, rot, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
@@ -319,18 +322,18 @@ export function buildCity(scene: THREE.Scene, track: CityTrack): CityEnvironment
     dummy.updateMatrix();
     treeShadowInst.setMatrixAt(tIdx, dummy.matrix);
 
-    dummy.position.set(tx, 4.4, tz);
+    dummy.position.set(tx, 4.1, tz);
     dummy.rotation.set(0, rot, 0);
     dummy.scale.set(sc, sc * 0.92, sc);
     dummy.updateMatrix();
     crownAInst.setMatrixAt(tIdx, dummy.matrix);
 
-    dummy.position.set(tx + Math.cos(rot) * 0.9, 5.5, tz + Math.sin(rot) * 0.9);
+    dummy.position.set(tx + Math.cos(rot) * 0.9, 5.2, tz + Math.sin(rot) * 0.9);
     dummy.scale.setScalar(sc * 0.78);
     dummy.updateMatrix();
     crownBInst.setMatrixAt(tIdx, dummy.matrix);
 
-    dummy.position.set(tx - Math.cos(rot) * 0.95, 4.1, tz - Math.sin(rot) * 0.95);
+    dummy.position.set(tx - Math.cos(rot) * 0.95, 3.8, tz - Math.sin(rot) * 0.95);
     dummy.scale.setScalar(sc * 0.74);
     dummy.updateMatrix();
     crownCInst.setMatrixAt(tIdx, dummy.matrix);
@@ -366,7 +369,7 @@ export function buildCity(scene: THREE.Scene, track: CityTrack): CityEnvironment
       const hx = sample.pos.x + sample.right.x * side * (ROAD_HALF_WIDTH + 4.35);
       const hz = sample.pos.z + sample.right.z * side * (ROAD_HALF_WIDTH + 4.35);
       if (!isClearOfShops(hx, hz, 3.2) || !track.isClearOfShortcuts(hx, hz, 3.5)) continue;
-      dummy.position.set(hx, sample.pos.y + 0.35, hz);
+      dummy.position.set(hx, 0.05, hz);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -406,21 +409,26 @@ export function buildCity(scene: THREE.Scene, track: CityTrack): CityEnvironment
   for (let i = 0; i < 12 && fIdx < flagCount; i++) {
     const s = (0.02 + i * 0.024) * track.length;
     track.sampleTrack(s, sample);
+    if (sample.pos.y > 1.2) continue;
     const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
     for (const side of [-1, 1]) {
       const fx = sample.pos.x + sample.right.x * side * (ROAD_HALF_WIDTH + 3.9);
       const fz = sample.pos.z + sample.right.z * side * (ROAD_HALF_WIDTH + 3.9);
-      dummy.position.set(fx, 2.3, fz);
+      if (side === 1 && !track.isClearOfShortcuts(fx, fz, 3.5)) continue;
+
+      dummy.position.set(fx, sample.pos.y + 2.05, fz);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       fPoleInst.setMatrixAt(fIdx, dummy.matrix);
 
-      dummy.position.set(fx, 4.15, fz - 0.55);
+      const flx = fx + sample.tangent.x * 0.56;
+      const flz = fz + sample.tangent.z * 0.56;
+      dummy.position.set(flx, sample.pos.y + 4.05, flz);
       dummy.updateMatrix();
       fRedInst.setMatrixAt(fIdx, dummy.matrix);
 
-      dummy.position.set(fx, 3.67, fz - 0.55);
+      dummy.position.set(flx, sample.pos.y + 3.57, flz);
       dummy.updateMatrix();
       fWhiteInst.setMatrixAt(fIdx, dummy.matrix);
       fIdx++;
@@ -491,8 +499,12 @@ function buildBillboards(
     if (!isClearOfShops(bx, bz, 4.5) || !track.isClearOfShortcuts(bx, bz, 4.5)) return;
 
     const grp = new THREE.Group();
-    grp.position.set(bx, sample.pos.y, bz);
-    grp.lookAt(sample.pos.clone().sub(sample.tangent.clone().multiplyScalar(12)));
+    grp.position.set(bx, -0.35, bz);
+    grp.lookAt(
+      sample.pos.x - sample.tangent.x * 12,
+      -0.35,
+      sample.pos.z - sample.tangent.z * 12
+    );
 
     const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 6.2, 6), steelMat);
     legL.position.set(-2.8, 3.1, 0);
@@ -532,10 +544,14 @@ function buildTrafficLights(scene: THREE.Scene, track: CityTrack): void {
       sample.pos.y,
       sample.pos.z + sample.right.z * (ROAD_HALF_WIDTH + 0.7)
     );
-    grp.lookAt(sample.pos.clone().sub(sample.tangent.clone().multiplyScalar(10)));
+    grp.lookAt(
+      sample.pos.x - sample.tangent.x * 10,
+      sample.pos.y,
+      sample.pos.z - sample.tangent.z * 10
+    );
 
-    const vPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.4, 6), poleMat);
-    vPole.position.set(0, 3.2, 0);
+    const vPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.7, 6), poleMat);
+    vPole.position.set(0, 3.1, 0);
     const hArm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.4, 6), poleMat);
     hArm.rotation.z = Math.PI / 2;
     hArm.position.set(2.1, 6.1, 0);
@@ -582,21 +598,23 @@ function buildHalteShelters(
     if (!isClearOfShops(hx, hz, 5.0) || !track.isClearOfShortcuts(hx, hz, 4.5)) return;
 
     const grp = new THREE.Group();
-    grp.position.set(hx, sample.pos.y + 0.22, hz);
-    grp.lookAt(sample.pos.x, sample.pos.y + 0.22, sample.pos.z);
+    grp.position.set(hx, -0.35, hz);
+    grp.lookAt(sample.pos.x, -0.35, sample.pos.z);
 
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.55, 2.3), benchMat);
+    pad.position.set(0, 0.27, 0);
     const roof = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.22, 2.2), roofMat);
-    roof.position.set(0, 2.85, 0);
-    const backGlass = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.3, 0.08), glassMat);
-    backGlass.position.set(0, 1.4, -0.85);
+    roof.position.set(0, 3.35, 0);
+    const backGlass = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.4, 0.08), glassMat);
+    backGlass.position.set(0, 1.75, -0.85);
     const bench = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.14, 0.55), benchMat);
-    bench.position.set(0, 0.52, -0.45);
+    bench.position.set(0, 0.95, -0.45);
     for (const px of [-2.8, 2.8]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.8, 0.14), steelMat);
-      post.position.set(px, 1.4, -0.85);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.9, 0.14), steelMat);
+      post.position.set(px, 1.9, -0.85);
       grp.add(post);
     }
-    grp.add(roof, backGlass, bench);
+    grp.add(pad, roof, backGlass, bench);
     scene.add(grp);
   });
 }

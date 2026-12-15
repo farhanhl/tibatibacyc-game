@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createContactShadowMaterial } from './shadows';
-import { RacerState, TrackSample } from './types';
+import { BikeType, RacerState, TrackSample } from './types';
 
 // Shared geometries across all 8 cyclists
 const WHEEL_GEO = new THREE.TorusGeometry(0.42, 0.048, 8, 22);
@@ -73,6 +73,51 @@ function createJerseyTexture(racer: RacerState): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
+  if (racer.isAnomalyVest) {
+    // Rompi TIBA-TIBA CYCLING: Navy utility vest, reflective shoulder tabs, red/green/yellow pockets
+    ctx.fillStyle = '#111927';
+    ctx.fillRect(0, 0, 256, 128);
+
+    // Reflective silver shoulder strips
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(42, 6, 28, 10);
+    ctx.fillRect(186, 6, 28, 10);
+
+    // Back (u ~ 0.5, x = 128): Bold TIBA-TIBA (red) + CYCLING (white)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#dc2626';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.fillText('TIBA-TIBA', 128, 36);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('CYCLING', 128, 58);
+
+    // Front (u ~ 0 & 1, x = 0..56 and 200..256): zipper + colorful cargo pockets + chest badge
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, 12, 3, 112);
+    ctx.fillRect(253, 12, 3, 112);
+    // Green mid pockets
+    ctx.fillStyle = '#056839';
+    ctx.fillRect(12, 46, 28, 22);
+    ctx.fillRect(216, 46, 28, 22);
+    // Yellow & Red lower cargo pockets
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(212, 76, 32, 34);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(10, 76, 32, 34);
+    ctx.fillRect(12, 22, 18, 16);
+    // Circular chest patch
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(228, 28, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   ctx.fillStyle = racer.jerseyColor;
   ctx.fillRect(0, 0, 256, 128);
 
@@ -81,18 +126,22 @@ function createJerseyTexture(racer: RacerState): THREE.CanvasTexture {
   ctx.fillRect(0, 46, 256, 14);
 
   // Back of cylinder maps around u ~ 0.5 (x=128)
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = racer.isAnomaly ? '#c83e37' : '#ffffff';
   ctx.fillRect(102, 66, 52, 42);
-  ctx.fillStyle = '#14171f';
+  ctx.fillStyle = racer.isAnomaly ? '#ffffff' : '#14171f';
   ctx.font = 'bold 28px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(racer.id + 1).padStart(2, '0'), 128, 88);
+  ctx.fillText(
+    racer.isAnomaly ? '⚡' : String(racer.id + 1).padStart(2, '0'),
+    128,
+    88
+  );
 
-  if (racer.isPlayer) {
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 14px sans-serif';
-    ctx.fillText('TIBA-TIBA', 128, 30);
+  if (racer.isPlayer || racer.isAnomaly) {
+    ctx.fillStyle = racer.isAnomaly ? '#e04d45' : '#ffffff';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(racer.isAnomaly ? 'TIBA-TIBA.CYC' : 'TIBA-TIBA', 128, 30);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -115,6 +164,17 @@ export class CyclistMesh {
   private readonly rightHip = new THREE.Group();
   private readonly rightKnee = new THREE.Group();
   private readonly rightAnkle = new THREE.Group();
+  private readonly rideArmsGroup = new THREE.Group();
+  private readonly celebrateArmsGroup = new THREE.Group();
+  private readonly roadFrameGroup = new THREE.Group();
+  private readonly fixieFrameGroup = new THREE.Group();
+  private readonly seliFrameGroup = new THREE.Group();
+  private readonly roadBarGroup = new THREE.Group();
+  private readonly fixieBarGroup = new THREE.Group();
+  private readonly seliBarGroup = new THREE.Group();
+  private readonly frontWheelVariants: THREE.Group[] = [];
+  private readonly rearWheelVariants: THREE.Group[] = [];
+  private currentBikeType: BikeType = 'roadbike';
   private readonly tmpTarget = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, racer: RacerState) {
@@ -141,53 +201,162 @@ export class CyclistMesh {
       roughness: 0.25,
     });
 
-    // Rear wheel
-    const buildWheel = (grp: THREE.Group, parent: THREE.Group, x: number, y: number, z: number): void => {
-      const tire = new THREE.Mesh(WHEEL_GEO, TIRE_MAT);
-      const s1 = new THREE.Mesh(SPOKE_GEO, FRAME_MAT);
-      const s2 = new THREE.Mesh(SPOKE_GEO, FRAME_MAT);
-      s2.rotation.x = Math.PI * 0.5;
-      grp.add(tire, s1, s2);
+    // Build 3 visually distinct wheel styles inside frontWheel & rearWheel
+    const roadRimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.7 });
+    const fixieDeepMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.25 });
+    const seliRimMat = new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.65 });
+    const deepRimGeo = new THREE.TorusGeometry(0.34, 0.052, 8, 22);
+    deepRimGeo.rotateY(Math.PI / 2);
+    const aeroBladeGeo = new THREE.BoxGeometry(0.028, 0.68, 0.065);
+    const seliTireGeo = new THREE.TorusGeometry(0.27, 0.044, 8, 18);
+    seliTireGeo.rotateY(Math.PI / 2);
+    const seliWallGeo = new THREE.TorusGeometry(0.23, 0.018, 6, 18);
+    seliWallGeo.rotateY(Math.PI / 2);
+    const seliSpokeGeo = new THREE.BoxGeometry(0.018, 0.48, 0.02);
+
+    const buildWheel = (
+      grp: THREE.Group,
+      parent: THREE.Group,
+      variantsOut: THREE.Group[],
+      x: number,
+      y: number,
+      z: number
+    ): void => {
+      // 0: Roadbike 700c slim spoked wheel
+      const roadW = new THREE.Group();
+      roadW.add(new THREE.Mesh(WHEEL_GEO, TIRE_MAT));
+      const rs1 = new THREE.Mesh(SPOKE_GEO, roadRimMat);
+      const rs2 = new THREE.Mesh(SPOKE_GEO, roadRimMat);
+      rs2.rotation.x = Math.PI * 0.5;
+      roadW.add(rs1, rs2);
+
+      // 1: Fixie 700c deep-dish aero wheel + 3-blade aerospoke
+      const fixieW = new THREE.Group();
+      fixieW.add(new THREE.Mesh(WHEEL_GEO, TIRE_MAT));
+      fixieW.add(new THREE.Mesh(deepRimGeo, fixieDeepMat));
+      for (let b = 0; b < 3; b++) {
+        const blade = new THREE.Mesh(aeroBladeGeo, fixieDeepMat);
+        blade.rotation.x = (b * Math.PI) / 3;
+        fixieW.add(blade);
+      }
+
+      // 2: Seli 20" compact gum-wall wheel
+      const seliW = new THREE.Group();
+      seliW.add(new THREE.Mesh(seliTireGeo, TIRE_MAT));
+      seliW.add(new THREE.Mesh(seliWallGeo, seliRimMat));
+      const ss1 = new THREE.Mesh(seliSpokeGeo, roadRimMat);
+      const ss2 = new THREE.Mesh(seliSpokeGeo, roadRimMat);
+      ss2.rotation.x = Math.PI * 0.5;
+      seliW.add(ss1, ss2);
+
+      variantsOut.push(roadW, fixieW, seliW);
+      grp.add(roadW, fixieW, seliW);
       grp.position.set(x, y, z);
       parent.add(grp);
     };
-    buildWheel(this.rearWheel, this.leanGroup, 0, 0.42, -0.68);
+
+    buildWheel(this.rearWheel, this.leanGroup, this.rearWheelVariants, 0, 0.42, -0.68);
 
     // Steerable Front Fork Pivot
     this.frontForkPivot.position.set(0, 0, 0.44);
-    buildWheel(this.frontWheel, this.frontForkPivot, 0, 0.42, 0.24);
+    buildWheel(this.frontWheel, this.frontForkPivot, this.frontWheelVariants, 0, 0.42, 0.24);
     this.leanGroup.add(this.frontForkPivot);
 
-    // Bike Diamond Frame (+Z forward)
-    const addTube = (p1: [number, number, number], p2: [number, number, number], parent: THREE.Group = this.leanGroup): void => {
+    // Frame tube helper
+    const addTube = (
+      p1: [number, number, number],
+      p2: [number, number, number],
+      parent: THREE.Group,
+      mat: THREE.Material,
+      radiusScale = 1.0
+    ): void => {
       const a = new THREE.Vector3(...p1);
       const b = new THREE.Vector3(...p2);
       const len = a.distanceTo(b);
-      const m = new THREE.Mesh(TUBE_GEO, FRAME_MAT);
-      m.scale.set(1, len, 1);
+      const m = new THREE.Mesh(TUBE_GEO, mat);
+      m.scale.set(radiusScale, len, radiusScale);
       m.position.copy(a).lerp(b, 0.5);
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
       parent.add(m);
     };
 
-    addTube([0, 0.42, -0.68], [0, 0.96, -0.25]); // seatstay
-    addTube([0, 0.42, -0.68], [0, 0.42, -0.05]); // chainstay
-    addTube([0, 0.42, -0.05], [0, 0.96, -0.25]); // seat tube
-    addTube([0, 0.96, -0.25], [0, 0.96, 0.44]);  // top tube
-    addTube([0, 0.42, -0.05], [0, 0.96, 0.44]);  // down tube
-    addTube([0, 0.42, 0.24], [0, 1.04, 0], this.frontForkPivot); // steerable fork
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x202632, roughness: 0.3, metalness: 0.55 });
+    const roadAccentMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 });
+    const fixieMat = new THREE.MeshStandardMaterial({
+      color: racer.isPlayer ? 0xf59e0b : 0x06b6d4,
+      roughness: 0.25,
+      metalness: 0.55,
+    });
+    const seliMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.38, metalness: 0.35 });
+    const silverMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.3, metalness: 0.7 });
 
-    // Drop handlebars + curved drop-bar ends on steerable fork
-    const bar = new THREE.Mesh(TUBE_GEO, FRAME_MAT);
-    bar.scale.set(0.9, 0.54, 0.9);
-    bar.rotation.z = Math.PI * 0.5;
-    bar.position.set(0, 1.04, 0.04);
-    this.frontForkPivot.add(bar);
+    // 1. ROADBIKE FRAME & DROP BAR + BIDON
+    addTube([0, 0.42, -0.68], [0, 0.96, -0.25], this.roadFrameGroup, roadMat);
+    addTube([0, 0.42, -0.68], [0, 0.42, -0.05], this.roadFrameGroup, roadMat);
+    addTube([0, 0.42, -0.05], [0, 0.96, -0.25], this.roadFrameGroup, roadMat);
+    addTube([0, 0.96, -0.25], [0, 0.96, 0.44], this.roadFrameGroup, roadAccentMat, 1.15);
+    addTube([0, 0.42, -0.05], [0, 0.96, 0.44], this.roadFrameGroup, roadMat, 1.15);
+    const bidon = new THREE.Mesh(BIDON_GEO, helmetMat);
+    bidon.position.set(0, 0.68, 0.16);
+    bidon.rotation.x = -0.68;
+    const bidonCap = new THREE.Mesh(BIDON_CAP_GEO, SHOE_MAT);
+    bidonCap.position.set(0, 0.77, 0.23);
+    bidonCap.rotation.x = -0.68;
+    this.roadFrameGroup.add(bidon, bidonCap);
+
+    addTube([0, 0.42, 0.24], [0, 1.04, 0], this.roadBarGroup, roadMat);
+    const roadBar = new THREE.Mesh(TUBE_GEO, roadMat);
+    roadBar.scale.set(0.9, 0.54, 0.9);
+    roadBar.rotation.z = Math.PI * 0.5;
+    roadBar.position.set(0, 1.04, 0.04);
+    this.roadBarGroup.add(roadBar);
     for (const side of [-1, 1]) {
       const drop = new THREE.Mesh(DROP_END_GEO, SHOE_MAT);
       drop.position.set(side * 0.25, 0.97, 0.05);
-      this.frontForkPivot.add(drop);
+      this.roadBarGroup.add(drop);
     }
+
+    // 2. FIXIE FRAME & BULLHORN BAR
+    addTube([0, 0.42, -0.68], [0, 0.96, -0.25], this.fixieFrameGroup, fixieMat, 1.1);
+    addTube([0, 0.42, -0.68], [0, 0.42, -0.05], this.fixieFrameGroup, fixieMat, 1.1);
+    addTube([0, 0.42, -0.05], [0, 0.96, -0.25], this.fixieFrameGroup, fixieMat, 1.15);
+    addTube([0, 0.96, -0.25], [0, 0.97, 0.44], this.fixieFrameGroup, fixieMat, 1.35);
+    addTube([0, 0.42, -0.05], [0, 0.97, 0.44], this.fixieFrameGroup, fixieMat, 1.45);
+
+    addTube([0, 0.42, 0.24], [0, 1.03, 0], this.fixieBarGroup, fixieMat, 1.15);
+    const fixieBar = new THREE.Mesh(TUBE_GEO, SHOE_MAT);
+    fixieBar.scale.set(0.85, 0.52, 0.85);
+    fixieBar.rotation.z = Math.PI * 0.5;
+    fixieBar.position.set(0, 1.03, 0.04);
+    this.fixieBarGroup.add(fixieBar);
+    for (const side of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.04, 0.19), fixieMat);
+      horn.position.set(side * 0.24, 1.04, 0.12);
+      horn.rotation.x = -0.18;
+      this.fixieBarGroup.add(horn);
+    }
+
+    // 3. SELI (FOLDING BIKE) STEP-THROUGH LOW BEAM + HINGE + TALL POST + RACK
+    addTube([0, 0.27, -0.68], [0, 0.54, -0.21], this.seliFrameGroup, seliMat, 1.05);
+    addTube([0, 0.27, -0.68], [0, 0.36, -0.05], this.seliFrameGroup, seliMat, 1.05);
+    addTube([0, 0.36, -0.05], [0, 0.96, -0.24], this.seliFrameGroup, silverMat, 1.0); // tall folding seatpost
+    addTube([0, 0.40, -0.10], [0, 0.62, 0.42], this.seliFrameGroup, seliMat, 1.75); // thick low folding main beam
+    const hingeClasp = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.14), silverMat);
+    hingeClasp.position.set(0, 0.51, 0.16);
+    const rearRack = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.44), silverMat);
+    rearRack.position.set(0, 0.58, -0.58);
+    this.seliFrameGroup.add(hingeClasp, rearRack);
+
+    addTube([0, 0.27, 0.24], [0, 0.62, 0], this.seliBarGroup, seliMat, 1.15); // short 20" fork
+    addTube([0, 0.62, 0], [0, 1.08, 0.03], this.seliBarGroup, silverMat, 1.05); // tall folding stem
+    const seliBar = new THREE.Mesh(TUBE_GEO, SHOE_MAT);
+    seliBar.scale.set(0.85, 0.58, 0.85);
+    seliBar.rotation.z = Math.PI * 0.5;
+    seliBar.position.set(0, 1.08, 0.04);
+    this.seliBarGroup.add(seliBar);
+
+    this.leanGroup.add(this.roadFrameGroup, this.fixieFrameGroup, this.seliFrameGroup);
+    this.frontForkPivot.add(this.roadBarGroup, this.fixieBarGroup, this.seliBarGroup);
 
     // Crankset & Chainring
     this.crankGroup.position.set(0, 0.42, -0.05);
@@ -198,15 +367,6 @@ export class CyclistMesh {
     crankR.position.set(0.075, 0.07, 0);
     this.crankGroup.add(chainring, crankL, crankR);
     this.leanGroup.add(this.crankGroup);
-
-    // Water Bottle (Bidon) on down tube
-    const bidon = new THREE.Mesh(BIDON_GEO, helmetMat);
-    bidon.position.set(0, 0.68, 0.16);
-    bidon.rotation.x = -0.68;
-    const bidonCap = new THREE.Mesh(BIDON_CAP_GEO, SHOE_MAT);
-    bidonCap.position.set(0, 0.77, 0.23);
-    bidonCap.rotation.x = -0.68;
-    this.leanGroup.add(bidon, bidonCap);
 
     // Lights
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.06), TAILLIGHT_MAT);
@@ -240,12 +400,13 @@ export class CyclistMesh {
     helmet.rotation.x = 0.18;
     this.torsoPivot.add(head, helmet);
 
-    // Connected 2-segment arms from shoulders -> elbows -> handlebar grips
+    // Connected 2-segment arms from shoulders -> elbows -> handlebar grips (plus celebration V-pose)
     const addLimbSegment = (
       p1: THREE.Vector3,
       p2: THREE.Vector3,
       radius: number,
-      mat: THREE.Material
+      mat: THREE.Material,
+      parent: THREE.Group = this.rideArmsGroup
     ): void => {
       const len = p1.distanceTo(p2);
       const seg = new THREE.Mesh(LIMB_UNIT_GEO, mat);
@@ -255,7 +416,7 @@ export class CyclistMesh {
         new THREE.Vector3(0, 1, 0),
         p2.clone().sub(p1).normalize()
       );
-      this.torsoPivot.add(seg);
+      parent.add(seg);
     };
 
     for (const side of [-1, 1]) {
@@ -271,12 +432,28 @@ export class CyclistMesh {
       const glove = new THREE.Mesh(GLOVE_GEO, SHOE_MAT);
       glove.position.copy(hand);
 
-      this.torsoPivot.add(shoulderCap, elbowJoint, glove);
-      addLimbSegment(shoulder, sleeveEnd, 0.058, solidJerseyMat);
-      addLimbSegment(sleeveEnd, elbow, 0.046, SKIN_MAT);
-      addLimbSegment(elbow, hand, 0.040, SKIN_MAT);
+      this.rideArmsGroup.add(shoulderCap, elbowJoint, glove);
+      addLimbSegment(shoulder, sleeveEnd, 0.058, solidJerseyMat, this.rideArmsGroup);
+      addLimbSegment(sleeveEnd, elbow, 0.046, SKIN_MAT, this.rideArmsGroup);
+      addLimbSegment(elbow, hand, 0.040, SKIN_MAT, this.rideArmsGroup);
+
+      // Raised V-pose arms for Podium Celebration
+      const cElbow = new THREE.Vector3(side * 0.42, 0.72, 0.22);
+      const cHand = new THREE.Vector3(side * 0.50, 1.02, 0.20);
+      const cShCap = new THREE.Mesh(SHOULDER_GEO, solidJerseyMat);
+      cShCap.position.copy(shoulder);
+      const cElCap = new THREE.Mesh(ELBOW_GEO, SKIN_MAT);
+      cElCap.position.copy(cElbow);
+      const cGlove = new THREE.Mesh(GLOVE_GEO, SHOE_MAT);
+      cGlove.position.copy(cHand);
+      this.celebrateArmsGroup.add(cShCap, cElCap, cGlove);
+      addLimbSegment(shoulder, cElbow, 0.054, solidJerseyMat, this.celebrateArmsGroup);
+      addLimbSegment(cElbow, cHand, 0.042, SKIN_MAT, this.celebrateArmsGroup);
     }
+    this.celebrateArmsGroup.visible = false;
+    this.torsoPivot.add(this.rideArmsGroup, this.celebrateArmsGroup);
     this.leanGroup.add(this.torsoPivot);
+    this.setBikeType(racer.bikeType);
 
     // Animated Legs with Seamless Hip/Knee Caps, Socks & Cycling Shoes
     const setupLeg = (
@@ -322,7 +499,28 @@ export class CyclistMesh {
     scene.add(this.root);
   }
 
+  setBikeType(bikeType: BikeType): void {
+    this.currentBikeType = bikeType;
+    const idx = bikeType === 'roadbike' ? 0 : bikeType === 'fixie' ? 1 : 2;
+    const wY = bikeType === 'seli' ? 0.27 : 0.42;
+    this.frontWheel.position.y = wY;
+    this.rearWheel.position.y = wY;
+    for (let i = 0; i < 3; i++) {
+      if (this.frontWheelVariants[i]) this.frontWheelVariants[i].visible = i === idx;
+      if (this.rearWheelVariants[i]) this.rearWheelVariants[i].visible = i === idx;
+    }
+    this.roadFrameGroup.visible = bikeType === 'roadbike';
+    this.fixieFrameGroup.visible = bikeType === 'fixie';
+    this.seliFrameGroup.visible = bikeType === 'seli';
+    this.roadBarGroup.visible = bikeType === 'roadbike';
+    this.fixieBarGroup.visible = bikeType === 'fixie';
+    this.seliBarGroup.visible = bikeType === 'seli';
+  }
+
   update(racer: RacerState, sample: TrackSample): void {
+    if (racer.bikeType !== this.currentBikeType) {
+      this.setBikeType(racer.bikeType);
+    }
     // Position on track, sidewalk, or Jalan Tikus (offset +0.13m so tires sit cleanly on surface)
     const lat = racer.shortcutId >= 0 ? racer.shortcutLat : racer.lat;
     this.root.position
@@ -333,7 +531,7 @@ export class CyclistMesh {
     this.tmpTarget.copy(this.root.position).add(sample.tangent);
     this.root.lookAt(this.tmpTarget);
 
-    // Lean + gentle damped sprint sway + smooth collision wobble + bunnyhop height/pitch
+    // Lean + gentle damped sprint sway + smooth collision wobble + bunnyhop/wheelie + skid
     const sprintRock =
       racer.sprinting && racer.speed > 4 && racer.hopY <= 0.01
         ? Math.sin(racer.pedalPhase) * 0.025
@@ -342,8 +540,9 @@ export class CyclistMesh {
       racer.wobbleTimer > 0
         ? Math.sin(racer.wobbleTimer * 12) * 0.10 * (racer.wobbleTimer / 0.55)
         : 0;
-    this.leanGroup.position.y = racer.hopY;
-    this.leanGroup.rotation.x = racer.hopPitch;
+    this.leanGroup.position.y = racer.hopY + Math.sin(racer.wheelieAngle) * 0.38;
+    this.leanGroup.rotation.x = racer.hopPitch - racer.wheelieAngle;
+    this.leanGroup.rotation.y = racer.skidAngle;
     this.leanGroup.rotation.z = racer.lean + sprintRock + wobble;
     this.frontForkPivot.rotation.y = -racer.steerAngle;
 
@@ -357,8 +556,10 @@ export class CyclistMesh {
     this.rearWheel.rotation.x = racer.wheelAngle;
     this.crankGroup.rotation.x = racer.pedalPhase;
 
-    // Out-of-the-saddle sprint posture vs aero seated (keeps hands anchored to bars)
-    const targetTuck = racer.sprinting || racer.boostTimer > 0 ? 0.12 : 0;
+    // Celebration no-hands pose vs Out-of-the-saddle sprint vs aero seated
+    this.rideArmsGroup.visible = !racer.celebrating;
+    this.celebrateArmsGroup.visible = racer.celebrating;
+    const targetTuck = racer.celebrating ? -0.28 : racer.sprinting || racer.boostTimer > 0 ? 0.12 : 0;
     this.torsoPivot.rotation.x += (targetTuck - this.torsoPivot.rotation.x) * 0.18;
     const targetY = racer.sprinting ? 1.07 : 1.04;
     this.torsoPivot.position.y += (targetY - this.torsoPivot.position.y) * 0.18;

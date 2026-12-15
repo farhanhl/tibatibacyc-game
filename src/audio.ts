@@ -7,10 +7,14 @@ export class ProceduralAudio {
   private windGain: GainNode | null = null;
   private draftGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
+  private anomalyBuffer: AudioBuffer | null = null;
+  private anomalyFallback: HTMLAudioElement | null = null;
   private muted = false;
   private initialized = false;
   private ratchetTimer = 0;
   private birdTimer = 2.5;
+  private skidSoundTimer = 0;
+  private noiseBuffer: AudioBuffer | null = null;
 
   isMuted(): boolean {
     return this.muted;
@@ -46,6 +50,7 @@ export class ProceduralAudio {
     // Wind & tire roll noise
     const bufferSize = ctx.sampleRate * 2;
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    this.noiseBuffer = buffer;
     const data = buffer.getChannelData(0);
     let b0 = 0;
     let b1 = 0;
@@ -99,6 +104,17 @@ export class ProceduralAudio {
     rGain.connect(master);
     this.rainGain = rGain;
 
+    // Preload oeoeoeoe.ogg for Pesepeda Anomali
+    this.anomalyFallback = new Audio('./assets/oeoeoeoe.ogg');
+    this.anomalyFallback.preload = 'auto';
+    fetch('./assets/oeoeoeoe.ogg')
+      .then((res) => res.arrayBuffer())
+      .then((buf) => ctx.decodeAudioData(buf))
+      .then((decoded) => {
+        this.anomalyBuffer = decoded;
+      })
+      .catch(() => {});
+
     this.initialized = true;
   }
 
@@ -127,6 +143,8 @@ export class ProceduralAudio {
         0.25
       );
     }
+
+    if (this.skidSoundTimer > 0) this.skidSoundTimer = Math.max(0, this.skidSoundTimer - dt);
 
     // Subtle morning bird chirps
     if (active && !this.muted && weather === 'cerah') {
@@ -199,6 +217,86 @@ export class ProceduralAudio {
     if (!this.ctx || !this.masterGain || this.muted) return;
     this.tone(95, 'sine', 0.11, 0.09);
     setTimeout(() => this.tone(75, 'sine', 0.1, 0.09), 65);
+  }
+
+  playCameraShutter(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.playNoiseBurst(1800, 0.12, 0.04);
+    setTimeout(() => this.playNoiseBurst(2600, 0.1, 0.045), 45);
+  }
+
+  playSplash(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.playNoiseBurst(1100, 0.14, 0.22);
+  }
+
+  playCatMeow(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(780, now);
+    osc.frequency.exponentialRampToValueAtTime(1060, now + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(600, now + 0.22);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.11, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
+  playSkid(): void {
+    if (!this.ctx || !this.masterGain || this.muted || this.skidSoundTimer > 0) return;
+    this.skidSoundTimer = 0.22;
+    this.playNoiseBurst(1900, 0.09, 0.16);
+  }
+
+  playCheer(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.playNoiseBurst(900, 0.13, 1.5);
+    this.playFinish(true);
+  }
+
+  private playNoiseBurst(freq: number, volume: number, duration: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = freq;
+    filter.Q.value = 0.9;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + duration + 0.03);
+  }
+
+  playAnomalyAudio(): void {
+    if (this.muted) return;
+    if (this.ctx && this.masterGain && this.anomalyBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.anomalyBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 2.4;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+      return;
+    }
+    if (this.anomalyFallback) {
+      this.anomalyFallback.currentTime = 0;
+      this.anomalyFallback.volume = 1.0;
+      void this.anomalyFallback.play().catch(() => {});
+    }
   }
 
   playHorn(isMoto: boolean): void {

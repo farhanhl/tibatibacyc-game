@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TOTAL_LAPS } from './race';
 import { CityTrack } from './track';
-import { DistrictInfo, RacerState, TrackSample, WeatherMode } from './types';
+import { BikeType, DistrictInfo, RacerState, RaceStats, TrackSample, WeatherMode } from './types';
 
 function el<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -24,6 +24,12 @@ function ordinal(n: number): string {
 export class HudController {
   private readonly loadingEl = el('loading');
   private readonly titleEl = el('title');
+  private readonly garageEl = el('garage');
+  private readonly bikeDescEl = el('bike-desc');
+  private readonly statSpeedEl = el('stat-speed');
+  private readonly statAccelEl = el('stat-accel');
+  private readonly statHopEl = el('stat-hop');
+  private readonly statAgileEl = el('stat-agile');
   private readonly countdownEl = el('countdown');
   private readonly hudEl = el('hud');
   private readonly districtEl = el('district-label');
@@ -47,7 +53,9 @@ export class HudController {
   private readonly modalEl = el('modal');
   private readonly modalHeadingEl = el('modal-heading');
   private readonly modalSubEl = el('modal-sub');
+  private readonly stravaCardEl = el('strava-card');
   private readonly leaderboardEl = el('leaderboard');
+  private readonly flashFxEl = el('flash-fx');
   private readonly btnResumeEl = el<HTMLButtonElement>('btn-resume');
 
   private readonly riderDots: SVGCircleElement[] = [];
@@ -108,8 +116,56 @@ export class HudController {
     this.loadingEl.textContent = msg;
   }
 
+  enterGarage(): void {
+    this.titleEl.hidden = true;
+    this.garageEl.hidden = false;
+    this.hudEl.hidden = true;
+    this.modalEl.hidden = true;
+  }
+
+  leaveGarageToTitle(): void {
+    this.garageEl.hidden = true;
+    this.titleEl.hidden = false;
+  }
+
+  updateGarageStats(bikeType: BikeType): void {
+    const specs: Record<
+      BikeType,
+      { desc: string; speed: number; accel: number; hop: number; agile: number }
+    > = {
+      roadbike: {
+        desc: 'Ringan & aerodinamis. Top speed tertinggi di trek lurus Jl. Ahmad Yani & turunan Flyover.',
+        speed: 96,
+        accel: 78,
+        hop: 72,
+        agile: 75,
+      },
+      fixie: {
+        desc: 'Fixed-gear responsif dengan velg deep-dish. Tahan Rem (S) + Belok (A/D) untuk SKID!',
+        speed: 86,
+        accel: 95,
+        hop: 76,
+        agile: 88,
+      },
+      seli: {
+        desc: 'Roda 20" lipat super lincah di Jalan Tikus dengan lompatan Bunnyhop paling tinggi!',
+        speed: 80,
+        accel: 88,
+        hop: 98,
+        agile: 98,
+      },
+    };
+    const s = specs[bikeType];
+    this.bikeDescEl.textContent = s.desc;
+    this.statSpeedEl.style.width = `${s.speed}%`;
+    this.statAccelEl.style.width = `${s.accel}%`;
+    this.statHopEl.style.width = `${s.hop}%`;
+    this.statAgileEl.style.width = `${s.agile}%`;
+  }
+
   enterCountdown(): void {
     this.titleEl.hidden = true;
+    this.garageEl.hidden = true;
     this.hudEl.hidden = false;
     this.modalEl.hidden = true;
     this.countdownEl.hidden = false;
@@ -126,22 +182,61 @@ export class HudController {
     }
   }
 
+  triggerCameraFlash(): void {
+    this.flashFxEl.classList.add('flash');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        this.flashFxEl.classList.remove('flash');
+      });
+    });
+  }
+
   showPauseModal(player: RacerState, raceTime: number): void {
     this.modalHeadingEl.textContent = 'Balap Dijeda';
     this.modalSubEl.textContent = `${ordinal(player.rank)} / 8  ·  ${formatTime(raceTime)}`;
+    this.stravaCardEl.hidden = true;
     this.leaderboardEl.hidden = true;
     this.btnResumeEl.hidden = false;
     this.btnResumeEl.textContent = 'Lanjutkan';
     this.modalEl.hidden = false;
   }
 
-  showFinishModal(racers: RacerState[], player: RacerState): void {
+  private getFunnyTitle(rank: number, stats: RaceStats): string {
+    if (stats.photosTaken >= 2) return '📸 Artis Fotoyu CFD';
+    if (stats.shortcutsUsed >= 2) return '🛵 Jagoan Jalan Tikus';
+    if (stats.wheelieSeconds >= 2.5) return '🔥 Raja Wheelie Bekasi';
+    if (stats.bunnyhops >= 5) return '🐇 Kelinci Polisi Tidur';
+    if (stats.nearMisses >= 4) return '⚡ Raja Selap-Selip';
+    if (rank === 1) return '🏆 Juara Morning Crit';
+    if (rank <= 3) return '☕ Sobat Kopi Tuku';
+    return '🚴 Peleton Pagi 06:45';
+  }
+
+  showFinishModal(racers: RacerState[], player: RacerState, stats: RaceStats): void {
     this.modalHeadingEl.textContent =
       player.rank <= 3
         ? `Podium — Juara ${player.rank}!`
         : `Finish Posisi ${player.rank}`;
     this.modalSubEl.textContent = `WAKTU FINISH  ${formatTime(player.finishTime)}`;
     this.btnResumeEl.hidden = true;
+
+    const bikeLabel =
+      stats.bikeType === 'roadbike' ? 'ROADBIKE' : stats.bikeType === 'fixie' ? 'FIXIE' : 'SELI';
+    const titleBadge = this.getFunnyTitle(player.rank, stats);
+    this.stravaCardEl.innerHTML = `
+      <div class="strava-head">
+        <span>TIBA-TIBA MORNING CRIT · ${bikeLabel}</span>
+        <span class="strava-badge">${titleBadge}</span>
+      </div>
+      <div class="strava-grid">
+        <div class="strava-stat"><small>JARAK</small><strong>${stats.distanceKm.toFixed(2)} km</strong></div>
+        <div class="strava-stat"><small>AVG SPEED</small><strong>${stats.avgSpeedKmh.toFixed(1)} km/h</strong></div>
+        <div class="strava-stat"><small>MAX SPEED</small><strong>${stats.maxSpeedKmh.toFixed(1)} km/h</strong></div>
+        <div class="strava-stat"><small>BUNNYHOP</small><strong>${stats.bunnyhops}×</strong></div>
+        <div class="strava-stat"><small>NEAR MISS</small><strong>${stats.nearMisses}×</strong></div>
+        <div class="strava-stat"><small>FOTO CFD</small><strong>${stats.photosTaken}×</strong></div>
+      </div>`;
+    this.stravaCardEl.hidden = false;
 
     const sorted = [...racers].sort((a, b) => a.rank - b.rank);
     const leaderDist = sorted[0].totalS;
