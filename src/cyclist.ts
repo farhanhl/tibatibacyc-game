@@ -15,6 +15,10 @@ const CRANK_ARM_GEO = new THREE.BoxGeometry(0.022, 0.17, 0.03);
 const BIDON_GEO = new THREE.CylinderGeometry(0.038, 0.035, 0.19, 8);
 const BIDON_CAP_GEO = new THREE.CylinderGeometry(0.032, 0.036, 0.04, 8);
 const DROP_END_GEO = new THREE.BoxGeometry(0.038, 0.14, 0.11);
+const PEDAL_GEO = new THREE.BoxGeometry(0.11, 0.025, 0.09);
+const CRANK_R = 0.165;
+const THIGH_LEN = 0.42;
+const SHIN_LEN = 0.43;
 const CYCLIST_SHADOW_GEO = new THREE.PlaneGeometry(1.05, 2.25);
 CYCLIST_SHADOW_GEO.rotateX(-Math.PI / 2);
 const HEAD_GEO = new THREE.SphereGeometry(0.16, 12, 10);
@@ -149,6 +153,38 @@ function createJerseyTexture(racer: RacerState): THREE.CanvasTexture {
   return tex;
 }
 
+export function solveLegIK(
+  hip: THREE.Group,
+  knee: THREE.Group,
+  ankle: THREE.Group,
+  pedalAngle: number,
+  hipY = 1.01,
+  hipZ = -0.21,
+  crankY = 0.42,
+  crankZ = -0.05,
+  crankR = CRANK_R,
+  l1 = THIGH_LEN,
+  l2 = SHIN_LEN
+): void {
+  const py = crankY + crankR * Math.cos(pedalAngle);
+  const pz = crankZ + crankR * Math.sin(pedalAngle);
+  const ay = py + 0.065;
+  const az = pz - 0.035;
+
+  const dy = ay - hipY;
+  const dz = az - hipZ;
+  const dist = THREE.MathUtils.clamp(Math.hypot(dy, dz), 0.16, l1 + l2 - 0.012);
+  const phi = Math.atan2(dz, -dy);
+  const cosHipOff = THREE.MathUtils.clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1);
+  const theta1 = phi + Math.acos(cosHipOff);
+  const cosKnee = THREE.MathUtils.clamp((l1 * l1 + l2 * l2 - dist * dist) / (2 * l1 * l2), -1, 1);
+  const kneeBend = Math.PI - Math.acos(cosKnee);
+
+  hip.rotation.x = -theta1;
+  knee.rotation.x = kneeBend;
+  ankle.rotation.x = -(hip.rotation.x + knee.rotation.x) + 0.05 + Math.sin(pedalAngle) * 0.09;
+}
+
 export class CyclistMesh {
   readonly root = new THREE.Group();
   private readonly shadowMesh: THREE.Mesh;
@@ -175,6 +211,7 @@ export class CyclistMesh {
   private readonly frontWheelVariants: THREE.Group[] = [];
   private readonly rearWheelVariants: THREE.Group[] = [];
   private currentBikeType: BikeType = 'roadbike';
+  private visualPedalPhase = 0;
   private readonly tmpTarget = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, racer: RacerState) {
@@ -358,14 +395,18 @@ export class CyclistMesh {
     this.leanGroup.add(this.roadFrameGroup, this.fixieFrameGroup, this.seliFrameGroup);
     this.frontForkPivot.add(this.roadBarGroup, this.fixieBarGroup, this.seliBarGroup);
 
-    // Crankset & Chainring
+    // Crankset, Chainring & Pedals (radius = CRANK_R = 0.165)
     this.crankGroup.position.set(0, 0.42, -0.05);
     const chainring = new THREE.Mesh(CRANK_DISC_GEO, FRAME_MAT);
     const crankL = new THREE.Mesh(CRANK_ARM_GEO, FRAME_MAT);
-    crankL.position.set(-0.075, -0.07, 0);
+    crankL.position.set(-0.085, -CRANK_R * 0.5, 0);
+    const pedalL = new THREE.Mesh(PEDAL_GEO, SHOE_MAT);
+    pedalL.position.set(-0.115, -CRANK_R, 0);
     const crankR = new THREE.Mesh(CRANK_ARM_GEO, FRAME_MAT);
-    crankR.position.set(0.075, 0.07, 0);
-    this.crankGroup.add(chainring, crankL, crankR);
+    crankR.position.set(0.085, CRANK_R * 0.5, 0);
+    const pedalR = new THREE.Mesh(PEDAL_GEO, SHOE_MAT);
+    pedalR.position.set(0.115, CRANK_R, 0);
+    this.crankGroup.add(chainring, crankL, pedalL, crankR, pedalR);
     this.leanGroup.add(this.crankGroup);
 
     // Lights
@@ -554,7 +595,6 @@ export class CyclistMesh {
     // Spin wheels & crankset
     this.frontWheel.rotation.x = racer.wheelAngle;
     this.rearWheel.rotation.x = racer.wheelAngle;
-    this.crankGroup.rotation.x = racer.pedalPhase;
 
     // Celebration no-hands pose vs Out-of-the-saddle sprint vs aero seated
     this.rideArmsGroup.visible = !racer.celebrating;
@@ -564,23 +604,15 @@ export class CyclistMesh {
     const targetY = racer.sprinting ? 1.07 : 1.04;
     this.torsoPivot.position.y += (targetY - this.torsoPivot.position.y) * 0.18;
 
-    // Pedaling leg kinematics (settle into level coasting pose when coasting)
+    // True 2-bone IK pedaling locked directly onto the spinning crank pedals
     if (racer.coasting) {
-      this.leftHip.rotation.x += (-0.35 - this.leftHip.rotation.x) * 0.14;
-      this.leftKnee.rotation.x += (0.48 - this.leftKnee.rotation.x) * 0.14;
-      this.rightHip.rotation.x += (-0.75 - this.rightHip.rotation.x) * 0.14;
-      this.rightKnee.rotation.x += (0.85 - this.rightKnee.rotation.x) * 0.14;
+      const targetCoast = Math.round((this.visualPedalPhase - Math.PI * 0.5) / Math.PI) * Math.PI + Math.PI * 0.5;
+      this.visualPedalPhase += (targetCoast - this.visualPedalPhase) * 0.16;
     } else {
-      const pL = racer.pedalPhase;
-      const pR = racer.pedalPhase + Math.PI;
-      this.leftHip.rotation.x = -0.55 + Math.sin(pL) * 0.58;
-      this.leftKnee.rotation.x = 0.72 - Math.cos(pL) * 0.45;
-      this.rightHip.rotation.x = -0.55 + Math.sin(pR) * 0.58;
-      this.rightKnee.rotation.x = 0.72 - Math.cos(pR) * 0.45;
+      this.visualPedalPhase = racer.pedalPhase;
     }
-
-    // Keep cycling shoes naturally level on the pedals
-    this.leftAnkle.rotation.x = -(this.leftHip.rotation.x + this.leftKnee.rotation.x) + 0.08;
-    this.rightAnkle.rotation.x = -(this.rightHip.rotation.x + this.rightKnee.rotation.x) + 0.08;
+    this.crankGroup.rotation.x = this.visualPedalPhase;
+    solveLegIK(this.leftHip, this.leftKnee, this.leftAnkle, this.visualPedalPhase + Math.PI);
+    solveLegIK(this.rightHip, this.rightKnee, this.rightAnkle, this.visualPedalPhase);
   }
 }

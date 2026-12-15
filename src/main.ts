@@ -5,7 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
-import { AnomalyCyclist, AnomalyPeloton } from './anomaly';
+import { AnomalyCyclist, AnomalyPeloton, LongAnomalyBike, TallAnomalyBike } from './anomaly';
 import { ProceduralAudio } from './audio';
 import { buildCity } from './city';
 import { CyclistMesh } from './cyclist';
@@ -99,6 +99,8 @@ function main(): void {
   const audio = new ProceduralAudio();
   const anomaly = new AnomalyCyclist(scene);
   const anomalyPeloton = new AnomalyPeloton(scene);
+  const longAnomaly = new LongAnomalyBike(scene);
+  const tallAnomaly = new TallAnomalyBike(scene);
   const streetEvents = new StreetEvents(scene, track, (x, z, r) =>
     track.isClearOfShortcuts(x, z, r)
   );
@@ -133,7 +135,7 @@ function main(): void {
     if (!isMobileTouch()) return;
     try {
       const orient = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
-      orient?.lock?.('landscape')?.catch(() => {});
+      orient?.lock?.('landscape')?.catch(() => { });
     } catch {
       // iOS Safari / browsers without Orientation Lock fall back to #rotate-lock CSS overlay
     }
@@ -235,6 +237,8 @@ function main(): void {
     cityLife.reset();
     anomaly.reset();
     anomalyPeloton.reset();
+    longAnomaly.reset();
+    tallAnomaly.reset();
     streetEvents.reset();
     hud.initMinimap(track, racers);
     phase = 'countdown';
@@ -328,7 +332,7 @@ function main(): void {
       webkitExitFullscreen?: () => Promise<void> | void;
     };
     if (doc.fullscreenElement || doc.webkitFullscreenElement) {
-      if (document.exitFullscreen) void document.exitFullscreen().catch(() => {});
+      if (document.exitFullscreen) void document.exitFullscreen().catch(() => { });
       else if (doc.webkitExitFullscreen) void doc.webkitExitFullscreen();
       return;
     }
@@ -593,15 +597,23 @@ function main(): void {
           track,
           cityLife,
           () => {
-            audio.playAnomalyAudio();
-            hud.showToast('⚡ PESEPEDA ANOMALI — TIBA-TIBA.CYC!', 2.4);
+            // audio.playAnomalyAudio();
+            hud.showToast('⚡ PESEPEDA ANOMALI!', 2.4);
           },
           () => {
             anomalyPeloton.scheduleSpawn(20.0);
           }
         );
         anomalyPeloton.update(dt, player, track, cityLife, () => {
-          hud.showToast('🔥 PLETON ANOMALI (10) — ROMPI TIBA-TIBA.CYC!', 2.5);
+          hud.showToast('🔥 PLETON ANOMALI!', 2.5);
+        });
+        longAnomaly.update(dt, player, track, cityLife, () => {
+          audio.playBicycleBell();
+          hud.showToast('ANOMALI SEPEDA PANJANG LEWAT!', 2.4);
+        });
+        tallAnomaly.update(dt, player, track, cityLife, () => {
+          audio.playBicycleBell();
+          hud.showToast('ANOMALI SEPEDA TINGGI LEWAT!', 2.4);
         });
       }
       audio.updateRace(

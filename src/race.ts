@@ -693,9 +693,9 @@ export class RaceSimulation {
         r.totalS += r.speed * dt;
       }
       r.wheelAngle += (r.speed / 0.42) * dt;
-      if (!r.coasting) {
+      if (!r.coasting && r.speed > 0.3) {
         const cadenceMult = r.sprinting ? 1.2 : 0.95;
-        const pedalRate = Math.min(10.0, r.speed * 0.44 * cadenceMult);
+        const pedalRate = Math.min(11.5, Math.max(2.0, r.speed * 0.52 * cadenceMult));
         r.pedalPhase += pedalRate * dt;
       }
 
