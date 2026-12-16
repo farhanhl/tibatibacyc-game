@@ -191,6 +191,7 @@ export class RaceSimulation {
   private lastPlayerRank = 6;
   private lastPlayerLap = 1;
   private lastDistrictId = 0;
+  private finishNotified = false;
 
   private readonly tmpSample: TrackSample = {
     pos: new THREE.Vector3(),
@@ -206,6 +207,7 @@ export class RaceSimulation {
     this.lastPlayerRank = 6;
     this.lastPlayerLap = 1;
     this.lastDistrictId = 0;
+    this.finishNotified = false;
     this.stats.distanceKm = 0;
     this.stats.avgSpeedKmh = 0;
     this.stats.maxSpeedKmh = 0;
@@ -519,9 +521,9 @@ export class RaceSimulation {
                 let dEntry = wrappedS - sc.entryS;
                 if (dEntry > track.length * 0.5) dEntry -= track.length;
                 if (dEntry < -track.length * 0.5) dEntry += track.length;
-                if (Math.abs(dEntry) < 15.0) {
+                if (dEntry >= -3.5 && dEntry <= 7.5) {
                   r.shortcutId = sc.id;
-                  r.shortcutS = 0;
+                  r.shortcutS = Math.max(0, dEntry);
                   r.shortcutLat = 0;
                   this.stats.shortcutsUsed++;
                   callbacks.onShortcutEnter(sc.name);
@@ -913,10 +915,13 @@ export class RaceSimulation {
       if (player.rank <= 3) {
         player.celebrating = true;
       }
-      this.stats.distanceKm = Math.max(0, player.totalS) / 1000;
-      this.stats.avgSpeedKmh =
-        player.finishTime > 0 ? (Math.max(0, player.totalS) / player.finishTime) * 3.6 : 0;
-      callbacks.onFinish(player.rank, player.finishTime);
+      if (!this.finishNotified) {
+        this.finishNotified = true;
+        this.stats.distanceKm = Math.max(0, player.totalS) / 1000;
+        this.stats.avgSpeedKmh =
+          player.finishTime > 0 ? (Math.max(0, player.totalS) / player.finishTime) * 3.6 : 0;
+        callbacks.onFinish(player.rank, player.finishTime);
+      }
     }
   }
 }

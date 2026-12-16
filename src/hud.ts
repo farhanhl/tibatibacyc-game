@@ -85,9 +85,15 @@ export class HudController {
   private readonly helpInteractEl = el('help-interact');
   private readonly touchDismountEl = el<HTMLButtonElement>('touch-dismount');
   private readonly touchInteractEl = el<HTMLButtonElement>('touch-interact');
+  private readonly roamNetPanelEl = el('roam-net-panel');
+  private readonly hudRoomBadgeEl = el('hud-room-badge');
+  private readonly hudRoomCodeEl = el('hud-room-code');
+  private readonly hudRoomCountEl = el('hud-room-count');
 
   private readonly riderDots: SVGCircleElement[] = [];
   private readonly freeRoamSpotDots: SVGCircleElement[] = [];
+  private readonly freeRoamPeerDots: SVGCircleElement[] = [];
+  private freeRoamPeersGroup: SVGGElement | null = null;
   private freeRoamPlayerMarker: SVGPolygonElement | null = null;
   private freeRoamBikeMarker: SVGCircleElement | null = null;
   private readonly tmpSample: TrackSample = {
@@ -126,11 +132,51 @@ export class HudController {
     this.helpInteractEl.toggleAttribute('hidden', !isRoam);
     this.touchDismountEl.toggleAttribute('hidden', !isRoam);
     this.roamCompassEl.toggleAttribute('hidden', !isRoam);
+    this.roamNetPanelEl.toggleAttribute('hidden', !isRoam);
     if (!isRoam) {
+      this.hudRoomBadgeEl.hidden = true;
       this.challengeBannerEl.hidden = true;
       this.roamComboEl.hidden = true;
       this.roamPromptEl.hidden = true;
       this.touchInteractEl.hidden = true;
+    }
+  }
+
+  setGarageGoLabel(label: string): void {
+    this.garageGoBtnEl.textContent = label;
+  }
+
+  setOnlineBadge(roomCode: string | null, playerCount: number, isHost: boolean): void {
+    if (!roomCode) {
+      this.hudRoomBadgeEl.hidden = true;
+      return;
+    }
+    this.hudRoomBadgeEl.hidden = false;
+    this.hudRoomCodeEl.textContent = isHost ? `HOST · ${roomCode}` : `ROOM · ${roomCode}`;
+    this.hudRoomCountEl.textContent = `${playerCount} ONLINE`;
+  }
+
+  updateFreeRoamPeers(peers: Array<{ x: number; z: number; color: string }>): void {
+    if (!this.freeRoamPeersGroup) return;
+    const svgNS = 'http://www.w3.org/2000/svg';
+    while (this.freeRoamPeerDots.length < peers.length) {
+      const dot = document.createElementNS(svgNS, 'circle');
+      dot.setAttribute('r', '2.8');
+      dot.setAttribute('stroke', '#ffffff');
+      dot.setAttribute('stroke-width', '0.8');
+      this.freeRoamPeersGroup.appendChild(dot);
+      this.freeRoamPeerDots.push(dot);
+    }
+    while (this.freeRoamPeerDots.length > peers.length) {
+      const extra = this.freeRoamPeerDots.pop();
+      extra?.remove();
+    }
+    for (let i = 0; i < peers.length; i++) {
+      const [mx, my] = worldToMinimapFreeRoam(peers[i].x, peers[i].z);
+      const dot = this.freeRoamPeerDots[i];
+      dot.setAttribute('cx', mx.toFixed(1));
+      dot.setAttribute('cy', my.toFixed(1));
+      dot.setAttribute('fill', peers[i].color);
     }
   }
 
@@ -297,6 +343,10 @@ export class HudController {
       hidden: '',
     }) as SVGCircleElement;
 
+    // Remote multiplayer peers layer
+    this.freeRoamPeerDots.length = 0;
+    this.freeRoamPeersGroup = addEl('g', {}) as SVGGElement;
+
     // Player directional triangle marker
     this.freeRoamPlayerMarker = addEl('polygon', {
       points: '0,-4.5 3.4,3.5 0,1.8 -3.4,3.5',
@@ -448,7 +498,7 @@ export class HudController {
 
   showFreeRoamPauseModal(sim: FreeRoamSimulation): void {
     const found = sim.stats.spotsFound ?? 0;
-    const total = sim.stats.totalSpots ?? 6;
+    const total = sim.stats.totalSpots ?? 7;
     this.modalHeadingEl.textContent = 'Jalan-Jalan';
     this.modalSubEl.textContent = `${found} / ${total} SPOT  ·  ${sim.stats.distanceKm.toFixed(2)} KM  ·  ${formatTime(sim.elapsedTime)}`;
     this.stravaCardEl.hidden = true;
@@ -463,7 +513,7 @@ export class HudController {
 
   showFreeRoamFinishModal(sim: FreeRoamSimulation): void {
     const found = sim.stats.spotsFound ?? 0;
-    const total = sim.stats.totalSpots ?? 6;
+    const total = sim.stats.totalSpots ?? 7;
     this.modalHeadingEl.textContent =
       found >= total ? 'Penjelajahi Sejati Bekasi!' : 'Selesai Gowes Santai';
     this.modalSubEl.textContent = `DURASI ${formatTime(sim.elapsedTime)}  ·  ${found}/${total} SPOT`;

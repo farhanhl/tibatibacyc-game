@@ -126,6 +126,7 @@ interface FreeRoamVehicle {
   halfW: number;
   halfL: number;
   dodgeOffset: number;
+  latShift: number;
   dodgeTimer: number;
   hitCooldown: number;
   closeCallCooldown: number;
@@ -264,8 +265,8 @@ export function getForestRiverX(z: number): number {
 }
 
 export function isOnForestBridge(x: number, z: number): boolean {
-  if (z >= -221 && z <= -209 && Math.abs(x - getForestRiverX(-215)) < 13.5) return true;
-  if (z >= 199 && z <= 211 && Math.abs(x - getForestRiverX(205)) < 13.5) return true;
+  if (z >= -218.2 && z <= -211.8 && Math.abs(x - getForestRiverX(-215)) < 13.5) return true;
+  if (z >= 201.8 && z <= 208.2 && Math.abs(x - getForestRiverX(205)) < 13.5) return true;
   return false;
 }
 
@@ -4000,6 +4001,7 @@ export class FreeRoamWorld {
         halfW: isBus ? 1.25 : isMoto ? 0.45 : 1.05,
         halfL: isBus ? 3.85 : isMoto ? 1.0 : 2.2,
         dodgeOffset: 0,
+        latShift: 0,
         dodgeTimer: 0,
         hitCooldown: 0,
         closeCallCooldown: 0,
@@ -4278,13 +4280,42 @@ export class FreeRoamWorld {
     (spot.beamMesh.material as THREE.MeshBasicMaterial).opacity = 0.08;
   }
 
-  ringBell(px: number, pz: number): number {
+  resetDynamicState(): void {
+    for (const v of this.vehicles) {
+      v.dodgeOffset = 0;
+      v.latShift = 0;
+      v.dodgeTimer = 0;
+      v.hitCooldown = 0;
+      v.closeCallCooldown = 0;
+      v.speed = v.baseSpeed;
+    }
+    for (const r of this.ramps) r.cooldown = 0;
+    for (const gb of this.gangBumps) gb.cooldown = 0;
+    for (const c of this.gangCats) c.cooldown = 0;
+    for (const ph of this.photographers) {
+      ph.cooldown = 0;
+      ph.flashTimer = 0;
+      ph.flashMesh.visible = false;
+    }
+    for (const lg of this.forestLogs) lg.cooldown = 0;
+    for (const w of this.wildlife) {
+      w.cooldown = 0;
+      w.scatterTimer = 0;
+    }
+  }
+
+  ringBell(px: number, pz: number, playerOnFlyover = false): number {
     let reacted = 0;
     for (const v of this.vehicles) {
-      const vx = v.axis === 'x' ? v.pos : v.fixedCoord + v.dodgeOffset;
-      const vz = v.axis === 'z' ? v.pos : v.fixedCoord + v.dodgeOffset;
+      const vOnFly = Math.abs(v.fixedCoord - FLYOVER_X) < 10 && v.axis === 'z';
+      if (vOnFly !== playerOnFlyover) continue;
+      const vLat = v.fixedCoord + v.latShift;
+      const vx = v.axis === 'x' ? v.pos : vLat;
+      const vz = v.axis === 'z' ? v.pos : vLat;
       if (Math.hypot(vx - px, vz - pz) < 34) {
-        v.dodgeOffset = (v.dodgeOffset >= 0 ? 1 : -1) * 2.2;
+        const pLat = v.axis === 'z' ? px : pz;
+        const away = vLat >= pLat ? 1 : -1;
+        v.dodgeOffset = away * 2.2;
         v.dodgeTimer = 2.4;
         if (v.ngetem) v.ngetemTimer = 0;
         reacted++;
@@ -4294,7 +4325,9 @@ export class FreeRoamWorld {
       const wx = p.axis === 'x' ? p.pos : p.fixedCoord;
       const wz = p.axis === 'z' ? p.pos : p.fixedCoord;
       if (Math.hypot(wx - px, wz - pz) < 28) {
-        p.dodgeOffset = 1.4;
+        const pLat = p.axis === 'z' ? px : pz;
+        const away = p.fixedCoord >= pLat ? 1 : -1;
+        p.dodgeOffset = away * 1.4;
         p.dodgeTimer = 2.2;
         reacted++;
       }
@@ -4438,7 +4471,9 @@ export class FreeRoamWorld {
           emakSignaling = true;
         }
         if (v.ngetemTimer >= 7.2 && v.ngetemTimer < 10.2 && v.dodgeTimer <= 0) {
-          emakSwerve = emakFakeRight ? -2.4 : 2.4;
+          // Physical LEFT in +Z-forward local space is +X; map to world lateral sign
+          const leftWorldSign = v.axis === 'z' ? v.dir : -v.dir;
+          emakSwerve = (emakFakeRight ? 1 : -1) * leftWorldSign * 2.4;
         }
       }
 
@@ -4451,6 +4486,7 @@ export class FreeRoamWorld {
       const onFly = Math.abs(v.fixedCoord - FLYOVER_X) < 10 && v.axis === 'z';
       const vy = onFly ? getFlyoverHeight(v.pos) + 0.06 : 0.05;
       const latShift = v.dodgeOffset + emakSwerve;
+      v.latShift = latShift;
       const wx = v.axis === 'x' ? v.pos : v.fixedCoord + latShift;
       const wz = v.axis === 'z' ? v.pos : v.fixedCoord + latShift;
       v.group.position.set(wx, vy, wz);
@@ -4822,8 +4858,10 @@ export class FreeRoamSimulation {
     this.activeMission = null;
     this.missionTimer = 0;
     this.missionProgress = 0;
+    this.missionIndex = 0;
     this.secretTurbo = false;
     world?.resetSpots();
+    world?.resetDynamicState();
     this.stats = {
       distanceKm: 0,
       avgSpeedKmh: 0,
@@ -5010,6 +5048,7 @@ export class FreeRoamSimulation {
       r.hopY = 0;
       r.hopVel = 0;
       r.hopPitch = 0;
+      r.drafting = false;
 
       // Step rider 1.15m to the left of the parked bike
       this.x += Math.cos(this.yaw) * 1.15;
@@ -5017,6 +5056,13 @@ export class FreeRoamSimulation {
       if (this.onFlyover) {
         this.x = THREE.MathUtils.clamp(this.x, FLYOVER_X - 6.1, FLYOVER_X + 6.1);
       } else {
+        const bridgeX =
+          this.z > 282 && this.z < 328
+            ? BRIDGE_XS.find((bx) => Math.abs(this.bikeX - bx) < 6.5)
+            : undefined;
+        if (bridgeX !== undefined) {
+          this.x = THREE.MathUtils.clamp(this.x, bridgeX - 6.1, bridgeX + 6.1);
+        }
         this.x = THREE.MathUtils.clamp(this.x, -468, 375);
         this.z = THREE.MathUtils.clamp(this.z, -345, 355);
         this.resolveWorldCollisions(world, 0.55);
@@ -5068,7 +5114,15 @@ export class FreeRoamSimulation {
           this.x = cx + (dx / dist) * playerR;
           this.z = cz + (dz / dist) * playerR;
         } else {
-          this.z = box.minZ - playerR;
+          const left = this.x - box.minX;
+          const right = box.maxX - this.x;
+          const top = this.z - box.minZ;
+          const bottom = box.maxZ - this.z;
+          const minPen = Math.min(left, right, top, bottom);
+          if (minPen === left) this.x = box.minX - playerR;
+          else if (minPen === right) this.x = box.maxX + playerR;
+          else if (minPen === top) this.z = box.minZ - playerR;
+          else this.z = box.maxZ + playerR;
         }
         r.speed *= 0.92;
       }
@@ -5149,7 +5203,7 @@ export class FreeRoamSimulation {
 
     if (input.bell && r.bellCooldown <= 0) {
       r.bellCooldown = 0.6;
-      const reacted = world.ringBell(this.x, this.z);
+      const reacted = world.ringBell(this.x, this.z, this.onFlyover);
       callbacks.onBell(reacted);
 
       if (this.coffeeCooldown <= 0) {
@@ -5217,6 +5271,8 @@ export class FreeRoamSimulation {
       r.wheelieAngle = 0;
       r.skidding = false;
       r.skidAngle = 0;
+      r.drafting = false;
+      this.currentSurface = getFreeRoamSurface(this.x, this.z, this.onFlyover);
 
       this.yaw -= input.steer * 2.6 * dt;
       if (Math.abs(r.speed) > 0.15) {
@@ -5363,6 +5419,8 @@ export class FreeRoamSimulation {
       r.steerAngle += (input.steer * 0.26 - r.steerAngle) * 10 * dt;
     }
 
+    const prevX = this.x;
+    const prevZ = this.z;
     const fwdX = Math.sin(this.yaw);
     const fwdZ = Math.cos(this.yaw);
     this.x += fwdX * r.speed * dt;
@@ -5386,8 +5444,15 @@ export class FreeRoamSimulation {
     this.x = THREE.MathUtils.clamp(this.x, -468, 375);
     this.z = THREE.MathUtils.clamp(this.z, -345, 355);
 
+    const prevBridgeX =
+      !this.onFlyover && prevZ > 282 && prevZ < 328
+        ? BRIDGE_XS.find((bx) => Math.abs(prevX - bx) < 6.5)
+        : undefined;
+    if (prevBridgeX !== undefined && this.z > 282 && this.z < 328) {
+      this.x = THREE.MathUtils.clamp(this.x, prevBridgeX - 6.1, prevBridgeX + 6.1);
+    }
     const onBridge = BRIDGE_XS.some((bx) => Math.abs(this.x - bx) < 6.5);
-    if (!onBridge && this.z > 282 && this.z < 328) {
+    if (!this.onFlyover && !onBridge && this.z > 282 && this.z < 328) {
       if (this.z < 305) this.z = 282;
       else this.z = 328;
     }
@@ -5426,38 +5491,40 @@ export class FreeRoamSimulation {
       this.pitchSlope = 0;
     }
 
-    for (const ramp of world.ramps) {
-      if (
-        ramp.cooldown <= 0 &&
-        Math.abs(this.x - ramp.x) < ramp.halfW &&
-        Math.abs(this.z - ramp.z) < ramp.halfL &&
-        r.speed > 5.0
-      ) {
-        ramp.cooldown = 1.6;
-        r.hopVel = Math.max(r.hopVel, 9.6);
-        r.hopY = Math.max(r.hopY, 0.1);
-        this.stats.bunnyhops++;
-        this.addCombo('Ramp Launch', 0.14, 1.2, callbacks);
-        if (this.activeMission && this.activeMission.kind === 'ramps') {
-          this.missionProgress++;
-          if (this.missionProgress >= this.activeMission.targetCount) {
-            const done = this.activeMission;
-            this.activeMission = null;
-            this.stats.missionsDone = (this.stats.missionsDone ?? 0) + 1;
-            r.stamina = 1.0;
-            r.boostTimer = Math.max(r.boostTimer, 2.2);
-            callbacks.onMissionComplete(done);
+    if (!this.onFoot && !this.onFlyover) {
+      for (const ramp of world.ramps) {
+        if (
+          ramp.cooldown <= 0 &&
+          Math.abs(this.x - ramp.x) < ramp.halfW &&
+          Math.abs(this.z - ramp.z) < ramp.halfL &&
+          r.speed > 5.0
+        ) {
+          ramp.cooldown = 1.6;
+          r.hopVel = Math.max(r.hopVel, 9.6);
+          r.hopY = Math.max(r.hopY, 0.1);
+          this.stats.bunnyhops++;
+          this.addCombo('Ramp Launch', 0.14, 1.2, callbacks);
+          if (this.activeMission && this.activeMission.kind === 'ramps') {
+            this.missionProgress++;
+            if (this.missionProgress >= this.activeMission.targetCount) {
+              const done = this.activeMission;
+              this.activeMission = null;
+              this.stats.missionsDone = (this.stats.missionsDone ?? 0) + 1;
+              r.stamina = 1.0;
+              r.boostTimer = Math.max(r.boostTimer, 2.2);
+              callbacks.onMissionComplete(done);
+            }
           }
+          callbacks.onRampLaunch();
         }
-        callbacks.onRampLaunch();
       }
     }
 
     for (const v of world.vehicles) {
       const vOnFly = Math.abs(v.fixedCoord - FLYOVER_X) < 10 && v.axis === 'z';
       if (vOnFly !== this.onFlyover) continue;
-      const vx = v.axis === 'x' ? v.pos : v.fixedCoord + v.dodgeOffset;
-      const vz = v.axis === 'z' ? v.pos : v.fixedCoord + v.dodgeOffset;
+      const vx = v.axis === 'x' ? v.pos : v.fixedCoord + v.latShift;
+      const vz = v.axis === 'z' ? v.pos : v.fixedCoord + v.latShift;
       const halfX = v.axis === 'x' ? v.halfL : v.halfW;
       const halfZ = v.axis === 'z' ? v.halfL : v.halfW;
       const adx = Math.abs(this.x - vx);

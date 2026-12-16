@@ -432,7 +432,12 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   const trafficLights = buildTrafficLights(scene, track);
   buildHalteShelters(scene, track, isClearOfShops);
   buildRaceBekasiLandmarks(scene);
-  buildCafeAndHalteCrowds(scene, shopZones);
+  buildCafeAndHalteCrowds(
+    scene,
+    shopZones,
+    isClearOfRoad,
+    (x, z, extra) => track.isClearOfShortcuts(x, z, extra)
+  );
   const lrtTrain = buildRaceLRT(scene);
   const birds = buildMorningBirds(scene);
 
@@ -939,7 +944,9 @@ function buildRaceBekasiLandmarks(scene: THREE.Object3D): void {
 
 function buildCafeAndHalteCrowds(
   scene: THREE.Object3D,
-  shopZones: Array<{ x: number; z: number; radius: number }>
+  shopZones: Array<{ x: number; z: number; radius: number }>,
+  isClearOfRoad: (x: number, z: number, minClearance: number) => boolean,
+  isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
 ): void {
   const maxCrowd = Math.min(48, shopZones.length * 4);
   if (maxCrowd === 0) return;
@@ -1002,12 +1009,25 @@ function buildCafeAndHalteCrowds(
 
   shopZones.forEach((sz, sIdx) => {
     for (let k = 0; k < 4 && idx < maxCrowd; k++) {
-      const ang = (k / 4) * Math.PI * 2 + sIdx * 0.7;
-      const dist = 7.4 + (k % 2) * 1.4;
-      const cx = sz.x + Math.cos(ang) * dist;
-      const cz = sz.z + Math.sin(ang) * dist;
-      const yaw = ang + Math.PI;
-      const baseY = -0.35;
+      let cx = 0;
+      let cz = 0;
+      let yaw = 0;
+      let placed = false;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const ang = ((k + attempt * 0.35) / 4) * Math.PI * 2 + sIdx * 0.7;
+        const dist = 7.4 + (k % 2) * 1.4;
+        const tx = sz.x + Math.cos(ang) * dist;
+        const tz = sz.z + Math.sin(ang) * dist;
+        if (isClearOfRoad(tx, tz, ROAD_HALF_WIDTH + 1.2) && isClearOfShortcuts(tx, tz, 2.0)) {
+          cx = tx;
+          cz = tz;
+          yaw = ang + Math.PI;
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) continue;
+      const baseY = 0.02;
 
       dummy.position.set(cx, baseY + 0.02, cz);
       dummy.rotation.set(0, yaw, 0);

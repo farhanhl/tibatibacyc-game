@@ -85,6 +85,7 @@ export function loadBikeTemplates(): Promise<AllBikeTemplates> {
           cachedTemplates = tpls;
           resolve(tpls);
         } catch (err) {
+          loadPromise = null;
           reject(err);
         } finally {
           dracoLoader.dispose();
@@ -319,12 +320,27 @@ function buildAllBikeTemplates(scene: THREE.Object3D): AllBikeTemplates {
   if (!frameRaw) throw new Error('GLB missing Frame mesh');
   const { mainFrameGeo: rawMainFrame, forkGeo: rawFork } = splitFrameAndFork(frameRaw);
 
-  return {
+  const templates: AllBikeTemplates = {
     roadbike: buildRoadbike(rawMeshes, rawMainFrame, rawFork, pal),
     fixie: buildFixie(rawMeshes, rawMainFrame, rawFork, pal),
     seli: buildSeli(rawMeshes, pal),
     gravel: buildGravel(rawMeshes, rawMainFrame, rawFork, pal),
   };
+
+  for (const g of rawMeshes.values()) g.dispose();
+  rawMainFrame.dispose();
+  rawFork.dispose();
+  scene.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    child.geometry?.dispose();
+    if (Array.isArray(child.material)) {
+      for (const m of child.material) m?.dispose();
+    } else {
+      child.material?.dispose();
+    }
+  });
+
+  return templates;
 }
 
 // ============================================================================

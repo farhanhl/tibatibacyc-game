@@ -586,10 +586,10 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
       grp.add(hijab);
 
       blinkerL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.07), a.seinMat);
-      blinkerL.position.set(-0.22, 0.7, -0.8);
+      blinkerL.position.set(0.22, 0.7, -0.8);
       blinkerL.visible = false;
       blinkerR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.07), a.seinMat);
-      blinkerR.position.set(0.22, 0.7, -0.8);
+      blinkerR.position.set(-0.22, 0.7, -0.8);
       blinkerR.visible = false;
       grp.add(blinkerL, blinkerR);
     }

@@ -30,6 +30,9 @@ export class ProceduralAudio {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.06);
     }
+    if (this.anomalyFallback) {
+      this.anomalyFallback.muted = this.muted;
+    }
     return this.muted;
   }
 
@@ -46,6 +49,9 @@ export class ProceduralAudio {
 
     const ctx = new AudioCtx();
     this.ctx = ctx;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
 
     const master = ctx.createGain();
     master.gain.value = this.muted ? 0 : 0.72;
@@ -180,6 +186,11 @@ export class ProceduralAudio {
         now,
         0.25
       );
+    }
+    if (!active) {
+      if (this.lrtGain) this.lrtGain.gain.setTargetAtTime(0.0001, now, 0.25);
+      if (this.waterGain) this.waterGain.gain.setTargetAtTime(0.0001, now, 0.25);
+      if (this.gravelGain) this.gravelGain.gain.setTargetAtTime(0.0001, now, 0.25);
     }
 
     if (this.skidSoundTimer > 0) this.skidSoundTimer = Math.max(0, this.skidSoundTimer - dt);

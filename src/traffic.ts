@@ -23,6 +23,8 @@ export class CityLife {
   readonly vehicles: TrafficVehicle[] = [];
   private readonly visuals: VehicleVisual[] = [];
   private readonly pedestrians: PedestrianSlot[] = [];
+  private readonly initialVehicleState: Array<{ s: number; ngetemTimer: number }> = [];
+  private readonly initialPedS: number[] = [];
 
   private readonly pedTorsoInst: THREE.InstancedMesh;
   private readonly pedHeadInst: THREE.InstancedMesh;
@@ -133,6 +135,7 @@ export class CityLife {
         isJogger,
         torsoColor: sc,
       });
+      this.initialPedS.push(s);
 
       color.set(sc);
       this.pedTorsoInst.setColorAt(i, color);
@@ -213,6 +216,7 @@ export class CityLife {
         dodgeTimer: 0,
       };
       this.vehicles.push(vehicle);
+      this.initialVehicleState.push({ s: vehicle.s, ngetemTimer: vehicle.ngetemTimer });
 
       const vis = buildVehicleMesh(variant, color);
       scene.add(vis.group);
@@ -223,6 +227,12 @@ export class CityLife {
   reset(): void {
     const total = this.vehicles.length;
     for (let i = 0; i < total; i++) {
+      const init = this.initialVehicleState[i];
+      if (init) {
+        this.vehicles[i].s = init.s;
+        this.vehicles[i].ngetemTimer = init.ngetemTimer;
+      }
+      this.vehicles[i].wheelAngle = 0;
       this.vehicles[i].hitCooldown = 0;
       this.vehicles[i].closeCallCooldown = 0;
       this.vehicles[i].dodgeOffset = 0;
@@ -230,7 +240,9 @@ export class CityLife {
       this.vehicles[i].lat = this.vehicles[i].targetLat;
       this.vehicles[i].speed = this.vehicles[i].baseSpeed;
     }
-    for (const p of this.pedestrians) {
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (i < this.initialPedS.length) p.s = this.initialPedS[i];
       p.dodgeLat = 0;
       p.dodgeTimer = 0;
       p.lat = p.baseLat;

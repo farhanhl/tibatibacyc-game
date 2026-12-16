@@ -406,6 +406,7 @@ export class CyclistMesh {
   private prevSpeed = 0;
   private accel = 0;
   private lodFar = false;
+  private disposed = false;
   private frame = 0;
   private readonly timeOffset = Math.random() * 100;
   private readonly tmpTarget = new THREE.Vector3();
@@ -819,6 +820,7 @@ export class CyclistMesh {
     } else {
       loadBikeTemplates()
         .then((tpls) => {
+          if (this.disposed) return;
           this.glbTemplates = tpls;
           this.setBikeType(this.currentBikeType);
           this.solveArms();
@@ -978,7 +980,9 @@ export class CyclistMesh {
 
   /** Free per-instance GPU resources (shared geometry/materials are left alone). */
   dispose(): void {
+    this.disposed = true;
     this.root.removeFromParent();
+    (this.shadowMesh.material as THREE.Material).dispose();
     for (const m of this.ownedMaterials) {
       (m as THREE.MeshStandardMaterial).map?.dispose();
       m.dispose();
@@ -1169,6 +1173,9 @@ export class WalkingRiderMesh {
   private readonly leftShoulder = new THREE.Group();
   private readonly rightShoulder = new THREE.Group();
   private readonly tmpTarget = new THREE.Vector3();
+  private readonly ownedMaterials: THREE.Material[] = [];
+  private readonly ownedGeometries: THREE.BufferGeometry[] = [];
+  private readonly ownedTextures: THREE.Texture[] = [];
 
   constructor(scene: THREE.Object3D, racer: RacerState) {
     const shadowGeo = new THREE.PlaneGeometry(0.95, 0.95);
@@ -1176,10 +1183,13 @@ export class WalkingRiderMesh {
     this.shadowMesh = new THREE.Mesh(shadowGeo, createContactShadowMaterial(0.42));
     this.shadowMesh.position.y = 0.02;
     this.root.add(this.shadowMesh, this.bodyGroup);
+    this.ownedGeometries.push(shadowGeo);
+    this.ownedMaterials.push(this.shadowMesh.material as THREE.Material);
 
+    const jerseyTex = createJerseyTexture(racer);
     const jerseyMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: createJerseyTexture(racer),
+      map: jerseyTex,
       emissive: racer.isPlayer ? racer.jerseyColor : '#000000',
       emissiveIntensity: racer.isPlayer ? 0.16 : 0,
       roughness: 0.5,
@@ -1194,6 +1204,8 @@ export class WalkingRiderMesh {
       emissiveIntensity: 0.22,
       roughness: 0.25,
     });
+    this.ownedTextures.push(jerseyTex);
+    this.ownedMaterials.push(jerseyMat, solidJerseyMat, helmetMat);
 
     // Pelvis, Upright Torso, Head & Helmet
     const pelvis = new THREE.Mesh(PELVIS_GEO, SHORT_MAT);
@@ -1228,6 +1240,7 @@ export class WalkingRiderMesh {
     // Arms (shoulder-pivoted at y = 1.42)
     const sleeveGeo = new THREE.CylinderGeometry(0.058, 0.052, 0.22, 7);
     const forearmGeo = new THREE.CylinderGeometry(0.044, 0.038, 0.32, 7);
+    this.ownedGeometries.push(sleeveGeo, forearmGeo);
     const buildArm = (shoulder: THREE.Group, xOff: number): void => {
       shoulder.position.set(xOff, 1.42, 0);
       const shCap = new THREE.Mesh(SHOULDER_GEO, solidJerseyMat);
@@ -1278,5 +1291,19 @@ export class WalkingRiderMesh {
     const airFactor = Math.min(1, hopY / 1.1);
     this.shadowMesh.scale.setScalar(1 - airFactor * 0.28);
     (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.42 * (1 - airFactor * 0.42);
+  }
+
+  /** Free per-instance GPU resources (shared geometry/materials are left alone). */
+  dispose(): void {
+    this.root.removeFromParent();
+    for (const g of this.ownedGeometries) {
+      g.dispose();
+    }
+    for (const t of this.ownedTextures) {
+      t.dispose();
+    }
+    for (const m of this.ownedMaterials) {
+      m.dispose();
+    }
   }
 }

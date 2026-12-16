@@ -26,6 +26,13 @@ export class InputController {
 
   constructor(actions: InputActions) {
     window.addEventListener('keydown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
       if (e.altKey || e.metaKey || e.ctrlKey) return;
       if (e.code === 'Escape' || e.code === 'KeyP') {
         if (!e.repeat) actions.onTogglePause();
@@ -67,7 +74,9 @@ export class InputController {
         return;
       }
       if (e.code === 'Enter' || e.code === 'Space') {
-        actions.onStartFromKey();
+        if (!(document.activeElement instanceof HTMLButtonElement)) {
+          actions.onStartFromKey();
+        }
       }
       if (e.code === 'Space' && document.activeElement instanceof HTMLButtonElement) {
         return;

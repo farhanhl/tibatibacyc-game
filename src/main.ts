@@ -20,10 +20,16 @@ import {
 import { HudController } from './hud';
 import { WeatherController } from './indonesia';
 import { InputController } from './input';
+import {
+  FreeRoamMultiplayer,
+  LocalPlayerPacket,
+  PublicRoomInfo,
+  RemotePlayerState,
+} from './multiplayer';
 import { createInitialRacers, RaceCallbacks, RaceSimulation } from './race';
 import { CityTrack } from './track';
 import { CityLife } from './traffic';
-import { BikeType, CameraMode, GameMode, GamePhase, SaveData, TimeOfDay, TrackSample } from './types';
+import { BikeType, CameraMode, GameMode, GamePhase, RacerState, SaveData, TimeOfDay, TrackSample } from './types';
 import { setVehicleNightMode } from './vehicles';
 
 const SAVE_KEY = 'tibatiba_cyc_save_v1';
@@ -44,6 +50,91 @@ function writeSave(data: SaveData): void {
   } catch {
     // ignore storage errors
   }
+}
+
+const MP_NAME_KEY = 'tibatiba_mp_name_v1';
+
+function loadPlayerName(): string {
+  try {
+    const val = localStorage.getItem(MP_NAME_KEY);
+    if (val && val.trim()) return val.trim().slice(0, 14);
+  } catch {
+    // ignore
+  }
+  return 'Goweser';
+}
+
+function savePlayerName(name: string): void {
+  try {
+    localStorage.setItem(MP_NAME_KEY, name);
+  } catch {
+    // ignore
+  }
+}
+
+function shortestAngleDiff(from: number, to: number): number {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+function createNameTagSprite(name: string, accentColor: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 64);
+
+  ctx.fillStyle = 'rgba(10, 14, 22, 0.78)';
+  ctx.beginPath();
+  ctx.roundRect(14, 12, 228, 40, 20);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = accentColor;
+  ctx.beginPath();
+  ctx.arc(38, 32, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name.slice(0, 14), 54, 33, 174);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(2.05, 0.5, 1);
+  return sprite;
+}
+
+interface RemoteRiderVisual {
+  id: string;
+  name: string;
+  jerseyColor: string;
+  racerState: RacerState;
+  cyclist: CyclistMesh;
+  walker: WalkingRiderMesh;
+  nameTag: THREE.Sprite;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitchSlope: number;
+  speed: number;
+  lean: number;
+  steerAngle: number;
+  hopY: number;
+  wheelieAngle: number;
+  skidAngle: number;
+  onFoot: boolean;
+  bikeX: number;
+  bikeY: number;
+  bikeZ: number;
+  bikeYaw: number;
+  walkPhase: number;
+  target: RemotePlayerState;
 }
 
 function main(): void {
@@ -113,8 +204,11 @@ function main(): void {
   const anomalyPeloton = new AnomalyPeloton(raceWorldGroup);
   const longAnomaly = new LongAnomalyBike(raceWorldGroup);
   const tallAnomaly = new TallAnomalyBike(raceWorldGroup);
-  const streetEvents = new StreetEvents(raceWorldGroup, track, (x, z, r) =>
-    track.isClearOfShortcuts(x, z, r)
+  const streetEvents = new StreetEvents(
+    raceWorldGroup,
+    track,
+    (x, z, r) => track.isClearOfShortcuts(x, z, r),
+    scene
   );
 
   let selectedBike: BikeType = 'roadbike';
@@ -128,6 +222,337 @@ function main(): void {
   let freeRoamSim: FreeRoamSimulation | null = null;
   let freeRoamPlayerMesh: CyclistMesh | null = null;
   let freeRoamWalkerMesh: WalkingRiderMesh | null = null;
+
+  let roamNetMode: 'offline' | 'online' = 'offline';
+  let mpRole: 'host' | 'join' = 'host';
+  let mpPublic = true;
+  let mpBusy = false;
+  let mpAttemptToken = 0;
+  let scanCounter = 0;
+
+  const remoteRiders = new Map<string, RemoteRiderVisual>();
+  const remotePosTmp = new THREE.Vector3();
+  const remoteBikePosTmp = new THREE.Vector3();
+
+  const mpPlayerNameInput = document.getElementById('mp-player-name') as HTMLInputElement | null;
+  const mpRoomNameInput = document.getElementById('mp-room-name') as HTMLInputElement | null;
+  const mpJoinCodeInput = document.getElementById('mp-join-code') as HTMLInputElement | null;
+  const mpOnlineBox = document.getElementById('mp-online-box');
+  const mpHostPanel = document.getElementById('mp-host-panel');
+  const mpJoinPanel = document.getElementById('mp-join-panel');
+  const mpHostHint = document.getElementById('mp-host-hint');
+  const mpRoomListEl = document.getElementById('mp-room-list');
+  const mpStatusEl = document.getElementById('mp-status');
+  const mpRefreshBtn = document.getElementById('mp-refresh-rooms') as HTMLButtonElement | null;
+
+  if (mpPlayerNameInput) {
+    mpPlayerNameInput.value = loadPlayerName();
+    mpPlayerNameInput.addEventListener('change', () => {
+      savePlayerName(mpPlayerNameInput.value.trim() || 'Goweser');
+    });
+  }
+
+  const setMpStatus = (msg: string | null, isError = false): void => {
+    if (!mpStatusEl) return;
+    if (!msg) {
+      mpStatusEl.hidden = true;
+      mpStatusEl.textContent = '';
+      mpStatusEl.classList.remove('error');
+      return;
+    }
+    mpStatusEl.hidden = false;
+    mpStatusEl.textContent = msg;
+    mpStatusEl.classList.toggle('error', isError);
+  };
+
+  const buildLocalPacket = (): LocalPlayerPacket => {
+    const s = freeRoamSim;
+    if (!s) {
+      return {
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: 0,
+        pitchSlope: 0,
+        speed: 0,
+        lean: 0,
+        steerAngle: 0,
+        hopY: 0,
+        wheelieAngle: 0,
+        skidAngle: 0,
+        bikeType: selectedBike,
+        onFoot: false,
+        bikeX: 0,
+        bikeY: 0,
+        bikeZ: 0,
+        bikeYaw: 0,
+        walkPhase: 0,
+        sprinting: false,
+        coasting: false,
+        celebrating: false,
+      };
+    }
+    return {
+      x: s.x,
+      y: s.y,
+      z: s.z,
+      yaw: s.yaw,
+      pitchSlope: s.pitchSlope,
+      speed: s.player.speed,
+      lean: s.player.lean,
+      steerAngle: s.player.steerAngle,
+      hopY: s.player.hopY,
+      wheelieAngle: s.player.wheelieAngle,
+      skidAngle: s.player.skidAngle,
+      bikeType: s.player.bikeType,
+      onFoot: s.onFoot,
+      bikeX: s.bikeX,
+      bikeY: s.bikeY,
+      bikeZ: s.bikeZ,
+      bikeYaw: s.bikeYaw,
+      walkPhase: s.walkPhase,
+      sprinting: s.player.sprinting,
+      coasting: s.player.coasting,
+      celebrating: s.poseTimer > 0,
+    };
+  };
+
+  const clearRemoteRiders = (): void => {
+    for (const v of remoteRiders.values()) {
+      v.cyclist.dispose();
+      v.walker.dispose();
+      v.nameTag.removeFromParent();
+      const mat = v.nameTag.material as THREE.SpriteMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+    }
+    remoteRiders.clear();
+    hud.updateFreeRoamPeers([]);
+  };
+
+  const syncRemoteRiders = (list: RemotePlayerState[]): void => {
+    if (!freeRoamWorld) return;
+    const activeIds = new Set(list.map((p) => p.id));
+
+    for (const [id, v] of remoteRiders) {
+      if (!activeIds.has(id)) {
+        v.cyclist.dispose();
+        v.walker.dispose();
+        v.nameTag.removeFromParent();
+        const mat = v.nameTag.material as THREE.SpriteMaterial;
+        mat.map?.dispose();
+        mat.dispose();
+        remoteRiders.delete(id);
+      }
+    }
+
+    for (const p of list) {
+      const existing = remoteRiders.get(p.id);
+      if (existing) {
+        existing.target = p;
+        if (existing.racerState.bikeType !== p.bikeType) {
+          existing.racerState.bikeType = p.bikeType;
+          existing.cyclist.setBikeType(p.bikeType);
+        }
+        continue;
+      }
+
+      const racerState: RacerState = {
+        id: 99,
+        name: p.name,
+        isPlayer: false,
+        bikeType: p.bikeType,
+        jerseyColor: p.jerseyColor,
+        accentColor: p.accentColor,
+        totalS: 0,
+        lat: 0,
+        latVel: 0,
+        steerAngle: p.steerAngle,
+        speed: p.speed,
+        stamina: 1,
+        lean: p.lean,
+        sprinting: p.sprinting,
+        coasting: p.coasting,
+        drafting: false,
+        draftTargetId: -1,
+        boostTimer: 0,
+        wobbleTimer: 0,
+        pedalPhase: 0,
+        wheelAngle: 0,
+        hopY: p.hopY,
+        hopVel: 0,
+        hopPitch: 0,
+        hopCooldown: 0,
+        shortcutId: -1,
+        shortcutS: 0,
+        shortcutLat: 0,
+        surfaceY: p.y,
+        bellCooldown: 0,
+        wheelieAngle: p.wheelieAngle,
+        wheelieHoldTimer: 0,
+        skidAngle: p.skidAngle,
+        skidding: false,
+        celebrating: p.celebrating,
+        finished: false,
+        finishTime: 0,
+        targetLat: 0,
+        aiBasePace: 1,
+        aiLaneTimer: 0,
+        aiSkill: 1,
+        rank: 1,
+      };
+
+      const cyclist = new CyclistMesh(freeRoamWorld.group, racerState);
+      cyclist.setHeadlightActive(timeOfDay === 'malam');
+      const walker = new WalkingRiderMesh(freeRoamWorld.group, racerState);
+      walker.root.visible = p.onFoot;
+
+      const nameTag = createNameTagSprite(p.name, p.accentColor);
+      nameTag.position.set(p.x, p.y + 2.05, p.z);
+      freeRoamWorld.group.add(nameTag);
+
+      remoteRiders.set(p.id, {
+        id: p.id,
+        name: p.name,
+        jerseyColor: p.jerseyColor,
+        racerState,
+        cyclist,
+        walker,
+        nameTag,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        yaw: p.yaw,
+        pitchSlope: p.pitchSlope,
+        speed: p.speed,
+        lean: p.lean,
+        steerAngle: p.steerAngle,
+        hopY: p.hopY,
+        wheelieAngle: p.wheelieAngle,
+        skidAngle: p.skidAngle,
+        onFoot: p.onFoot,
+        bikeX: p.bikeX,
+        bikeY: p.bikeY,
+        bikeZ: p.bikeZ,
+        bikeYaw: p.bikeYaw,
+        walkPhase: p.walkPhase,
+        target: p,
+      });
+    }
+  };
+
+  const updateRemoteRiders = (dt: number): void => {
+    syncRemoteRiders(multiplayer.getRemotePlayers());
+    if (remoteRiders.size === 0) {
+      hud.updateFreeRoamPeers([]);
+      return;
+    }
+    const alpha = 1 - Math.exp(-12 * dt);
+    const isNight = timeOfDay === 'malam';
+    const minimapPeers: Array<{ x: number; z: number; color: string }> = [];
+
+    for (const v of remoteRiders.values()) {
+      const t = v.target;
+      v.x += (t.x - v.x) * alpha;
+      v.y += (t.y - v.y) * alpha;
+      v.z += (t.z - v.z) * alpha;
+      v.yaw += shortestAngleDiff(v.yaw, t.yaw) * alpha;
+      v.pitchSlope += (t.pitchSlope - v.pitchSlope) * alpha;
+      v.speed += (t.speed - v.speed) * alpha;
+      v.lean += (t.lean - v.lean) * alpha;
+      v.steerAngle += (t.steerAngle - v.steerAngle) * alpha;
+      v.hopY += (t.hopY - v.hopY) * alpha;
+      v.wheelieAngle += (t.wheelieAngle - v.wheelieAngle) * alpha;
+      v.skidAngle += (t.skidAngle - v.skidAngle) * alpha;
+      v.onFoot = t.onFoot;
+      v.bikeX += (t.bikeX - v.bikeX) * alpha;
+      v.bikeY += (t.bikeY - v.bikeY) * alpha;
+      v.bikeZ += (t.bikeZ - v.bikeZ) * alpha;
+      v.bikeYaw += shortestAngleDiff(v.bikeYaw, t.bikeYaw) * alpha;
+
+      if (v.onFoot) {
+        v.walkPhase += Math.abs(v.speed) * 2.5 * dt;
+      } else {
+        v.racerState.wheelAngle += (v.speed / 0.42) * dt;
+        v.racerState.pedalPhase += Math.max(0, v.speed) * 0.85 * dt;
+      }
+
+      v.racerState.speed = v.speed;
+      v.racerState.lean = v.lean;
+      v.racerState.steerAngle = v.steerAngle;
+      v.racerState.hopY = v.hopY;
+      v.racerState.wheelieAngle = v.wheelieAngle;
+      v.racerState.skidAngle = v.skidAngle;
+      v.racerState.sprinting = t.sprinting;
+      v.racerState.coasting = t.coasting;
+      v.racerState.celebrating = t.celebrating;
+
+      remotePosTmp.set(v.x, v.y, v.z);
+      const dist = camera.position.distanceTo(remotePosTmp);
+      v.cyclist.setLOD(dist > 35);
+      v.cyclist.setHeadlightActive(isNight);
+
+      if (v.onFoot) {
+        v.cyclist.setRiderVisible(false);
+        remoteBikePosTmp.set(v.bikeX, v.bikeY, v.bikeZ);
+        v.cyclist.updateWorld(v.racerState, remoteBikePosTmp, v.bikeYaw, 0);
+        v.walker.root.visible = true;
+        v.walker.update(remotePosTmp, v.yaw, v.walkPhase, v.speed, v.hopY, t.celebrating);
+      } else {
+        v.cyclist.setRiderVisible(true);
+        v.walker.root.visible = false;
+        v.cyclist.updateWorld(v.racerState, remotePosTmp, v.yaw, v.pitchSlope);
+      }
+
+      v.nameTag.position.set(v.x, v.y + 2.08 + v.hopY, v.z);
+      v.nameTag.visible = dist < 120;
+      minimapPeers.push({ x: v.x, z: v.z, color: v.jerseyColor });
+    }
+
+    hud.updateFreeRoamPeers(minimapPeers);
+  };
+
+  const multiplayer = new FreeRoamMultiplayer({
+    onPlayersChange: (players) => {
+      syncRemoteRiders(players);
+      if (multiplayer.isConnected()) {
+        hud.setOnlineBadge(
+          multiplayer.getRoomCode(),
+          multiplayer.getPlayerCount(),
+          multiplayer.getRole() === 'host'
+        );
+      }
+    },
+    onPlayerJoin: (name) => {
+      hud.showToast(`👋 ${name} bergabung ke room!`, 2.0);
+    },
+    onPlayerLeave: (name) => {
+      hud.showToast(`🚪 ${name} keluar dari room.`, 1.8);
+    },
+    onBell: (name, x, z) => {
+      if (!freeRoamSim) return;
+      const dist = Math.hypot(x - freeRoamSim.x, z - freeRoamSim.z);
+      if (dist < 48) {
+        audio.playBicycleBell();
+      }
+      if (dist < 22) {
+        hud.showToast(`🔔 ${name}: Kring-Kring!`, 1.4);
+      }
+    },
+    onHostDisconnected: () => {
+      clearRemoteRiders();
+      hud.setOnlineBadge(null, 1, false);
+      hud.showToast('Host menutup room — lanjut mode Offline.', 2.6);
+    },
+  });
+
+  const disconnectMultiplayer = (): void => {
+    mpAttemptToken++;
+    multiplayer.leave();
+    clearRemoteRiders();
+    hud.setOnlineBadge(null, 1, false);
+    mpBusy = false;
+  };
 
   let phase: GamePhase = 'title';
   let cameraMode: CameraMode = 'chase';
@@ -217,6 +642,38 @@ function main(): void {
     hud.initFreeRoamMinimap(freeRoamWorld);
   };
 
+  const updateRoamNetUI = (): void => {
+    document
+      .querySelectorAll('#net-mode-picker .net-opt')
+      .forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.net === roamNetMode));
+    if (mpOnlineBox) mpOnlineBox.hidden = roamNetMode !== 'online';
+
+    document
+      .querySelectorAll('#mp-role-picker .mp-tab')
+      .forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.role === mpRole));
+    if (mpHostPanel) mpHostPanel.hidden = mpRole !== 'host';
+    if (mpJoinPanel) mpJoinPanel.hidden = mpRole !== 'join';
+
+    document
+      .querySelectorAll('#mp-vis-picker .mp-tab')
+      .forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.vis === (mpPublic ? 'public' : 'private')));
+    if (mpHostHint) {
+      mpHostHint.textContent = mpPublic
+        ? 'Kode room dibuat otomatis & tampil di daftar room publik.'
+        : 'Kode room privat acak dibuat (tidak tampil di daftar publik).';
+    }
+
+    if (gameMode === 'freeroam') {
+      if (roamNetMode === 'offline') {
+        hud.setGarageGoLabel('GAS JALAN-JALAN!');
+      } else if (mpRole === 'host') {
+        hud.setGarageGoLabel('BUAT ROOM & GAS!');
+      } else {
+        hud.setGarageGoLabel('GABUNG ROOM');
+      }
+    }
+  };
+
   const applyGameMode = (mode: GameMode): void => {
     gameMode = mode;
     hud.setMode(mode);
@@ -226,6 +683,7 @@ function main(): void {
 
     if (mode === 'freeroam') {
       ensureFreeRoamWorld();
+      streetEvents.clearParticles();
       raceWorldGroup.visible = false;
       if (freeRoamWorld) freeRoamWorld.group.visible = true;
       if (freeRoamSim && freeRoamPlayerMesh) {
@@ -233,7 +691,11 @@ function main(): void {
         freeRoamSim.stats.bikeType = selectedBike;
         freeRoamPlayerMesh.setBikeType(selectedBike);
       }
+      updateRoamNetUI();
     } else {
+      disconnectMultiplayer();
+      streetEvents.clearParticles();
+      audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
       raceWorldGroup.visible = true;
       if (freeRoamWorld) freeRoamWorld.group.visible = false;
     }
@@ -241,6 +703,12 @@ function main(): void {
 
   const openGarage = (): void => {
     if (phase !== 'title' && phase !== 'paused' && phase !== 'finished') return;
+    if (finishModalTimer !== null) {
+      clearTimeout(finishModalTimer);
+      finishModalTimer = null;
+    }
+    disconnectMultiplayer();
+    audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
     closeInfoModal();
     hud.hideModal();
     tryEnterMobileFullscreen();
@@ -262,15 +730,158 @@ function main(): void {
     hud.setDismounted(false);
     hud.enterGarage();
     hud.updateGarageStats(selectedBike);
+    updateRoamNetUI();
   };
 
   const backToTitle = (): void => {
     if (phase !== 'garage') return;
+    disconnectMultiplayer();
+    if (gameMode !== 'race') {
+      applyGameMode('race');
+    }
     phase = 'title';
     cyclistMeshes.forEach((m) => {
       m.root.visible = true;
     });
     hud.leaveGarageToTitle();
+  };
+
+  const enterFreeRoamPlay = (toastMsg: string): void => {
+    phase = 'racing';
+    hud.enterCountdown();
+    hud.setCountdownText(null);
+    hud.showToast(toastMsg, 2.8);
+  };
+
+  const resetFreeRoamSession = (): void => {
+    ensureFreeRoamWorld();
+    if (freeRoamSim && freeRoamWorld && freeRoamPlayerMesh) {
+      freeRoamSim.reset(selectedBike, freeRoamWorld);
+      freeRoamPlayerMesh.setBikeType(selectedBike);
+      freeRoamPlayerMesh.setRiderVisible(true);
+      if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
+      hud.setDismounted(false);
+      hud.initFreeRoamMinimap(freeRoamWorld);
+    }
+  };
+
+  const renderRoomList = (rooms: PublicRoomInfo[]): void => {
+    if (!mpRoomListEl) return;
+    if (rooms.length === 0) {
+      mpRoomListEl.innerHTML =
+        '<div class="mp-room-empty">Belum ada room publik aktif. Buat room baru atau masukkan kode privat!</div>';
+      return;
+    }
+    mpRoomListEl.innerHTML = '';
+    for (const r of rooms) {
+      const row = document.createElement('div');
+      row.className = 'mp-room-item';
+
+      const meta = document.createElement('div');
+      meta.className = 'mp-room-meta';
+      const title = document.createElement('strong');
+      title.textContent = r.roomName;
+      const sub = document.createElement('span');
+      sub.textContent = `${r.code} · Host: ${r.hostName} · ${r.players}/${r.maxPlayers}`;
+      meta.append(title, sub);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mp-mini-btn accent';
+      btn.textContent = r.players >= r.maxPlayers ? 'PENUH' : 'GABUNG';
+      btn.disabled = r.players >= r.maxPlayers;
+      btn.addEventListener('click', () => {
+        void startJoinRoom(r.code);
+      });
+
+      row.append(meta, btn);
+      mpRoomListEl.appendChild(row);
+    }
+  };
+
+  const refreshPublicRooms = async (): Promise<void> => {
+    const token = ++scanCounter;
+    if (mpRoomListEl) {
+      mpRoomListEl.innerHTML = '<div class="mp-room-empty">Mencari room aktif...</div>';
+    }
+    if (mpRefreshBtn) mpRefreshBtn.disabled = true;
+    try {
+      const rooms = await multiplayer.scanPublicRooms();
+      if (token !== scanCounter) return;
+      renderRoomList(rooms);
+    } catch {
+      if (token !== scanCounter) return;
+      if (mpRoomListEl) {
+        mpRoomListEl.innerHTML = '<div class="mp-room-empty">Gagal memindai room. Coba Refresh lagi.</div>';
+      }
+    } finally {
+      if (mpRefreshBtn) mpRefreshBtn.disabled = false;
+    }
+  };
+
+  const startHostRoom = async (): Promise<void> => {
+    if (mpBusy) return;
+    mpBusy = true;
+    const token = ++mpAttemptToken;
+    const playerName = (mpPlayerNameInput?.value || 'Goweser').trim().slice(0, 14) || 'Goweser';
+    const roomName = (mpRoomNameInput?.value || 'Gowes Bekasi').trim().slice(0, 20) || 'Gowes Bekasi';
+    savePlayerName(playerName);
+
+    setMpStatus('Membuat room online P2P...');
+    try {
+      resetFreeRoamSession();
+      const res = await multiplayer.hostRoom(playerName, roomName, mpPublic, buildLocalPacket());
+      if (token !== mpAttemptToken || phase !== 'garage' || gameMode !== 'freeroam') {
+        multiplayer.leave();
+        mpBusy = false;
+        return;
+      }
+      mpBusy = false;
+      setMpStatus(null);
+      hud.setOnlineBadge(res.code, multiplayer.getPlayerCount(), true);
+      const msg = res.fallbackPrivate
+        ? `Slot publik penuh — Room Privat ${res.code} dibuat!`
+        : `Room ${res.code} aktif! Bagikan kode ke temanmu.`;
+      enterFreeRoamPlay(msg);
+    } catch (err) {
+      if (token !== mpAttemptToken) return;
+      mpBusy = false;
+      const msg = err instanceof Error ? err.message : 'Gagal membuat room online.';
+      setMpStatus(msg, true);
+    }
+  };
+
+  const startJoinRoom = async (rawCode: string): Promise<void> => {
+    if (mpBusy) return;
+    const clean = FreeRoamMultiplayer.sanitizeCode(rawCode);
+    if (!clean) {
+      setMpStatus('Masukkan kode room terlebih dahulu.', true);
+      return;
+    }
+    mpBusy = true;
+    const token = ++mpAttemptToken;
+    const playerName = (mpPlayerNameInput?.value || 'Goweser').trim().slice(0, 14) || 'Goweser';
+    savePlayerName(playerName);
+
+    setMpStatus(`Menghubungkan ke room ${clean}...`);
+    try {
+      resetFreeRoamSession();
+      const res = await multiplayer.joinRoom(clean, playerName, buildLocalPacket());
+      if (token !== mpAttemptToken || phase !== 'garage' || gameMode !== 'freeroam') {
+        multiplayer.leave();
+        mpBusy = false;
+        return;
+      }
+      mpBusy = false;
+      setMpStatus(null);
+      hud.setOnlineBadge(res.code, multiplayer.getPlayerCount(), false);
+      enterFreeRoamPlay(`Berhasil gabung ke ${res.roomName} (${res.code})!`);
+    } catch (err) {
+      if (token !== mpAttemptToken) return;
+      mpBusy = false;
+      const msg = err instanceof Error ? err.message : 'Gagal bergabung ke room.';
+      setMpStatus(msg, true);
+    }
   };
 
   const launchPlay = (): void => {
@@ -279,19 +890,18 @@ function main(): void {
     tryEnterMobileFullscreen();
     audio.unlock();
     if (gameMode === 'freeroam') {
-      ensureFreeRoamWorld();
-      if (freeRoamSim && freeRoamWorld && freeRoamPlayerMesh) {
-        freeRoamSim.reset(selectedBike, freeRoamWorld);
-        freeRoamPlayerMesh.setBikeType(selectedBike);
-        freeRoamPlayerMesh.setRiderVisible(true);
-        if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
-        hud.setDismounted(false);
-        hud.initFreeRoamMinimap(freeRoamWorld);
+      if (roamNetMode === 'online') {
+        if (mpRole === 'host') {
+          void startHostRoom();
+        } else {
+          const code = mpJoinCodeInput?.value || '';
+          void startJoinRoom(code);
+        }
+        return;
       }
-      phase = 'racing';
-      hud.enterCountdown();
-      hud.setCountdownText(null);
-      hud.showToast('Jalan-Jalan — Tekan [F] untuk Turun Sepeda!', 2.6);
+      disconnectMultiplayer();
+      resetFreeRoamSession();
+      enterFreeRoamPlay('Jalan-Jalan — Tekan [F] untuk Turun Sepeda!');
       return;
     }
 
@@ -469,6 +1079,68 @@ function main(): void {
     });
   });
 
+  document.querySelectorAll<HTMLButtonElement>('#net-mode-picker .net-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const net = btn.dataset.net as 'offline' | 'online' | undefined;
+      if (!net) return;
+      roamNetMode = net;
+      setMpStatus(null);
+      updateRoamNetUI();
+      if (roamNetMode === 'online' && mpRole === 'join') {
+        void refreshPublicRooms();
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('#mp-role-picker .mp-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const role = btn.dataset.role as 'host' | 'join' | undefined;
+      if (!role) return;
+      mpRole = role;
+      setMpStatus(null);
+      updateRoamNetUI();
+      if (mpRole === 'join') {
+        void refreshPublicRooms();
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('#mp-vis-picker .mp-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      mpPublic = btn.dataset.vis === 'public';
+      updateRoamNetUI();
+    });
+  });
+
+  mpRefreshBtn?.addEventListener('click', () => {
+    void refreshPublicRooms();
+  });
+
+  document.getElementById('mp-join-code-btn')?.addEventListener('click', () => {
+    void startJoinRoom(mpJoinCodeInput?.value || '');
+  });
+
+  mpJoinCodeInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void startJoinRoom(mpJoinCodeInput.value);
+    }
+  });
+
+  document.getElementById('btn-copy-room')?.addEventListener('click', (e) => {
+    (e.currentTarget as HTMLElement).blur();
+    const code = multiplayer.getRoomCode();
+    if (!code) return;
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(code).catch(() => {});
+    }
+    hud.showToast(`Kode room disalin: ${code}`, 1.8);
+  });
+
+  window.addEventListener('beforeunload', () => {
+    multiplayer.leave();
+  });
+
   document.querySelectorAll<HTMLButtonElement>('#bike-picker .bike-opt').forEach((btn) => {
     btn.addEventListener('click', () => {
       const b = btn.dataset.bike as BikeType | undefined;
@@ -542,6 +1214,8 @@ function main(): void {
   document.getElementById('btn-resume')?.addEventListener('click', togglePause);
   document.getElementById('btn-finish-roam')?.addEventListener('click', () => {
     if (gameMode === 'freeroam' && freeRoamSim) {
+      disconnectMultiplayer();
+      audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
       phase = 'finished';
       hud.showFreeRoamFinishModal(freeRoamSim);
     }
@@ -742,6 +1416,9 @@ function main(): void {
     },
     onBell: (reacted) => {
       audio.playBicycleBell();
+      if (multiplayer.isConnected() && freeRoamSim) {
+        multiplayer.sendBell(freeRoamSim.x, freeRoamSim.z);
+      }
       hud.showToast(reacted > 0 ? 'Kring-Kring! Jalan Terbuka' : 'Kring-Kring!', 1.1);
     },
     onTrafficBump: (kind) => {
@@ -827,6 +1504,9 @@ function main(): void {
       audio.playInteract();
       selectedBike = newBike;
       freeRoamPlayerMesh?.setBikeType(newBike);
+      document
+        .querySelectorAll('#bike-picker .bike-opt')
+        .forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.bike === newBike));
       const label =
         newBike === 'roadbike'
           ? 'Roadbike'
@@ -877,6 +1557,10 @@ function main(): void {
     prevTime = now;
 
     if (phase === 'paused') {
+      if (gameMode === 'freeroam' && multiplayer.isConnected()) {
+        multiplayer.sendLocalState(buildLocalPacket());
+        updateRemoteRiders(dt);
+      }
       audio.updateRace(0, false, false, false, false, dt);
       audio.updateFreeRoamAmbience(false, false, false, false, 0, dt, false);
       composer.render();
@@ -889,6 +1573,7 @@ function main(): void {
 
     if (gameMode === 'freeroam' && freeRoamWorld && freeRoamSim && freeRoamPlayerMesh) {
       freeRoamWorld.update(dt, elapsed);
+      streetEvents.updateParticles(dt);
 
       if (phase === 'racing') {
         const roamInput = input.sample();
@@ -924,6 +1609,10 @@ function main(): void {
           true
         );
         hud.updateFreeRoam(freeRoamSim, freeRoamWorld, dt);
+        if (multiplayer.isConnected()) {
+          multiplayer.sendLocalState(buildLocalPacket());
+          updateRemoteRiders(dt);
+        }
       } else if (phase === 'garage') {
         freeRoamSim.player.wheelAngle += 2.2 * dt;
         freeRoamSim.player.pedalPhase += 1.6 * dt;

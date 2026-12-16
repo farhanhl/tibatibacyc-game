@@ -49,7 +49,7 @@ export class StreetEvents {
   private readonly cats: CatSlot[] = [];
   private readonly potholes: PotholeSlot[] = [];
   private readonly particles: Particle[] = [];
-  private readonly scene: THREE.Object3D;
+  private readonly particleGroup = new THREE.Group();
   private isWet = false;
 
   private readonly tmpSample: TrackSample = {
@@ -71,9 +71,10 @@ export class StreetEvents {
   constructor(
     scene: THREE.Object3D,
     track: CityTrack,
-    isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
+    isClearOfShortcuts: (x: number, z: number, extra: number) => boolean,
+    particleParent: THREE.Object3D = scene
   ) {
-    this.scene = scene;
+    particleParent.add(this.particleGroup);
     this.buildPhotographers(scene, track, isClearOfShortcuts);
     this.buildCats(scene, track);
     this.buildPotholes(scene, track);
@@ -253,8 +254,12 @@ export class StreetEvents {
     for (const p of this.potholes) {
       p.cooldown = 0;
     }
+    this.clearParticles();
+  }
+
+  clearParticles(): void {
     for (const pt of this.particles) {
-      this.scene.remove(pt.mesh);
+      this.particleGroup.remove(pt.mesh);
     }
     this.particles.length = 0;
   }
@@ -267,7 +272,7 @@ export class StreetEvents {
         origin.y + 1.4 + Math.random() * 1.0,
         origin.z + (Math.random() - 0.5) * 2.5
       );
-      this.scene.add(mesh);
+      this.particleGroup.add(mesh);
       const angle = Math.random() * Math.PI * 2;
       const spd = 2.5 + Math.random() * 5.5;
       this.particles.push({
@@ -285,7 +290,7 @@ export class StreetEvents {
     for (let i = 0; i < 20; i++) {
       const mesh = new THREE.Mesh(this.dropGeo, this.splashMat);
       mesh.position.set(origin.x, origin.y + 0.15, origin.z);
-      this.scene.add(mesh);
+      this.particleGroup.add(mesh);
       const angle = Math.random() * Math.PI * 2;
       const spd = 1.4 + Math.random() * 2.8;
       this.particles.push({
@@ -307,7 +312,7 @@ export class StreetEvents {
       origin.y + 0.16,
       origin.z + (Math.random() - 0.5) * 0.3
     );
-    this.scene.add(mesh);
+    this.particleGroup.add(mesh);
     this.particles.push({
       mesh,
       vel: new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.8 + Math.random() * 0.7, (Math.random() - 0.5) * 0.8),
@@ -422,11 +427,15 @@ export class StreetEvents {
     }
 
     // 4. Update 3D Particles (Confetti, Splash, Skid Smoke)
+    this.updateParticles(dt);
+  }
+
+  updateParticles(dt: number): void {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life += dt;
       if (pt.life >= pt.maxLife) {
-        this.scene.remove(pt.mesh);
+        this.particleGroup.remove(pt.mesh);
         this.particles.splice(i, 1);
         continue;
       }
