@@ -117,7 +117,7 @@ export class HudController {
     const isRoam = mode === 'freeroam';
     this.minimapRaceEl.toggleAttribute('hidden', isRoam);
     this.minimapFreeroamEl.toggleAttribute('hidden', !isRoam);
-    this.garageGoBtnEl.textContent = isRoam ? 'GAS JELAJAHI!' : 'GAS BALAP!';
+    this.garageGoBtnEl.textContent = isRoam ? 'GAS JALAN-JALAN!' : 'GAS BALAPAN!';
     this.garageSubEl.textContent = isRoam
       ? 'Peta Terbuka Bekasi · 7 Spot Gowes'
       : 'Sirkuit 2 Lap · 8 Pembalap';
@@ -433,7 +433,7 @@ export class HudController {
   }
 
   showPauseModal(player: RacerState, raceTime: number): void {
-    this.modalHeadingEl.textContent = 'Balap Dijeda';
+    this.modalHeadingEl.textContent = 'Balapan Dijeda';
     this.modalSubEl.textContent = `${ordinal(player.rank)} / 8  ·  ${formatTime(raceTime)}`;
     this.stravaCardEl.hidden = true;
     this.leaderboardEl.hidden = true;
@@ -441,7 +441,7 @@ export class HudController {
     this.btnResumeEl.textContent = 'Lanjutkan';
     this.btnFinishRoamEl.hidden = true;
     this.btnRestartEl.hidden = false;
-    this.btnRestartEl.textContent = 'Ulangi Balap';
+    this.btnRestartEl.textContent = 'Ulangi Balapan';
     this.btnModeEl.hidden = false;
     this.modalEl.hidden = false;
   }
@@ -449,7 +449,7 @@ export class HudController {
   showFreeRoamPauseModal(sim: FreeRoamSimulation): void {
     const found = sim.stats.spotsFound ?? 0;
     const total = sim.stats.totalSpots ?? 6;
-    this.modalHeadingEl.textContent = 'Jelajahi Bekasi';
+    this.modalHeadingEl.textContent = 'Jalan-Jalan';
     this.modalSubEl.textContent = `${found} / ${total} SPOT  ·  ${sim.stats.distanceKm.toFixed(2)} KM  ·  ${formatTime(sim.elapsedTime)}`;
     this.stravaCardEl.hidden = true;
     this.leaderboardEl.hidden = true;
@@ -470,7 +470,7 @@ export class HudController {
     this.btnResumeEl.hidden = true;
     this.btnFinishRoamEl.hidden = true;
     this.btnRestartEl.hidden = false;
-    this.btnRestartEl.textContent = 'Jelajahi Lagi';
+    this.btnRestartEl.textContent = 'Jalan-Jalan Lagi';
     this.btnModeEl.hidden = false;
 
     const bikeLabel =
@@ -522,7 +522,7 @@ export class HudController {
     this.btnResumeEl.hidden = true;
     this.btnFinishRoamEl.hidden = true;
     this.btnRestartEl.hidden = false;
-    this.btnRestartEl.textContent = 'Ulangi Balap';
+    this.btnRestartEl.textContent = 'Ulangi Balapan';
     this.btnModeEl.hidden = false;
 
     const bikeLabel =

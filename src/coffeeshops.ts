@@ -172,10 +172,10 @@ export function buildCoffeeShops(scene: THREE.Object3D, track: CityTrack): ShopF
 
     // Crisp Brand Fascia Signboard above canopy
     const signBoard = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.8, 2.1),
+      new THREE.PlaneGeometry(7.8, 1.42),
       signMaterials[p.brand]
     );
-    signBoard.position.set(0, 4.65, 3.92);
+    signBoard.position.set(0, 4.35, 4.04);
     shopGroup.add(signBoard);
 
     // Patio deck slab connecting shop to sidewalk

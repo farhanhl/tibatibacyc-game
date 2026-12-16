@@ -225,6 +225,26 @@ interface BirdSeed {
   phase: number;
 }
 
+interface AnglerAnim {
+  rodPivot: THREE.Group;
+  bobber: THREE.Mesh;
+  ripple: THREE.Mesh;
+  phase: number;
+}
+
+interface WatercraftAnim {
+  group: THREE.Group;
+  wake: THREE.Mesh;
+  banana?: THREE.Group;
+  bananaWake?: THREE.Mesh;
+  x: number;
+  baseZ: number;
+  dir: 1 | -1;
+  speed: number;
+  phase: number;
+  isFast: boolean;
+}
+
 const BRIDGE_XS = [-280, 0, 280];
 const FLYOVER_X = 140;
 const FLYOVER_Z_MIN = -260;
@@ -339,16 +359,22 @@ function makeAsphaltRoadTexture(): THREE.CanvasTexture {
   }
 
   ctx.fillStyle = '#198448';
-  ctx.fillRect(8, 0, 44, 256);
+  ctx.fillRect(6, 0, 32, 256);
+  ctx.fillRect(218, 0, 32, 256);
   ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(6, 0, 3, 256);
-  ctx.fillRect(52, 0, 3, 256);
-  ctx.fillRect(246, 0, 4, 256);
+  ctx.fillRect(4, 0, 2, 256);
+  ctx.fillRect(38, 0, 3, 256);
+  ctx.fillRect(215, 0, 3, 256);
+  ctx.fillRect(250, 0, 2, 256);
+
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(124, 0, 3, 256);
+  ctx.fillRect(129, 0, 3, 256);
 
   ctx.fillStyle = '#f1f5f9';
   for (let y = 12; y < 256; y += 64) {
-    ctx.fillRect(126, y, 4, 34);
-    ctx.fillRect(186, y, 3, 34);
+    ctx.fillRect(81, y, 3, 34);
+    ctx.fillRect(172, y, 3, 34);
   }
 
   const tex = new THREE.CanvasTexture(cv);
@@ -374,6 +400,37 @@ function makePlazaIntersectionTexture(): THREE.CanvasTexture {
     ctx.fillRect(228, i, 20, 12);
   }
   const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeTJunctionTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 256;
+  const ctx = cv.getContext('2d')!;
+  ctx.fillStyle = '#282c34';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Continuous straight green bike lane along the top (-Z) edge
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, 4, 256, 2);
+  ctx.fillStyle = '#198448';
+  ctx.fillRect(0, 6, 256, 32);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, 38, 256, 3);
+
+  // Zebra crosswalks on West, East, and South Flyover mouth
+  for (let i = 48; i < 240; i += 24) {
+    ctx.fillRect(8, i, 20, 12);
+    ctx.fillRect(228, i, 20, 12);
+  }
+  for (let i = 36; i < 220; i += 24) {
+    ctx.fillRect(i, 228, 12, 20);
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -455,26 +512,33 @@ function makeWorldSidewalkMaterial(): THREE.ShaderMaterial {
       varying vec3 vWorldNormal;
       void main() {
         vec3 n = normalize(vWorldNormal);
+        float rBund = length(vWorldPos.xz - vec2(0.0, -280.0));
+        float dBund = max(0.0, rBund - 36.0);
+        float dx = min(abs(vWorldPos.x), min(abs(vWorldPos.x + 280.0), abs(vWorldPos.x - 280.0)));
+        float dz = min(abs(vWorldPos.z), min(abs(vWorldPos.z + 280.0), abs(vWorldPos.z - 260.0)));
+        float dRoad = min(dx, dz);
+        bool onBundCurve = rBund < 49.0 && dBund < dRoad;
+        dRoad = min(dRoad, dBund);
+        float coord = onBundCurve
+          ? atan(vWorldPos.z + 280.0, vWorldPos.x) * 44.0
+          : (vWorldPos.x + vWorldPos.z);
+
         if (n.y > 0.65) {
           vec2 tile = abs(fract(vWorldPos.xz / 0.65) - 0.5);
           float mortar = smoothstep(0.45, 0.49, max(tile.x, tile.y));
           vec3 col = mix(vec3(0.76, 0.74, 0.69), vec3(0.64, 0.62, 0.58), mortar * 0.68);
 
-          float dx = min(abs(vWorldPos.x), min(abs(vWorldPos.x + 280.0), abs(vWorldPos.x - 280.0)));
-          float dz = min(abs(vWorldPos.z), min(abs(vWorldPos.z + 280.0), abs(vWorldPos.z - 260.0)));
-          float dRoad = min(dx, dz);
-
           float inGuide = step(9.45, dRoad) * step(dRoad, 10.05);
-          float guideDots = 0.88 + 0.12 * sin((vWorldPos.x + vWorldPos.z) * 18.0);
+          float guideDots = 0.88 + 0.12 * sin(coord * 18.0);
           col = mix(col, vec3(0.88, 0.69, 0.18) * guideDots, inGuide);
 
           if (dRoad < 8.45) {
-            float kanstin = step(0.5, fract((vWorldPos.x + vWorldPos.z) * 0.45));
+            float kanstin = step(0.5, fract(coord * 0.45));
             col = mix(vec3(0.14, 0.16, 0.20), vec3(0.92, 0.94, 0.96), kanstin);
           }
           gl_FragColor = vec4(col, 1.0);
         } else {
-          float stripe = step(0.5, fract((vWorldPos.x + vWorldPos.z) * 0.45));
+          float stripe = step(0.5, fract(coord * 0.45));
           vec3 curb = mix(vec3(0.14, 0.16, 0.20), vec3(0.92, 0.94, 0.96), stripe);
           gl_FragColor = vec4(curb * 0.88, 1.0);
         }
@@ -633,6 +697,7 @@ export class FreeRoamWorld {
   readonly vehicles: FreeRoamVehicle[] = [];
   private readonly peds: FreeRoamPed[] = [];
   private readonly shopFronts: Array<{ x: number; z: number; fx: number; fz: number }> = [];
+  private readonly sidewalkBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
   private readonly shopGlassMats: THREE.MeshStandardMaterial[] = [];
   private lampHeadMat: THREE.MeshBasicMaterial | null = null;
   private lampPoolMat: THREE.MeshBasicMaterial | null = null;
@@ -647,6 +712,8 @@ export class FreeRoamWorld {
   private readonly birdLeftInst: THREE.InstancedMesh;
   private readonly birdRightInst: THREE.InstancedMesh;
   private readonly birdSeeds: BirdSeed[] = [];
+  private readonly anglers: AnglerAnim[] = [];
+  private readonly watercrafts: WatercraftAnim[] = [];
 
   private readonly pedTorsoInst: THREE.InstancedMesh;
   private readonly pedHeadInst: THREE.InstancedMesh;
@@ -700,21 +767,38 @@ export class FreeRoamWorld {
     this.waterMat = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 } },
       vertexShader: /* glsl */ `
-        varying vec2 vUv;
+        varying vec3 vWorldPos;
         void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
       fragmentShader: /* glsl */ `
         uniform float uTime;
-        varying vec2 vUv;
+        varying vec3 vWorldPos;
         void main() {
-          float w1 = sin(vUv.x * 110.0 + uTime * 2.2) * 0.5 + 0.5;
-          float w2 = cos(vUv.y * 28.0 - uTime * 1.6) * 0.5 + 0.5;
-          vec3 deep = vec3(0.08, 0.34, 0.48);
-          vec3 crest = vec3(0.22, 0.62, 0.76);
-          vec3 col = mix(deep, crest, w1 * w2 * 0.48);
+          float w1 = sin(vWorldPos.x * 0.28 - uTime * 2.1 + sin(vWorldPos.z * 0.35) * 1.4) * 0.5 + 0.5;
+          float w2 = cos(vWorldPos.z * 0.52 + uTime * 1.4 + vWorldPos.x * 0.11) * 0.5 + 0.5;
+          float ripple = sin(vWorldPos.x * 1.15 - uTime * 3.0 + vWorldPos.z * 0.9) * 0.5 + 0.5;
+
+          vec3 deep = vec3(0.06, 0.27, 0.36);
+          vec3 crest = vec3(0.16, 0.50, 0.64);
+          vec3 col = mix(deep, crest, w1 * w2 * 0.58 + ripple * 0.14);
+
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          float fres = pow(1.0 - max(V.y, 0.0), 3.2);
+          col = mix(col, vec3(0.56, 0.78, 0.90), fres * 0.34);
+
+          float glint = pow(w1 * ripple, 5.0) * (0.28 + 0.45 * fres);
+          col += vec3(0.95, 0.96, 0.88) * glint;
+
+          if (vWorldPos.z > 283.0 && vWorldPos.z < 327.0) {
+            float wallDist = min(abs(vWorldPos.z - 285.2), abs(vWorldPos.z - 324.8));
+            float foam = smoothstep(0.95, 0.0, wallDist) * (0.45 + 0.55 * ripple);
+            col = mix(col, vec3(0.74, 0.86, 0.90), foam * 0.45);
+          }
+
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -725,6 +809,7 @@ export class FreeRoamWorld {
     this.buildBundaranPiramida(baseRoadTex);
     this.buildFlyover(baseRoadTex);
     this.buildKalimalangCanal(baseRoadTex, conblockMat);
+    this.buildKalimalangLife();
     this.buildLRTJabodebek();
 
     // Iconic Real-World Bekasi Landmarks
@@ -931,14 +1016,19 @@ export class FreeRoamWorld {
       spans.push([cx, cz, w, l]);
     };
 
+    const bundInR = 44.0;
+    const bundOutR = 48.2;
+    const bundInEdge = Math.sqrt(bundInR * bundInR - 8.0 * 8.0);
+    const bundSeam = Math.sqrt(bundOutR * bundOutR - 12.2 * 12.2);
+
     // EW sidewalk spans (4.2m wide covering +/-8.0m .. +/-12.2m)
-    // West block: x in [-267.8, -12.2]; East block: x in [12.2, 267.8] (split around Flyover x=140)
+    // West block: x in [-267.8, -bundSeam]; East block: x in [bundSeam, 267.8] around Bundaran
     for (const zRoad of [-280, 0, 260]) {
       for (const sSide of [-1, 1]) {
         const sz = zRoad + sSide * 10.1;
         // West block
         if (zRoad === -280) {
-          addSpan(-161.1, sz, 213.4, 4.2);
+          addSpan(-(267.8 + bundSeam) * 0.5, sz, 267.8 - bundSeam, 4.2);
         } else if (zRoad === 0 && sSide === 1) {
           // Leave opening for Alun-Alun NS promenade at x = -140 (+/-6.5m)
           addSpan(-207.15, sz, 121.3, 4.2);
@@ -953,10 +1043,10 @@ export class FreeRoamWorld {
         // East block
         if (zRoad === -280) {
           if (sSide === -1) {
-            addSpan(161.1, sz, 213.4, 4.2);
+            addSpan((bundSeam + 267.8) * 0.5, sz, 267.8 - bundSeam, 4.2);
           } else {
             // Split around Bundaran & Flyover north connector (x = 140 +/- 8)
-            addSpan(93.2, sz, 77.6, 4.2);
+            addSpan((bundSeam + 132.0) * 0.5, sz, 132.0 - bundSeam, 4.2);
             addSpan(207.9, sz, 119.8, 4.2);
           }
         } else if (zRoad === 260 && sSide === -1) {
@@ -981,25 +1071,30 @@ export class FreeRoamWorld {
         const sx = xRoad + sSide * 10.1;
         // North block (z in [-267.8, -12.2])
         if (xRoad === 0) {
-          // Leave opening at Bundaran (z < -230) and Gang Harapan on East side (z = -140 +/- 4)
+          // Connect flush to Bundaran curve (zTop = -280 + bundSeam) and leave opening for Gang Harapan
+          const zTop = -280 + bundSeam;
           if (sSide === 1) {
-            addSpan(sx, -187.0, 4.2, 86.0);
+            addSpan(sx, (zTop - 144.0) * 0.5, 4.2, -144.0 - zTop);
             addSpan(sx, -74.1, 4.2, 123.8);
           } else {
-            addSpan(sx, -121.1, 4.2, 217.8);
+            addSpan(sx, (zTop - 12.2) * 0.5, 4.2, -12.2 - zTop);
           }
+          // North outer-end NS sidewalks beyond Bundaran
+          const zBot = -280 - bundSeam;
+          addSpan(sx, (-362.0 + zBot) * 0.5, 4.2, zBot + 362.0);
         } else if (xRoad === 280 && sSide === -1) {
           // Gang Harapan entrance on West side of Jl. Harapan Indah
           addSpan(sx, -205.9, 4.2, 123.8);
           addSpan(sx, -74.1, 4.2, 123.8);
+          addSpan(sx, -326.1, 4.2, 67.8);
         } else if (xRoad === -280 && sSide === -1) {
           // Leave opening for Hutan Kota North connector at z = -140 (+/- 7m)
           addSpan(sx, -207.4, 4.2, 120.8);
           addSpan(sx, -72.6, 4.2, 120.8);
-        } else if (xRoad === -280 && sSide === 1) {
-          addSpan(sx, -140, 4.2, 255.6);
+          addSpan(sx, -326.1, 4.2, 67.8);
         } else {
           addSpan(sx, -140, 4.2, 255.6);
+          addSpan(sx, -326.1, 4.2, 67.8);
         }
 
         // South block (z in [12.2, 247.8])
@@ -1030,6 +1125,12 @@ export class FreeRoamWorld {
     const swInst = new THREE.InstancedMesh(swGeo, sidewalkMat, spans.length);
     swInst.frustumCulled = false;
     spans.forEach(([cx, cz, w, l], idx) => {
+      this.sidewalkBoxes.push({
+        minX: cx - w * 0.5,
+        maxX: cx + w * 0.5,
+        minZ: cz - l * 0.5,
+        maxZ: cz + l * 0.5,
+      });
       this.dummy.position.set(cx, -0.08, cz);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(w, 1, l);
@@ -1038,6 +1139,33 @@ export class FreeRoamWorld {
     });
     swInst.instanceMatrix.needsUpdate = true;
     this.group.add(swInst);
+
+    // 4 Curved Bundaran Piramida Sidewalk Quadrants connecting straight N/S/E/W sidewalks
+    const bundShape = new THREE.Shape();
+    const aInStart = Math.atan2(bundInEdge, 8.0);
+    const aInEnd = Math.atan2(8.0, bundInEdge);
+    const aOutStart = Math.atan2(12.2, bundSeam);
+    const aOutEnd = Math.atan2(bundSeam, 12.2);
+    bundShape.moveTo(8.0, bundSeam);
+    bundShape.lineTo(8.0, bundInEdge);
+    bundShape.absarc(0, 0, bundInR, aInStart, aInEnd, true);
+    bundShape.lineTo(bundSeam, 8.0);
+    bundShape.lineTo(bundSeam, 12.2);
+    bundShape.absarc(0, 0, bundOutR, aOutStart, aOutEnd, false);
+    bundShape.closePath();
+
+    const bundGeo = new THREE.ExtrudeGeometry(bundShape, {
+      depth: 0.6,
+      bevelEnabled: false,
+      curveSegments: 24,
+    });
+    bundGeo.rotateX(-Math.PI / 2);
+    for (let k = 0; k < 4; k++) {
+      const bundMesh = new THREE.Mesh(bundGeo, sidewalkMat);
+      bundMesh.position.set(0, -0.38, -280);
+      bundMesh.rotation.y = k * Math.PI * 0.5;
+      this.group.add(bundMesh);
+    }
 
     // South Kalimalang Waterfront Bike Path (z = +342)
     const wfTex = conblockMat.map!.clone();
@@ -1071,6 +1199,20 @@ export class FreeRoamWorld {
     const line = new THREE.Mesh(lineGeo, new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
     line.position.set(cx, 0.06, cz);
     this.group.add(line);
+
+    // Outer-edge green bike lane & white border around Bundaran Piramida
+    const bLaneGeo = new THREE.RingGeometry(41.5, 43.8, 48);
+    bLaneGeo.rotateX(-Math.PI / 2);
+    const bLane = new THREE.Mesh(
+      bLaneGeo,
+      new THREE.MeshStandardMaterial({ color: 0x198448, roughness: 0.82 })
+    );
+    bLane.position.set(cx, 0.058, cz);
+    const bBorderGeo = new THREE.RingGeometry(41.25, 41.55, 48);
+    bBorderGeo.rotateX(-Math.PI / 2);
+    const bBorder = new THREE.Mesh(bBorderGeo, new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+    bBorder.position.set(cx, 0.059, cz);
+    this.group.add(bLane, bBorder);
 
     const island = new THREE.Mesh(
       new THREE.CylinderGeometry(26, 26.5, 0.55, 36),
@@ -1110,7 +1252,7 @@ export class FreeRoamWorld {
       this.group.add(led);
     }
 
-    this.addRoadStrip(FLYOVER_X, 0.048, -270, 14, 22, 'z', baseRoadTex);
+    this.addRoadStrip(FLYOVER_X, 0.045, -266, 14, 12, 'z', baseRoadTex);
   }
 
   private buildFlyover(baseRoadTex: THREE.CanvasTexture): void {
@@ -1184,17 +1326,30 @@ export class FreeRoamWorld {
     railGeo.computeVertexNormals();
     this.group.add(new THREE.Mesh(railGeo, curbMat));
 
-    this.addRoadStrip(FLYOVER_X, 0.048, 250, 14, 22, 'z', baseRoadTex);
+    this.addRoadStrip(FLYOVER_X, 0.045, 246, 14, 12, 'z', baseRoadTex);
+
+    const tJuncMat = new THREE.MeshStandardMaterial({
+      map: makeTJunctionTexture(),
+      roughness: 0.85,
+    });
+    const tJuncGeo = new THREE.PlaneGeometry(16, 16);
+    tJuncGeo.rotateX(-Math.PI / 2);
+    const tNorth = new THREE.Mesh(tJuncGeo, tJuncMat);
+    tNorth.position.set(FLYOVER_X, 0.052, -280);
+    const tSouth = new THREE.Mesh(tJuncGeo, tJuncMat);
+    tSouth.position.set(FLYOVER_X, 0.052, 260);
+    tSouth.rotation.y = Math.PI;
+    this.group.add(tNorth, tSouth);
   }
 
   private buildKalimalangCanal(
     baseRoadTex: THREE.CanvasTexture,
     conblockMat: THREE.MeshStandardMaterial
   ): void {
-    const waterGeo = new THREE.PlaneGeometry(880, 38);
+    const waterGeo = new THREE.PlaneGeometry(880, 40.4);
     waterGeo.rotateX(-Math.PI / 2);
     const water = new THREE.Mesh(waterGeo, this.waterMat);
-    water.position.set(0, -1.4, 305);
+    water.position.set(0, -0.16, 305);
     this.group.add(water);
 
     const bankMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ae, roughness: 0.85 });
@@ -1234,7 +1389,11 @@ export class FreeRoamWorld {
     const connMat = conblockMat.clone();
     connMat.map = connTex;
 
-    const pierGeo = new THREE.CylinderGeometry(0.95, 1.15, 4.6, 8);
+    const topY = getBridgeHeight(290) - 0.16;
+    const botY = -0.45;
+    const pierH = topY - botY;
+    const pierY = (topY + botY) * 0.5;
+    const pierGeo = new THREE.CylinderGeometry(0.95, 1.15, pierH, 8);
 
     for (const bx of BRIDGE_XS) {
       const verts: number[] = [];
@@ -1284,7 +1443,7 @@ export class FreeRoamWorld {
       for (const pz of [290, 320]) {
         for (const pxOff of [-4.2, 4.2]) {
           const pier = new THREE.Mesh(pierGeo, bankMat);
-          pier.position.set(bx + pxOff, -0.2, pz);
+          pier.position.set(bx + pxOff, pierY, pz);
           this.group.add(pier);
         }
       }
@@ -1294,6 +1453,364 @@ export class FreeRoamWorld {
       conn.position.set(bx, 0.055, 340);
       this.group.add(conn);
     }
+  }
+
+  private buildKalimalangLife(): void {
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.82 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.88 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd69e7e, roughness: 0.7 });
+    const capingMat = new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.85 });
+    const orangeVestMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 });
+    const blueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.38 });
+    const tealMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.42 });
+    const navyMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.42 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.15,
+      metalness: 0.45,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const wakeMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    // 1. Dermaga Wisata Kalimalang (Wooden Waterfront Jetty at x = 55, z = 323.5)
+    const jetty = new THREE.Group();
+    jetty.position.set(55, 0, 323.5);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.24, 3.2), woodMat);
+    deck.position.set(0, 0.20, 0);
+    jetty.add(deck);
+    for (const px of [-4.5, 4.5]) {
+      for (const pz of [-1.3, 1.3]) {
+        const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 1.5, 8), postMat);
+        piling.position.set(px, -0.25, pz);
+        jetty.add(piling);
+      }
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.48, 8), postMat);
+      bollard.position.set(px, 0.52, -1.25);
+      jetty.add(bollard);
+    }
+    const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6), darkMat);
+    signPost.position.set(-3.6, 1.3, 1.3);
+    const jSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 0.9),
+      new THREE.MeshBasicMaterial({
+        map: makeSignTexture(
+          'DERMAGA WISATA KALIMALANG',
+          'SPEED BOAT · BANANA BOAT · KAPAL',
+          '#0c4a6e',
+          '#ffffff',
+          '#facc15'
+        ),
+        side: THREE.DoubleSide,
+      })
+    );
+    jSign.position.set(-3.6, 2.15, 1.34);
+    const buoy = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.08, 8, 14), orangeVestMat);
+    buoy.position.set(3.8, 1.15, 1.3);
+    const buoyPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.2, 6), darkMat);
+    buoyPost.position.set(3.8, 0.75, 1.3);
+    jetty.add(signPost, jSign, buoy, buoyPost);
+    this.group.add(jetty);
+
+    // 2. 10 Animated Anglers (Orang Mancing) along Kalimalang Embankments
+    const shirtPalette = [0x2563eb, 0x16a34a, 0xdc2626, 0xeab308, 0x9333ea, 0x0d9488];
+    const anglerSpots: Array<{ x: number; z: number; rotY: number }> = [
+      { x: -230, z: 325.1, rotY: Math.PI },
+      { x: -162, z: 325.1, rotY: Math.PI },
+      { x: -92, z: 325.1, rotY: Math.PI },
+      { x: -38, z: 325.1, rotY: Math.PI },
+      { x: 112, z: 325.1, rotY: Math.PI },
+      { x: 192, z: 325.1, rotY: Math.PI },
+      { x: -195, z: 284.9, rotY: 0 },
+      { x: -64, z: 284.9, rotY: 0 },
+      { x: 84, z: 284.9, rotY: 0 },
+      { x: 218, z: 284.9, rotY: 0 },
+    ];
+
+    const torsoGeo = new THREE.BoxGeometry(0.38, 0.48, 0.24);
+    const headGeo = new THREE.SphereGeometry(0.14, 8, 8);
+    const hatGeo = new THREE.ConeGeometry(0.24, 0.14, 10);
+    const legGeo = new THREE.CylinderGeometry(0.06, 0.05, 0.42, 6);
+    const bucketGeo = new THREE.CylinderGeometry(0.16, 0.13, 0.28, 8);
+    const rodGeo = new THREE.CylinderGeometry(0.012, 0.028, 3.2, 6);
+    rodGeo.rotateX(Math.PI / 2);
+    const lineGeo = new THREE.CylinderGeometry(0.006, 0.006, 1.55, 4);
+    const bobberGeo = new THREE.SphereGeometry(0.065, 8, 8);
+    const rippleGeo = new THREE.RingGeometry(0.14, 0.22, 14);
+    rippleGeo.rotateX(-Math.PI / 2);
+
+    anglerSpots.forEach((sp, idx) => {
+      const grp = new THREE.Group();
+      grp.position.set(sp.x, 0.40, sp.z);
+      grp.rotation.y = sp.rotY;
+
+      const shirtMat = new THREE.MeshStandardMaterial({
+        color: shirtPalette[idx % shirtPalette.length],
+        roughness: 0.72,
+      });
+      const torso = new THREE.Mesh(torsoGeo, shirtMat);
+      torso.position.set(0, 0.32, -0.05);
+      torso.rotation.x = 0.12;
+      const head = new THREE.Mesh(headGeo, skinMat);
+      head.position.set(0, 0.68, -0.02);
+      const hat = new THREE.Mesh(hatGeo, capingMat);
+      hat.position.set(0, 0.80, -0.02);
+      for (const lx of [-0.11, 0.11]) {
+        const leg = new THREE.Mesh(legGeo, darkMat);
+        leg.position.set(lx, 0.04, 0.16);
+        leg.rotation.x = -0.85;
+        grp.add(leg);
+      }
+      const bucket = new THREE.Mesh(bucketGeo, idx % 2 === 0 ? blueMat : redMat);
+      bucket.position.set(0.38, 0.14, -0.05);
+
+      const rodPivot = new THREE.Group();
+      rodPivot.position.set(0.16, 0.36, 0.12);
+      const rod = new THREE.Mesh(rodGeo, darkMat);
+      rod.position.set(0, 0.48, 1.48);
+      rod.rotation.x = -0.30;
+      const line = new THREE.Mesh(lineGeo, whiteMat);
+      line.position.set(0, 0.18, 2.95);
+      rodPivot.add(rod, line);
+
+      const bobber = new THREE.Mesh(bobberGeo, redMat);
+      bobber.position.set(0.16, -0.55, 3.07);
+      const ripple = new THREE.Mesh(rippleGeo, wakeMat);
+      ripple.position.set(0.16, -0.54, 3.07);
+
+      grp.add(torso, head, hat, bucket, rodPivot, bobber, ripple);
+      this.group.add(grp);
+      this.anglers.push({ rodPivot, bobber, ripple, phase: idx * 1.15 });
+    });
+
+    // 3. Moving Wisata Air (Speed Boat + Banana Boat, Solo Speed Boat, 2 Kapal Wisata)
+    const riderColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xf43f5e, 0xa855f7, 0xf97316];
+    const buildSeatedRider = (shirtColor: number, vestMat: THREE.Material): THREE.Group => {
+      const r = new THREE.Group();
+      const sMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.7 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.42, 0.24), sMat);
+      body.position.y = 0.22;
+      const vest = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.34, 0.28), vestMat);
+      vest.position.y = 0.24;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), skinMat);
+      head.position.y = 0.54;
+      r.add(body, vest, head);
+      return r;
+    };
+
+    const buildWakePlane = (len: number, wid: number): THREE.Mesh => {
+      const wg = new THREE.PlaneGeometry(len, wid);
+      wg.rotateX(-Math.PI / 2);
+      const wm = new THREE.Mesh(wg, wakeMat);
+      wm.position.set(-len * 0.5 - 1.8, 0.03, 0);
+      return wm;
+    };
+
+    const buildSpeedBoatMesh = (accentMat: THREE.Material, hasArch: boolean): { group: THREE.Group; wake: THREE.Mesh } => {
+      const g = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.72, 1.95), whiteMat);
+      hull.position.set(-0.4, 0.34, 0);
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.12, 2.1, 4), whiteMat);
+      bow.rotation.z = -Math.PI / 2;
+      bow.rotation.x = Math.PI * 0.25;
+      bow.scale.set(0.65, 1, 1.25);
+      bow.position.set(2.6, 0.38, 0);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.16, 2.0), accentMat);
+      stripe.position.set(-0.35, 0.54, 0);
+      const deckFloor = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.1, 1.5), darkMat);
+      deckFloor.position.set(-0.5, 0.68, 0);
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.45, 1.55), glassMat);
+      windshield.position.set(0.95, 0.92, 0);
+      windshield.rotation.z = 0.45;
+      const motor = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.75, 0.48), darkMat);
+      motor.position.set(-2.65, 0.42, 0);
+      const driver = buildSeatedRider(0x2563eb, orangeVestMat);
+      driver.position.set(-0.1, 0.65, -0.35);
+      driver.rotation.y = Math.PI * 0.5;
+      g.add(hull, bow, stripe, deckFloor, windshield, motor, driver);
+      if (hasArch) {
+        const pax = buildSeatedRider(0x16a34a, orangeVestMat);
+        pax.position.set(-0.1, 0.65, 0.35);
+        pax.rotation.y = Math.PI * 0.5;
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.055, 6, 12, Math.PI), whiteMat);
+        arch.rotation.y = Math.PI / 2;
+        arch.position.set(-1.65, 0.70, 0);
+        g.add(pax, arch);
+      }
+      const wake = buildWakePlane(6.5, 1.6);
+      g.add(wake);
+      return { group: g, wake };
+    };
+
+    // A. Speed Boat + Towed Banana Boat Combo
+    const sbCombo = buildSpeedBoatMesh(redMat, false);
+    const towRope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 4.2, 5), whiteMat);
+    towRope.rotation.z = Math.PI / 2;
+    towRope.position.set(-4.6, 0.42, 0);
+    sbCombo.group.add(towRope);
+
+    const banana = new THREE.Group();
+    banana.position.set(-8.6, 0, 0);
+    const mainTube = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 4.2, 10), yellowMat);
+    mainTube.rotation.z = Math.PI / 2;
+    mainTube.position.set(0, 0.28, 0);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.85, 10), yellowMat);
+    nose.rotation.z = -Math.PI / 2.6;
+    nose.position.set(2.35, 0.44, 0);
+    const tailCap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), yellowMat);
+    tailCap.position.set(-2.1, 0.28, 0);
+    banana.add(mainTube, nose, tailCap);
+    for (const pz of [-0.36, 0.36]) {
+      const pontoon = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 3.6, 8), yellowMat);
+      pontoon.rotation.z = Math.PI / 2;
+      pontoon.position.set(-0.1, 0.14, pz);
+      banana.add(pontoon);
+    }
+    for (let i = 0; i < 4; i++) {
+      const br = buildSeatedRider(riderColors[i], orangeVestMat);
+      br.position.set(1.2 - i * 0.85, 0.48, 0);
+      br.rotation.y = Math.PI * 0.5;
+      banana.add(br);
+    }
+    const bananaWake = buildWakePlane(4.8, 1.3);
+    banana.add(bananaWake);
+    sbCombo.group.add(banana);
+    this.group.add(sbCombo.group);
+    this.watercrafts.push({
+      group: sbCombo.group,
+      wake: sbCombo.wake,
+      banana,
+      bananaWake,
+      x: -180,
+      baseZ: 301.0,
+      dir: 1,
+      speed: 11.5,
+      phase: 0.4,
+      isFast: true,
+    });
+
+    // B. Solo Sport Speed Boat
+    const sbSolo = buildSpeedBoatMesh(blueMat, true);
+    this.group.add(sbSolo.group);
+    this.watercrafts.push({
+      group: sbSolo.group,
+      wake: sbSolo.wake,
+      x: 210,
+      baseZ: 310.5,
+      dir: -1,
+      speed: 13.5,
+      phase: 2.1,
+      isFast: true,
+    });
+
+    // C. 2 Canopy Tourist Boats (Kapal Wisata Kalimalang)
+    const wisataSignMat = new THREE.MeshBasicMaterial({
+      map: makeSignTexture('WISATA KALIMALANG', 'BEKASI WATERFRONT', '#065f46', '#ffffff', '#facc15'),
+      side: THREE.DoubleSide,
+    });
+    const buildKapalWisata = (hullAccentMat: THREE.Material, roofMat: THREE.Material): { group: THREE.Group; wake: THREE.Mesh } => {
+      const g = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.85, 2.7), whiteMat);
+      hull.position.set(-0.4, 0.34, 0);
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.45, 2.2, 4), whiteMat);
+      bow.rotation.z = -Math.PI / 2;
+      bow.rotation.x = Math.PI * 0.25;
+      bow.scale.set(0.65, 1, 1.32);
+      bow.position.set(3.9, 0.38, 0);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.2, 2.74), hullAccentMat);
+      stripe.position.set(-0.4, 0.56, 0);
+      const deckFloor = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.1, 2.3), woodMat);
+      deckFloor.position.set(-0.4, 0.76, 0);
+
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 2.65), roofMat);
+      roof.position.set(-0.5, 1.98, 0);
+      g.add(hull, bow, stripe, deckFloor, roof);
+
+      for (const px of [-3.0, 2.0]) {
+        for (const pz of [-1.18, 1.18]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.25, 6), darkMat);
+          post.position.set(px, 1.38, pz);
+          g.add(post);
+        }
+      }
+      for (const pz of [-1.25, 1.25]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.06, 0.06), darkMat);
+        rail.position.set(-0.4, 1.05, pz);
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.36), wisataSignMat);
+        sign.position.set(-0.5, 1.98, pz > 0 ? 1.35 : -1.35);
+        if (pz < 0) sign.rotation.y = Math.PI;
+        g.add(rail, sign);
+      }
+      for (const fx of [-2.4, -0.4, 1.6]) {
+        for (const fz of [-1.42, 1.42]) {
+          const fender = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.06, 6, 10), darkMat);
+          fender.position.set(fx, 0.45, fz);
+          g.add(fender);
+        }
+      }
+
+      const captain = buildSeatedRider(0xf8fafc, navyMat);
+      captain.position.set(1.7, 0.72, 0);
+      captain.rotation.y = Math.PI * 0.5;
+      g.add(captain);
+
+      for (let row = 0; row < 3; row++) {
+        for (const side of [-0.62, 0.62]) {
+          const p = buildSeatedRider(riderColors[(row * 2 + (side > 0 ? 1 : 0)) % riderColors.length], orangeVestMat);
+          p.position.set(0.6 - row * 1.25, 0.72, side);
+          p.rotation.y = Math.PI * 0.5;
+          g.add(p);
+        }
+      }
+
+      const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.7, 5), darkMat);
+      flagPole.position.set(4.5, 0.85, 0);
+      const flagRed = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.02), redMat);
+      flagRed.position.set(4.34, 1.12, 0);
+      const flagWhite = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.02), whiteMat);
+      flagWhite.position.set(4.34, 0.98, 0);
+      g.add(flagPole, flagRed, flagWhite);
+
+      const wake = buildWakePlane(5.2, 2.1);
+      g.add(wake);
+      return { group: g, wake };
+    };
+
+    const kapal1 = buildKapalWisata(tealMat, tealMat);
+    this.group.add(kapal1.group);
+    this.watercrafts.push({
+      group: kapal1.group,
+      wake: kapal1.wake,
+      x: 35,
+      baseZ: 308.0,
+      dir: 1,
+      speed: 5.0,
+      phase: 1.2,
+      isFast: false,
+    });
+
+    const kapal2 = buildKapalWisata(navyMat, yellowMat);
+    this.group.add(kapal2.group);
+    this.watercrafts.push({
+      group: kapal2.group,
+      wake: kapal2.wake,
+      x: -85,
+      baseZ: 298.0,
+      dir: -1,
+      speed: 4.6,
+      phase: 3.7,
+      isFast: false,
+    });
   }
 
   private buildLRTJabodebek(): void {
@@ -1879,10 +2396,10 @@ export class FreeRoamWorld {
     );
     patio.position.set(0, 0.27, 4.8);
     const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.8, 2.1),
+      new THREE.PlaneGeometry(7.8, 1.42),
       new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, bg, fg, acc) })
     );
-    sign.position.set(0, 4.65, 3.88);
+    sign.position.set(0, 4.35, 4.04);
     grp.add(body, roof, glassWin, awning, patio, sign);
 
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.72 });
@@ -3234,6 +3751,21 @@ export class FreeRoamWorld {
     }
   }
 
+  isOnSidewalk(x: number, z: number): boolean {
+    const dxB = Math.abs(x);
+    const dzB = Math.abs(z + 280);
+    if (dxB >= 8.0 && dzB >= 8.0) {
+      const rB = Math.hypot(dxB, dzB);
+      if (rB >= 44.0 && rB <= 48.2) return true;
+    }
+    for (const b of this.sidewalkBoxes) {
+      if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private buildRoamingPleton(): void {
     const specs = [
       { id: 91, name: 'CAPTAIN ANOMALI', z: 120, isAnomalyVest: true, jerseyColor: '#111927', accentColor: '#c83e37' },
@@ -3290,7 +3822,7 @@ export class FreeRoamWorld {
       this.roamingPleton.push({
         state,
         mesh,
-        x: -2.2,
+        x: -6.4,
         z: sp.z,
         yaw: Math.PI,
         leg: 0,
@@ -3387,30 +3919,30 @@ export class FreeRoamWorld {
       maxPos: number;
       variant: VehicleVariant;
     }> = [
-      { axis: 'x', dir: 1, fixedCoord: 4.0, minPos: -340, maxPos: 340, variant: 'ojol' },
-      { axis: 'x', dir: -1, fixedCoord: -4.0, minPos: -340, maxPos: 340, variant: 'angkot' },
-      { axis: 'x', dir: 1, fixedCoord: 4.8, minPos: -340, maxPos: 340, variant: 'transpatriot' },
-      { axis: 'x', dir: -1, fixedCoord: -4.8, minPos: -340, maxPos: 340, variant: 'mpv' },
-      { axis: 'x', dir: 1, fixedCoord: 264.0, minPos: -340, maxPos: 340, variant: 'angkot' },
-      { axis: 'x', dir: -1, fixedCoord: 256.0, minPos: -340, maxPos: 340, variant: 'emak' },
-      { axis: 'x', dir: 1, fixedCoord: 263.5, minPos: -340, maxPos: 340, variant: 'taxi' },
-      { axis: 'x', dir: -1, fixedCoord: 255.5, minPos: -340, maxPos: 340, variant: 'matic' },
-      { axis: 'z', dir: 1, fixedCoord: -4.0, minPos: -220, maxPos: 245, variant: 'taxi' },
-      { axis: 'z', dir: -1, fixedCoord: 4.0, minPos: -220, maxPos: 245, variant: 'emak' },
-      { axis: 'z', dir: 1, fixedCoord: -4.6, minPos: -220, maxPos: 245, variant: 'ojol' },
-      { axis: 'z', dir: -1, fixedCoord: 4.6, minPos: -220, maxPos: 245, variant: 'angkot' },
-      { axis: 'z', dir: 1, fixedCoord: 276.0, minPos: -320, maxPos: 250, variant: 'mpv' },
-      { axis: 'z', dir: -1, fixedCoord: 284.0, minPos: -320, maxPos: 250, variant: 'emak' },
-      { axis: 'z', dir: 1, fixedCoord: 276.5, minPos: -320, maxPos: 250, variant: 'angkot' },
-      { axis: 'z', dir: -1, fixedCoord: 283.5, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
-      { axis: 'z', dir: 1, fixedCoord: -284.0, minPos: -320, maxPos: 250, variant: 'angkot' },
-      { axis: 'z', dir: -1, fixedCoord: -276.0, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
-      { axis: 'z', dir: 1, fixedCoord: -284.5, minPos: -320, maxPos: 250, variant: 'transpatriot' },
-      { axis: 'z', dir: -1, fixedCoord: -275.5, minPos: -320, maxPos: 250, variant: 'ojol' },
-      { axis: 'x', dir: 1, fixedCoord: -276.0, minPos: -340, maxPos: -60, variant: 'ojol' },
-      { axis: 'x', dir: -1, fixedCoord: -284.0, minPos: 60, maxPos: 340, variant: 'mpv' },
-      { axis: 'x', dir: 1, fixedCoord: -276.5, minPos: 60, maxPos: 340, variant: 'angkot' },
-      { axis: 'x', dir: -1, fixedCoord: -283.5, minPos: -340, maxPos: -60, variant: 'taxi' },
+      { axis: 'x', dir: 1, fixedCoord: -2.6, minPos: -340, maxPos: 340, variant: 'ojol' },
+      { axis: 'x', dir: -1, fixedCoord: 2.6, minPos: -340, maxPos: 340, variant: 'angkot' },
+      { axis: 'x', dir: 1, fixedCoord: -3.5, minPos: -340, maxPos: 340, variant: 'transpatriot' },
+      { axis: 'x', dir: -1, fixedCoord: 3.5, minPos: -340, maxPos: 340, variant: 'mpv' },
+      { axis: 'x', dir: 1, fixedCoord: 257.4, minPos: -340, maxPos: 340, variant: 'angkot' },
+      { axis: 'x', dir: -1, fixedCoord: 262.6, minPos: -340, maxPos: 340, variant: 'emak' },
+      { axis: 'x', dir: 1, fixedCoord: 256.5, minPos: -340, maxPos: 340, variant: 'taxi' },
+      { axis: 'x', dir: -1, fixedCoord: 263.5, minPos: -340, maxPos: 340, variant: 'matic' },
+      { axis: 'z', dir: 1, fixedCoord: 2.6, minPos: -220, maxPos: 245, variant: 'taxi' },
+      { axis: 'z', dir: -1, fixedCoord: -2.6, minPos: -220, maxPos: 245, variant: 'emak' },
+      { axis: 'z', dir: 1, fixedCoord: 3.5, minPos: -220, maxPos: 245, variant: 'ojol' },
+      { axis: 'z', dir: -1, fixedCoord: -3.5, minPos: -220, maxPos: 245, variant: 'angkot' },
+      { axis: 'z', dir: 1, fixedCoord: 282.6, minPos: -320, maxPos: 250, variant: 'mpv' },
+      { axis: 'z', dir: -1, fixedCoord: 277.4, minPos: -320, maxPos: 250, variant: 'emak' },
+      { axis: 'z', dir: 1, fixedCoord: 283.5, minPos: -320, maxPos: 250, variant: 'angkot' },
+      { axis: 'z', dir: -1, fixedCoord: 276.5, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
+      { axis: 'z', dir: 1, fixedCoord: -277.4, minPos: -320, maxPos: 250, variant: 'angkot' },
+      { axis: 'z', dir: -1, fixedCoord: -282.6, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
+      { axis: 'z', dir: 1, fixedCoord: -276.5, minPos: -320, maxPos: 250, variant: 'transpatriot' },
+      { axis: 'z', dir: -1, fixedCoord: -283.5, minPos: -320, maxPos: 250, variant: 'ojol' },
+      { axis: 'x', dir: 1, fixedCoord: -282.6, minPos: -340, maxPos: -60, variant: 'ojol' },
+      { axis: 'x', dir: -1, fixedCoord: -277.4, minPos: 60, maxPos: 340, variant: 'mpv' },
+      { axis: 'x', dir: 1, fixedCoord: -283.5, minPos: 60, maxPos: 340, variant: 'angkot' },
+      { axis: 'x', dir: -1, fixedCoord: -276.5, minPos: -340, maxPos: -60, variant: 'taxi' },
       { axis: 'z', dir: 1, fixedCoord: FLYOVER_X + 3.2, minPos: -250, maxPos: 230, variant: 'ojol' },
       { axis: 'z', dir: -1, fixedCoord: FLYOVER_X - 3.2, minPos: -250, maxPos: 230, variant: 'taxi' },
       { axis: 'z', dir: 1, fixedCoord: FLYOVER_X + 3.0, minPos: -250, maxPos: 230, variant: 'mpv' },
@@ -3824,6 +4356,44 @@ export class FreeRoamWorld {
     this.birdLeftInst.instanceMatrix.needsUpdate = true;
     this.birdRightInst.instanceMatrix.needsUpdate = true;
 
+    // Kalimalang Anglers (bobber, ripple, subtle rod tug)
+    for (const a of this.anglers) {
+      const nibble = Math.max(0, Math.sin(elapsed * 0.7 + a.phase) - 0.82) * 5.5;
+      a.rodPivot.rotation.x = Math.sin(elapsed * 2.4 + a.phase) * 0.04 + nibble * 0.08 * Math.sin(elapsed * 16);
+      a.bobber.position.y = -0.55 + Math.sin(elapsed * 2.8 + a.phase) * 0.035 - nibble * 0.05;
+      const rScale = 0.7 + 0.6 * ((elapsed * 0.75 + a.phase) % 1);
+      a.ripple.scale.set(rScale, 1, rScale);
+    }
+
+    // Moving Kalimalang Watercraft (Speed Boats, Banana Boat, Kapal Wisata)
+    for (const wc of this.watercrafts) {
+      wc.x += wc.dir * wc.speed * dt;
+      if (wc.x > 415) wc.x = -415;
+      if (wc.x < -415) wc.x = 415;
+
+      const swayZ = Math.sin(elapsed * (wc.isFast ? 0.9 : 0.45) + wc.phase) * (wc.isFast ? 0.75 : 0.35);
+      wc.group.position.set(
+        wc.x,
+        -0.16 + Math.sin(elapsed * (wc.isFast ? 4.2 : 2.0) + wc.phase) * 0.05,
+        wc.baseZ + swayZ
+      );
+      wc.group.rotation.y = wc.dir > 0 ? 0 : Math.PI;
+      wc.group.rotation.z = (wc.isFast ? 0.055 : 0.015) + Math.sin(elapsed * 3.4 + wc.phase) * 0.02;
+      wc.group.rotation.x = Math.cos(elapsed * 2.5 + wc.phase) * 0.035;
+
+      const wakePulse = 0.92 + 0.14 * Math.sin(elapsed * 6.5 + wc.phase);
+      wc.wake.scale.set(wakePulse, 1, 0.94 + 0.1 * Math.cos(elapsed * 5.0 + wc.phase));
+
+      if (wc.banana) {
+        wc.banana.position.z = Math.sin(elapsed * 2.1 + wc.phase) * 1.15;
+        wc.banana.position.y = Math.abs(Math.sin(elapsed * 4.6 + wc.phase)) * 0.09;
+        wc.banana.rotation.x = Math.cos(elapsed * 2.1 + wc.phase) * 0.16;
+        if (wc.bananaWake) {
+          wc.bananaWake.scale.set(wakePulse, 1, 1);
+        }
+      }
+    }
+
     for (const sp of this.spots) {
       sp.ringMesh.rotation.z = elapsed * 1.4;
       const baseY = sp.minY
@@ -3926,12 +4496,12 @@ export class FreeRoamWorld {
     }
     for (const rp of this.roamingPleton) {
       if (rp.leg === 0) {
-        rp.x = -2.2;
+        rp.x = -6.4;
         rp.z -= rp.state.speed * dt;
         rp.yaw = Math.PI;
         if (rp.z <= -215) rp.leg = 1;
       } else {
-        rp.x = 2.2;
+        rp.x = 6.4;
         rp.z += rp.state.speed * dt;
         rp.yaw = 0;
         if (rp.z >= 225) rp.leg = 0;
@@ -4851,7 +5421,8 @@ export class FreeRoamSimulation {
         getForestTerrainY(this.x - fwdX * d, this.z - fwdZ * d);
       this.pitchSlope = dh / (2 * d);
     } else {
-      this.y = 0.05;
+      const targetY = world.isOnSidewalk(this.x, this.z) ? 0.22 : 0.05;
+      this.y += (targetY - this.y) * Math.min(1, 18 * dt);
       this.pitchSlope = 0;
     }
 

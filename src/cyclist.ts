@@ -303,7 +303,7 @@ function createJerseyTexture(racer: RacerState): THREE.CanvasTexture {
   if (racer.isPlayer || racer.isAnomaly) {
     ctx.fillStyle = racer.isAnomaly ? '#e04d45' : '#ffffff';
     ctx.font = 'bold 13px sans-serif';
-    ctx.fillText(racer.isAnomaly ? 'TIBA-TIBA.CYC' : 'TIBA-TIBA', 128, 30);
+    ctx.fillText(racer.isAnomaly ? 'TIBA-TIBA.CYC' : 'tibatiba.cyc', 128, 30);
   }
 
   shadeJersey(ctx, false);

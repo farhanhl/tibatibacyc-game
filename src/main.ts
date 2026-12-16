@@ -291,7 +291,7 @@ function main(): void {
       phase = 'racing';
       hud.enterCountdown();
       hud.setCountdownText(null);
-      hud.showToast('Jelajahi Bekasi — Tekan [F] untuk Turun Sepeda!', 2.6);
+      hud.showToast('Jalan-Jalan — Tekan [F] untuk Turun Sepeda!', 2.6);
       return;
     }
 
@@ -326,7 +326,7 @@ function main(): void {
       phase = 'racing';
       hud.enterCountdown();
       hud.setCountdownText(null);
-      hud.showToast('Jelajahi Bekasi Dimulai Ulang!', 2.0);
+      hud.showToast('Jalan-Jalan Dimulai Ulang!', 2.0);
       return;
     }
 
@@ -370,9 +370,9 @@ function main(): void {
     const order: CameraMode[] = ['chase', 'low', 'helmet'];
     cameraMode = order[(order.indexOf(cameraMode) + 1) % order.length];
     const label: Record<CameraMode, string> = {
-      chase: 'Kamera: Peloton',
-      low: 'Kamera: Rendah',
-      helmet: 'Kamera: Helm',
+      chase: 'Kamera: Jarak Jauh',
+      low: 'Kamera: Jarak Dekat',
+      helmet: 'Kamera: Sudut Pandang',
     };
     hud.showToast(label[cameraMode], 1.5);
   };
@@ -986,8 +986,20 @@ function main(): void {
         camera.lookAt(desiredTarget);
         camera.rotateZ(-freeRoamSim.player.lean * 0.3);
       } else {
-        const backDist = freeRoamSim.onFoot ? 3.6 : cameraMode === 'low' ? 4.4 : 6.4;
-        const heightUp = freeRoamSim.onFoot ? 1.95 : cameraMode === 'low' ? 1.55 : 2.95;
+        const backDist = freeRoamSim.onFoot
+          ? cameraMode === 'low'
+            ? 2.6
+            : 4.8
+          : cameraMode === 'low'
+            ? 4.4
+            : 6.4;
+        const heightUp = freeRoamSim.onFoot
+          ? cameraMode === 'low'
+            ? 1.45
+            : 2.35
+          : cameraMode === 'low'
+            ? 1.55
+            : 2.95;
         desiredCamPos
           .copy(roamPosTmp)
           .addScaledVector(roamFwdTmp, -backDist)
