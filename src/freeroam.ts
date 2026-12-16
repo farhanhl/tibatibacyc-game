@@ -284,9 +284,7 @@ interface AnglerAnim {
 
 interface WatercraftAnim {
   group: THREE.Group;
-  wake: THREE.Mesh;
   banana?: THREE.Group;
-  bananaWake?: THREE.Mesh;
   x: number;
   baseZ: number;
   dir: 1 | -1;
@@ -757,7 +755,6 @@ export class FreeRoamWorld {
   });
   private playerBoatGroup: THREE.Group | null = null;
   private playerBoatMeshes: Record<BoatKind, THREE.Group> | null = null;
-  private playerBoatWakes: THREE.Mesh[] = [];
   private playerBoatRiderAnchors: Record<BoatKind, THREE.Group> | null = null;
   private playerBoatCyclistId: CyclistId | null = null;
   private playerBoatKind: BoatKind | null = null;
@@ -1739,15 +1736,7 @@ export class FreeRoamWorld {
         .catch(() => {});
     };
 
-    const buildWakePlaneZ = (len: number, wid: number, sternZ: number): THREE.Mesh => {
-      const wg = new THREE.PlaneGeometry(wid, len);
-      wg.rotateX(-Math.PI / 2);
-      const wm = new THREE.Mesh(wg, wakeMat);
-      wm.position.set(0, 0.05, sternZ);
-      return wm;
-    };
-
-    const buildSpeedBoatMesh = (withPassenger: boolean): { group: THREE.Group; wake: THREE.Mesh } => {
+    const buildSpeedBoatMesh = (withPassenger: boolean): THREE.Group => {
       const g = new THREE.Group();
       attachWatercraftModel(g, POLY_WATERCRAFT.speedboat, 1.0, -0.08);
       const driver = buildSeatedRider(0x2563eb, navyMat);
@@ -1758,9 +1747,7 @@ export class FreeRoamWorld {
         pax.position.set(0.35, 0.85, -0.35);
         g.add(pax);
       }
-      const wake = buildWakePlaneZ(6.5, 1.7, -6.2);
-      g.add(wake);
-      return { group: g, wake };
+      return g;
     };
 
     // A. Speed Boat + Towed Banana Boat Combo (+Z forward)
@@ -1768,7 +1755,7 @@ export class FreeRoamWorld {
     const towRope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 4.0, 5), whiteMat);
     towRope.rotation.x = Math.PI / 2;
     towRope.position.set(0, 0.48, -5.2);
-    sbCombo.group.add(towRope);
+    sbCombo.add(towRope);
 
     const banana = new THREE.Group();
     banana.position.set(0, 0, -9.4);
@@ -1778,15 +1765,11 @@ export class FreeRoamWorld {
       br.position.set(0, 0.56, bz);
       banana.add(br);
     }
-    const bananaWake = buildWakePlaneZ(4.8, 1.3, -4.6);
-    banana.add(bananaWake);
-    sbCombo.group.add(banana);
-    this.group.add(sbCombo.group);
+    sbCombo.add(banana);
+    this.group.add(sbCombo);
     this.watercrafts.push({
-      group: sbCombo.group,
-      wake: sbCombo.wake,
+      group: sbCombo,
       banana,
-      bananaWake,
       x: -180,
       baseZ: 301.0,
       dir: 1,
@@ -1797,10 +1780,9 @@ export class FreeRoamWorld {
 
     // B. Solo Sport Speed Boat (+Z forward)
     const sbSolo = buildSpeedBoatMesh(true);
-    this.group.add(sbSolo.group);
+    this.group.add(sbSolo);
     this.watercrafts.push({
-      group: sbSolo.group,
-      wake: sbSolo.wake,
+      group: sbSolo,
       x: 210,
       baseZ: 310.5,
       dir: -1,
@@ -1810,7 +1792,7 @@ export class FreeRoamWorld {
     });
 
     // C. 2 Perahu Wisata Kalimalang (PolyMolly boat.glb, +Z forward)
-    const buildKapalWisata = (): { group: THREE.Group; wake: THREE.Mesh } => {
+    const buildKapalWisata = (): THREE.Group => {
       const g = new THREE.Group();
       attachWatercraftModel(g, POLY_WATERCRAFT.boat, 1.0, -0.14);
       const captain = buildSeatedRider(0xf8fafc, navyMat);
@@ -1825,16 +1807,13 @@ export class FreeRoamWorld {
         }
       }
 
-      const wake = buildWakePlaneZ(5.4, 2.0, -6.6);
-      g.add(wake);
-      return { group: g, wake };
+      return g;
     };
 
     const kapal1 = buildKapalWisata();
-    this.group.add(kapal1.group);
+    this.group.add(kapal1);
     this.watercrafts.push({
-      group: kapal1.group,
-      wake: kapal1.wake,
+      group: kapal1,
       x: 35,
       baseZ: 308.0,
       dir: 1,
@@ -1844,10 +1823,9 @@ export class FreeRoamWorld {
     });
 
     const kapal2 = buildKapalWisata();
-    this.group.add(kapal2.group);
+    this.group.add(kapal2);
     this.watercrafts.push({
-      group: kapal2.group,
-      wake: kapal2.wake,
+      group: kapal2,
       x: -85,
       baseZ: 298.0,
       dir: -1,
@@ -1860,14 +1838,13 @@ export class FreeRoamWorld {
     const pBoatGroup = new THREE.Group();
     pBoatGroup.visible = false;
 
-    const makePlayerSpeedboat = (): { grp: THREE.Group; wake: THREE.Mesh; seat: THREE.Group } => {
+    const makePlayerSpeedboat = (): { grp: THREE.Group; seat: THREE.Group } => {
       const g = new THREE.Group();
       attachWatercraftModel(g, POLY_WATERCRAFT.speedboat, 1.0, -0.08);
-      const wake = buildWakePlaneZ(6.5, 1.7, -6.2);
       const seat = new THREE.Group();
       seat.position.set(-0.35, 0.85, -0.35);
-      g.add(wake, seat);
-      return { grp: g, wake, seat };
+      g.add(seat);
+      return { grp: g, seat };
     };
 
     // A) Speed Boat (player drives)
@@ -1876,7 +1853,6 @@ export class FreeRoamWorld {
     // B) Banana Boat (player sits as passenger, towed autonomously by NPC-driven speedboat ahead)
     const pBanana = new THREE.Group();
     attachWatercraftModel(pBanana, POLY_WATERCRAFT.bananaBoat, 1.0, -0.04);
-    const bWake = buildWakePlaneZ(4.8, 1.3, -4.6);
     const bTowRope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 4.0, 5), whiteMat);
     bTowRope.rotation.x = Math.PI / 2;
     bTowRope.position.set(0, 0.48, 4.35);
@@ -1895,7 +1871,7 @@ export class FreeRoamWorld {
     }
     const pBananaSeat = new THREE.Group();
     pBananaSeat.position.set(0, 0.56, 0.05);
-    pBanana.add(bWake, bTowRope, bTug.grp, pBananaSeat);
+    pBanana.add(bTowRope, bTug.grp, pBananaSeat);
 
     // C) Perahu Wisata (PolyMolly boat.glb)
     const pKapal = new THREE.Group();
@@ -1910,14 +1886,12 @@ export class FreeRoamWorld {
     });
     const pKapalSeat = new THREE.Group();
     pKapalSeat.position.set(0.32, 1.02, 0.55);
-    const kWake = buildWakePlaneZ(5.4, 2.0, -6.6);
-    pKapal.add(kCapSeat, pKapalSeat, kWake);
+    pKapal.add(kCapSeat, pKapalSeat);
 
     pBoatGroup.add(pSb.grp, pBanana, pKapal);
     this.group.add(pBoatGroup);
     this.playerBoatGroup = pBoatGroup;
     this.playerBoatMeshes = { speedboat: pSb.grp, banana: pBanana, kapal: pKapal };
-    this.playerBoatWakes = [pSb.wake, bWake, bTug.wake, kWake];
     this.playerBoatRiderAnchors = { speedboat: pSb.seat, banana: pBananaSeat, kapal: pKapalSeat };
   }
 
@@ -1962,11 +1936,7 @@ export class FreeRoamWorld {
     this.playerBoatMeshes.speedboat.visible = kind === 'speedboat';
     this.playerBoatMeshes.banana.visible = kind === 'banana';
     this.playerBoatMeshes.kapal.visible = kind === 'kapal';
-
-    const ws = THREE.MathUtils.clamp(Math.abs(speed) / 8, 0.25, 1.35);
-    for (const w of this.playerBoatWakes) {
-      w.scale.set(1, ws, 1);
-    }
+    void speed;
 
     if (this.playerBoatCyclistId !== cyclistId || this.playerBoatKind !== kind) {
       this.playerBoatCyclistId = cyclistId;
@@ -6171,16 +6141,10 @@ export class FreeRoamWorld {
       wc.group.rotation.x = -(wc.isFast ? 0.045 : 0.015) - Math.sin(elapsed * 3.4 + wc.phase) * 0.02;
       wc.group.rotation.z = Math.cos(elapsed * 2.5 + wc.phase) * 0.035;
 
-      const wakePulse = 0.92 + 0.14 * Math.sin(elapsed * 6.5 + wc.phase);
-      wc.wake.scale.set(0.94 + 0.1 * Math.cos(elapsed * 5.0 + wc.phase), wakePulse, 1);
-
       if (wc.banana) {
         wc.banana.position.x = Math.sin(elapsed * 2.1 + wc.phase) * 1.15;
         wc.banana.position.y = Math.abs(Math.sin(elapsed * 4.6 + wc.phase)) * 0.09;
         wc.banana.rotation.z = Math.cos(elapsed * 2.1 + wc.phase) * 0.18;
-        if (wc.bananaWake) {
-          wc.bananaWake.scale.set(1, wakePulse, 1);
-        }
       }
     }
 
