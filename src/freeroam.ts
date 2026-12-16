@@ -1,9 +1,23 @@
 import * as THREE from 'three';
 import { CyclistMesh } from './cyclist';
+import {
+  ALL_POLY_CHARACTER_PATHS,
+  attachSeatedPolyCharacter,
+  buildInstancedPolyModel,
+  instantiatePolyCharacter,
+  instantiatePolyStatic,
+  loadPolyAsset,
+  POLY_ANIMALS,
+  POLY_BUILDINGS,
+  POLY_CHARACTERS,
+  POLY_TREES,
+  POLY_UTILITIES,
+  POLY_VEHICLES,
+  PolyInstanceTransform,
+} from './polyMollyAssets';
 import { RaceInput } from './race';
-import { createContactShadowMaterial } from './shadows';
 import { BikeType, RaceStats, RacerState, TimeOfDay, WeatherMode } from './types';
-import { buildVehicleMesh, VehicleVariant } from './vehicles';
+import { attachPolyVehicleDriver, buildVehicleMesh, VehicleVariant } from './vehicles';
 
 export interface StravaSegment {
   id: string;
@@ -95,6 +109,15 @@ export interface FreeRoamCallbacks {
   onWildlifeHit: (animalName: string) => void;
   onWildlifeClear: (animalName: string) => void;
   onWaterSplash: (isMud: boolean) => void;
+  onEasterEggSpot?: (
+    kind: EasterEggKind,
+    label: string,
+    foundCount: number,
+    total: number,
+    firstTime: boolean
+  ) => void;
+  onTelolet?: () => void;
+  onTrainCrossing?: () => void;
 }
 
 interface AABBCollider {
@@ -180,8 +203,26 @@ interface ForestLog {
   cooldown: number;
 }
 
+export type EasterEggKind = 'bigfoot' | 'pocong' | 'kuntilanak';
+
+export interface ForestEasterEgg {
+  kind: EasterEggKind;
+  label: string;
+  baseX: number;
+  baseZ: number;
+  x: number;
+  z: number;
+  phase: number;
+  alertTimer: number;
+  cooldown: number;
+  discovered: boolean;
+  group: THREE.Group;
+  limbs: THREE.Object3D[];
+  glowMats: THREE.MeshStandardMaterial[];
+}
+
 interface ForestWildlife {
-  kind: 'rusa' | 'biawak' | 'babi' | 'monyet';
+  kind: 'buaya' | 'babi' | 'anjing' | 'ayam' | 'kucing';
   label: string;
   baseX: number;
   baseZ: number;
@@ -193,7 +234,6 @@ interface ForestWildlife {
   scatterTimer: number;
   cooldown: number;
   group: THREE.Group;
-  legs: THREE.Object3D[];
 }
 
 interface FreeRoamPed {
@@ -208,21 +248,15 @@ interface FreeRoamPed {
   dodgeTimer: number;
   speed: number;
   phase: number;
+  group?: THREE.Group;
+  mixer?: THREE.AnimationMixer;
+  accum: number;
 }
 
 interface TrafficLightRig {
   rMat: THREE.MeshBasicMaterial;
   yMat: THREE.MeshBasicMaterial;
   gMat: THREE.MeshBasicMaterial;
-  phase: number;
-}
-
-interface BirdSeed {
-  cx: number;
-  cz: number;
-  radius: number;
-  y: number;
-  speed: number;
   phase: number;
 }
 
@@ -264,16 +298,25 @@ export function getForestRiverX(z: number): number {
   return -382 + Math.sin(z * 0.017) * 32 + Math.cos(z * 0.009) * 14;
 }
 
+const FOREST_BRIDGE_HALF_LEN = 14.0;
+const FOREST_MUD_ZONES: Array<[number, number]> = [
+  [-326, 65],
+  [-442, 120],
+];
+
 export function isOnForestBridge(x: number, z: number): boolean {
-  if (z >= -218.2 && z <= -211.8 && Math.abs(x - getForestRiverX(-215)) < 13.5) return true;
-  if (z >= 201.8 && z <= 208.2 && Math.abs(x - getForestRiverX(205)) < 13.5) return true;
+  if (z >= -218.2 && z <= -211.8 && Math.abs(x - getForestRiverX(-215)) <= FOREST_BRIDGE_HALF_LEN) return true;
+  if (z >= 201.8 && z <= 208.2 && Math.abs(x - getForestRiverX(205)) <= FOREST_BRIDGE_HALF_LEN) return true;
   return false;
 }
 
 export function getForestBridgeY(x: number, z: number): number {
-  const rx = z < 0 ? getForestRiverX(-215) : getForestRiverX(205);
-  const u = THREE.MathUtils.clamp(Math.abs(x - rx) / 13.5, 0, 1);
-  return 0.75 + Math.cos(u * Math.PI * 0.5) * 0.55;
+  const bz = z < 0 ? -215 : 205;
+  const rx = getForestRiverX(bz);
+  const yL = getForestTerrainY(rx - FOREST_BRIDGE_HALF_LEN, bz);
+  const yR = getForestTerrainY(rx + FOREST_BRIDGE_HALF_LEN, bz);
+  const t = THREE.MathUtils.clamp((x - (rx - FOREST_BRIDGE_HALF_LEN)) / (FOREST_BRIDGE_HALF_LEN * 2), 0, 1);
+  return THREE.MathUtils.lerp(yL, yR, t) + Math.pow(Math.sin(t * Math.PI), 1.35) * 1.15;
 }
 
 export function getForestTerrainY(x: number, z: number): number {
@@ -285,7 +328,7 @@ export function getForestTerrainY(x: number, z: number): number {
 
   const dRiv = Math.abs(x - getForestRiverX(z));
   const riverT = 1 - THREE.MathUtils.clamp(dRiv / 12.5, 0, 1);
-  const fordDepth = Math.abs(z) < 14 ? -0.18 : -0.46;
+  const fordDepth = Math.abs(z) < 14 ? -0.18 : -0.32;
   const riverDip = riverT * riverT * fordDepth;
 
   const bankFactor = THREE.MathUtils.clamp((dRiv - 10) / 10, 0, 1);
@@ -295,7 +338,8 @@ export function getForestTerrainY(x: number, z: number): number {
   const dx2 = x + 435;
   const dz2 = z - 115;
   const hill2 = 2.0 * Math.exp(-(dx2 * dx2 + dz2 * dz2) / 1450);
-  const rollers = Math.sin(z * 0.055) * 0.42 + Math.cos(x * 0.06) * 0.32;
+  const rollers =
+    (Math.sin(z * 0.055) * 0.5 + 0.5) * 0.52 + (Math.cos(x * 0.06) * 0.5 + 0.5) * 0.4;
 
   return edgeFade * (bankFactor * (hill1 + hill2 + rollers)) + riverDip;
 }
@@ -306,7 +350,7 @@ export function getFreeRoamSurface(x: number, z: number, onFlyover: boolean): Fr
   if (onFlyover || !isInForest(x, z)) return 'asphalt';
   if (isOnForestBridge(x, z)) return 'bridge';
   if (Math.abs(x - getForestRiverX(z)) < 8.8) return 'river';
-  if (Math.hypot(x + 440, z - 88) < 9.0 || Math.hypot(x + 328, z + 90) < 9.0) return 'mud';
+  if (FOREST_MUD_ZONES.some(([mx, mz]) => Math.hypot(x - mx, z - mz) < 8.5)) return 'mud';
   return 'gravel';
 }
 
@@ -680,7 +724,9 @@ export class FreeRoamWorld {
   readonly roamingPleton: RoamAnomalyRider[] = [];
   readonly forestLogs: ForestLog[] = [];
   readonly wildlife: ForestWildlife[] = [];
+  readonly easterEggs: ForestEasterEgg[] = [];
   readonly gravelMinimapPoints: Array<[number, number]> = [];
+  readonly gravelConnectorMinimapPaths: Array<Array<[number, number]>> = [];
   readonly forestRiverMinimapPoints: Array<[number, number]> = [];
   private fireflies: THREE.Points | null = null;
   readonly photoLandmarks: Array<{ name: string; x: number; z: number; radius: number }> = [
@@ -703,6 +749,51 @@ export class FreeRoamWorld {
   private lampHeadMat: THREE.MeshBasicMaterial | null = null;
   private lampPoolMat: THREE.MeshBasicMaterial | null = null;
   private lampPoolsInst: THREE.InstancedMesh | null = null;
+  private krlTrain: {
+    group: THREE.Group;
+    x: number;
+    dir: 1 | -1;
+    speed: number;
+    waitTimer: number;
+  } | null = null;
+  private readonly railCrossings: Array<{
+    x: number;
+    z: number;
+    arms: THREE.Object3D[];
+    lampMats: THREE.MeshBasicMaterial[];
+    closed: boolean;
+  }> = [];
+  private readonly smokePuffs: Array<{
+    mesh: THREE.Mesh;
+    baseX: number;
+    baseY: number;
+    baseZ: number;
+    phase: number;
+  }> = [];
+  private readonly pakOgahList: Array<{
+    x: number;
+    z: number;
+    waveTimer: number;
+    phase: number;
+    group?: THREE.Group;
+    mixer?: THREE.AnimationMixer;
+    accum: number;
+  }> = [];
+  private cfdGroup: THREE.Group | null = null;
+  private readonly cfdMixers: THREE.AnimationMixer[] = [];
+  private cfdAccum = 0;
+  private planetTempMat: THREE.MeshBasicMaterial | null = null;
+  private readonly nightWarmMats: THREE.MeshStandardMaterial[] = [];
+  private readonly polyActors: Array<{
+    group: THREE.Object3D;
+    mixer: THREE.AnimationMixer;
+    x: number;
+    z: number;
+    accum: number;
+  }> = [];
+  private readonly polyBikeRacks: Array<{ group: THREE.Group; visual: THREE.Group }> = [];
+  private readonly polyHouses: Array<{ relPath: string; x: number; z: number; rotY: number; scale: number }> = [];
+  private polyHospitalPlot: THREE.Group | null = null;
 
   private readonly roadMat: THREE.MeshStandardMaterial;
   private readonly roadMats: THREE.MeshStandardMaterial[] = [];
@@ -710,21 +801,9 @@ export class FreeRoamWorld {
   private readonly pyramidLedMats: THREE.MeshBasicMaterial[] = [];
   private readonly trafficLights: TrafficLightRig[] = [];
   private readonly lrtTrains: Array<{ group: THREE.Group; x: number; dir: 1 | -1; speed: number }> = [];
-  private readonly birdLeftInst: THREE.InstancedMesh;
-  private readonly birdRightInst: THREE.InstancedMesh;
-  private readonly birdSeeds: BirdSeed[] = [];
   private readonly anglers: AnglerAnim[] = [];
   private readonly watercrafts: WatercraftAnim[] = [];
 
-  private readonly pedTorsoInst: THREE.InstancedMesh;
-  private readonly pedHeadInst: THREE.InstancedMesh;
-  private readonly pedLegLInst: THREE.InstancedMesh;
-  private readonly pedLegRInst: THREE.InstancedMesh;
-  private readonly pedArmLInst: THREE.InstancedMesh;
-  private readonly pedArmRInst: THREE.InstancedMesh;
-  private readonly pedShoeLInst: THREE.InstancedMesh;
-  private readonly pedShoeRInst: THREE.InstancedMesh;
-  private readonly pedShadowInst: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
 
   constructor() {
@@ -821,6 +900,7 @@ export class FreeRoamWorld {
     this.buildCoffeeCorridor();
 
     // Dense Streetscape, Rukos, Towers, Gantries, Signals, PLN & Trees
+    this.buildBekasiIndonesiaCulture();
     this.buildDenseBekasiStreetscape();
     this.buildHutanKotaGravel();
     this.buildRppjGantries();
@@ -838,79 +918,8 @@ export class FreeRoamWorld {
     // Bustling Traffic, Pedestrians, Crowds & Morning Birds
     this.buildAmbientTraffic();
     this.buildStaticCrowds();
-
-    const pedCount = 84;
-    const torsoGeo = new THREE.BoxGeometry(0.42, 0.54, 0.24);
-    const headGeo = new THREE.SphereGeometry(0.15, 8, 8);
-    const legGeo = new THREE.CylinderGeometry(0.072, 0.056, 0.74, 6);
-    legGeo.translate(0, -0.37, 0);
-    const armGeo = new THREE.CylinderGeometry(0.052, 0.042, 0.50, 6);
-    armGeo.translate(0, -0.23, 0);
-    const shoeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.22);
-    shoeGeo.translate(0, -0.71, 0.05);
-    const shadowGeo = new THREE.PlaneGeometry(0.68, 0.68);
-    shadowGeo.rotateX(-Math.PI / 2);
-
-    this.pedTorsoInst = new THREE.InstancedMesh(
-      torsoGeo,
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }),
-      pedCount
-    );
-    this.pedHeadInst = new THREE.InstancedMesh(
-      headGeo,
-      new THREE.MeshStandardMaterial({ color: 0xd19c7c, roughness: 0.7 }),
-      pedCount
-    );
-    const pedLegMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
-    this.pedLegLInst = new THREE.InstancedMesh(legGeo, pedLegMat, pedCount);
-    this.pedLegRInst = new THREE.InstancedMesh(legGeo, pedLegMat, pedCount);
-    const pedArmMat = new THREE.MeshStandardMaterial({ color: 0xd19c7c, roughness: 0.75 });
-    this.pedArmLInst = new THREE.InstancedMesh(armGeo, pedArmMat, pedCount);
-    this.pedArmRInst = new THREE.InstancedMesh(armGeo, pedArmMat, pedCount);
-    const pedShoeMat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.7 });
-    this.pedShoeLInst = new THREE.InstancedMesh(shoeGeo, pedShoeMat, pedCount);
-    this.pedShoeRInst = new THREE.InstancedMesh(shoeGeo, pedShoeMat, pedCount);
-    this.pedShadowInst = new THREE.InstancedMesh(
-      shadowGeo,
-      createContactShadowMaterial(0.35),
-      pedCount
-    );
-    for (const m of [
-      this.pedTorsoInst,
-      this.pedHeadInst,
-      this.pedLegLInst,
-      this.pedLegRInst,
-      this.pedArmLInst,
-      this.pedArmRInst,
-      this.pedShoeLInst,
-      this.pedShoeRInst,
-      this.pedShadowInst,
-    ]) {
-      m.frustumCulled = false;
-      this.group.add(m);
-    }
-    this.initPedestrians(pedCount);
-
-    // Morning birds
-    const birdCount = 24;
-    const wingGeo = new THREE.BoxGeometry(0.5, 0.04, 0.18);
-    wingGeo.translate(0.25, 0, 0);
-    const birdMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-    this.birdLeftInst = new THREE.InstancedMesh(wingGeo, birdMat, birdCount);
-    this.birdRightInst = new THREE.InstancedMesh(wingGeo, birdMat, birdCount);
-    this.birdLeftInst.frustumCulled = false;
-    this.birdRightInst.frustumCulled = false;
-    this.group.add(this.birdLeftInst, this.birdRightInst);
-    for (let i = 0; i < birdCount; i++) {
-      this.birdSeeds.push({
-        cx: ((i % 4) - 1.5) * 160,
-        cz: (Math.floor(i / 4) - 2.5) * 130,
-        radius: 42 + (i % 5) * 14,
-        y: 28 + (i % 6) * 4,
-        speed: 0.25 + (i % 4) * 0.05,
-        phase: i * 1.15,
-      });
-    }
+    this.attachPolyMollyEnhancements();
+    this.initPedestrians(28);
   }
 
   private isClearOfLayout(x: number, z: number, pad = 0, allowGangHarapan = false): boolean {
@@ -1461,8 +1470,6 @@ export class FreeRoamWorld {
     const postMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.88 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd69e7e, roughness: 0.7 });
-    const capingMat = new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.85 });
     const orangeVestMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32 });
     const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 });
@@ -1524,7 +1531,12 @@ export class FreeRoamWorld {
     this.group.add(jetty);
 
     // 2. 10 Animated Anglers (Orang Mancing) along Kalimalang Embankments
-    const shirtPalette = [0x2563eb, 0x16a34a, 0xdc2626, 0xeab308, 0x9333ea, 0x0d9488];
+    const anglerChars = [
+      POLY_CHARACTERS.deckhand,
+      POLY_CHARACTERS.maleTraveller,
+      POLY_CHARACTERS.constructionWorker,
+      POLY_CHARACTERS.deliveryMan,
+    ];
     const anglerSpots: Array<{ x: number; z: number; rotY: number }> = [
       { x: -230, z: 325.1, rotY: Math.PI },
       { x: -162, z: 325.1, rotY: Math.PI },
@@ -1538,10 +1550,6 @@ export class FreeRoamWorld {
       { x: 218, z: 284.9, rotY: 0 },
     ];
 
-    const torsoGeo = new THREE.BoxGeometry(0.38, 0.48, 0.24);
-    const headGeo = new THREE.SphereGeometry(0.14, 8, 8);
-    const hatGeo = new THREE.ConeGeometry(0.24, 0.14, 10);
-    const legGeo = new THREE.CylinderGeometry(0.06, 0.05, 0.42, 6);
     const bucketGeo = new THREE.CylinderGeometry(0.16, 0.13, 0.28, 8);
     const rodGeo = new THREE.CylinderGeometry(0.012, 0.028, 3.2, 6);
     rodGeo.rotateX(Math.PI / 2);
@@ -1555,23 +1563,13 @@ export class FreeRoamWorld {
       grp.position.set(sp.x, 0.40, sp.z);
       grp.rotation.y = sp.rotY;
 
-      const shirtMat = new THREE.MeshStandardMaterial({
-        color: shirtPalette[idx % shirtPalette.length],
-        roughness: 0.72,
+      attachSeatedPolyCharacter(grp, {
+        charPath: anglerChars[idx % anglerChars.length],
+        clip: 'sit',
+        pos: [0, -0.34, -0.06],
+        scale: 0.92,
       });
-      const torso = new THREE.Mesh(torsoGeo, shirtMat);
-      torso.position.set(0, 0.32, -0.05);
-      torso.rotation.x = 0.12;
-      const head = new THREE.Mesh(headGeo, skinMat);
-      head.position.set(0, 0.68, -0.02);
-      const hat = new THREE.Mesh(hatGeo, capingMat);
-      hat.position.set(0, 0.80, -0.02);
-      for (const lx of [-0.11, 0.11]) {
-        const leg = new THREE.Mesh(legGeo, darkMat);
-        leg.position.set(lx, 0.04, 0.16);
-        leg.rotation.x = -0.85;
-        grp.add(leg);
-      }
+
       const bucket = new THREE.Mesh(bucketGeo, idx % 2 === 0 ? blueMat : redMat);
       bucket.position.set(0.38, 0.14, -0.05);
 
@@ -1589,23 +1587,30 @@ export class FreeRoamWorld {
       const ripple = new THREE.Mesh(rippleGeo, wakeMat);
       ripple.position.set(0.16, -0.54, 3.07);
 
-      grp.add(torso, head, hat, bucket, rodPivot, bobber, ripple);
+      grp.add(bucket, rodPivot, bobber, ripple);
       this.group.add(grp);
       this.anglers.push({ rodPivot, bobber, ripple, phase: idx * 1.15 });
     });
 
     // 3. Moving Wisata Air (Speed Boat + Banana Boat, Solo Speed Boat, 2 Kapal Wisata)
-    const riderColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xf43f5e, 0xa855f7, 0xf97316];
-    const buildSeatedRider = (shirtColor: number, vestMat: THREE.Material): THREE.Group => {
+    const paxChars = [
+      POLY_CHARACTERS.arcadeTeen,
+      POLY_CHARACTERS.studentF,
+      POLY_CHARACTERS.femaleTraveller,
+      POLY_CHARACTERS.maleTraveller,
+      POLY_CHARACTERS.suburbanMom,
+      POLY_CHARACTERS.jogger,
+    ];
+    let paxIdx = 0;
+    const buildSeatedRider = (_shirtColor: number, vestMat: THREE.Material): THREE.Group => {
       const r = new THREE.Group();
-      const sMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.7 });
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.42, 0.24), sMat);
-      body.position.y = 0.22;
-      const vest = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.34, 0.28), vestMat);
-      vest.position.y = 0.24;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), skinMat);
-      head.position.y = 0.54;
-      r.add(body, vest, head);
+      const isCaptain = vestMat === navyMat;
+      attachSeatedPolyCharacter(r, {
+        charPath: isCaptain ? POLY_CHARACTERS.deckhand : paxChars[paxIdx++ % paxChars.length],
+        clip: isCaptain ? 'drive_low' : 'sit',
+        pos: [0, -0.42, 0],
+        scale: 0.85,
+      });
       return r;
     };
 
@@ -1678,7 +1683,7 @@ export class FreeRoamWorld {
       banana.add(pontoon);
     }
     for (let i = 0; i < 4; i++) {
-      const br = buildSeatedRider(riderColors[i], orangeVestMat);
+      const br = buildSeatedRider(0, orangeVestMat);
       br.position.set(1.2 - i * 0.85, 0.48, 0);
       br.rotation.y = Math.PI * 0.5;
       banana.add(br);
@@ -1767,7 +1772,7 @@ export class FreeRoamWorld {
 
       for (let row = 0; row < 3; row++) {
         for (const side of [-0.62, 0.62]) {
-          const p = buildSeatedRider(riderColors[(row * 2 + (side > 0 ? 1 : 0)) % riderColors.length], orangeVestMat);
+          const p = buildSeatedRider(0, orangeVestMat);
           p.position.set(0.6 - row * 1.25, 0.72, side);
           p.rotation.y = Math.PI * 0.5;
           g.add(p);
@@ -2348,6 +2353,645 @@ export class FreeRoamWorld {
     );
   }
 
+  private buildBekasiIndonesiaCulture(): void {
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+    const blueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.5 });
+    const greenMat = new THREE.MeshStandardMaterial({ color: 0x0b6e4f, roughness: 0.55 });
+    const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.5 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.82 });
+    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+    const warmBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.28,
+      roughness: 0.35,
+    });
+    this.nightWarmMats.push(warmBulbMat);
+
+    // 1. KOPDES MERAH PUTIH (-32, -96) facing East
+    {
+      const kx = -32;
+      const kz = -96;
+      const grp = new THREE.Group();
+      grp.position.set(kx, -0.35, kz);
+      grp.rotation.y = Math.PI * 0.5;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(15, 5.2, 11), whiteMat);
+      body.position.y = 2.6;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(16, 0.8, 12), redMat);
+      roof.position.y = 5.5;
+      const fascia = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.7, 0.4), redMat);
+      fascia.position.set(0, 4.6, 5.6);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.5, 2.2),
+        new THREE.MeshBasicMaterial({
+          map: makeSignTexture('KOPDES MERAH PUTIH', 'KOPERASI DESA · SEMBAKO & UMKM', '#b91c1c', '#ffffff', '#facc15'),
+        })
+      );
+      sign.position.set(0, 6.9, 5.4);
+      const door = new THREE.Mesh(
+        new THREE.BoxGeometry(4.4, 3.0, 0.2),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0xffd7a3, emissiveIntensity: 0.28 })
+      );
+      door.position.set(0, 1.85, 5.55);
+      // Flagpole Merah-Putih
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 7.5, 6), darkSteelMat);
+      pole.position.set(-6.4, 3.75, 6.2);
+      const flagR = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.04), redMat);
+      flagR.position.set(-5.6, 7.1, 6.2);
+      const flagW = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.04), whiteMat);
+      flagW.position.set(-5.6, 6.65, 6.2);
+      // Rice sacks / UMKM crates on veranda
+      for (let i = 0; i < 3; i++) {
+        const crate = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 0.9), woodMat);
+        crate.position.set(3.2 + i * 1.3, 0.72, 6.1);
+        grp.add(crate);
+      }
+      grp.add(body, roof, fascia, sign, door, pole, flagR, flagW);
+      this.group.add(grp);
+      this.aabbs.push({ minX: kx - 6, maxX: kx + 6, minZ: kz - 8, maxZ: kz + 8 });
+      this.photoLandmarks.push({ name: 'Kopdes Merah Putih Bekasi', x: kx + 10, z: kz, radius: 18 });
+      this.interactShops.push({
+        name: 'Kopdes Merah Putih',
+        item: 'Paket Minuman & Snack UMKM',
+        x: kx + 11,
+        z: kz,
+        radius: 13,
+      });
+    }
+
+    // 2. DAPUR MBG / SPPG BEKASI (32, -96) facing West
+    {
+      const dx = 32;
+      const dz = -96;
+      const grp = new THREE.Group();
+      grp.position.set(dx, -0.35, dz);
+      grp.rotation.y = -Math.PI * 0.5;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(16, 5.4, 11.5), whiteMat);
+      body.position.y = 2.7;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.75, 11.7), blueMat);
+      stripe.position.y = 4.6;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.65, 12.2), greenMat);
+      roof.position.y = 5.65;
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.1, 2.2), darkSteelMat);
+      vent.position.set(0, 6.5, -1.5);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(12.4, 2.3),
+        new THREE.MeshBasicMaterial({
+          map: makeSignTexture('DAPUR MBG', 'MAKAN BERGIZI GRATIS · SPPG BEKASI', '#1e3a8a', '#ffffff', '#22c55e'),
+        })
+      );
+      sign.position.set(0, 7.1, 5.6);
+      const win = new THREE.Mesh(
+        new THREE.BoxGeometry(6.2, 2.6, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0xfff3c4, emissiveIntensity: 0.3 })
+      );
+      win.position.set(0, 2.3, 5.75);
+      // Stacked stainless food tray crates + parked MBG delivery van
+      for (let i = 0; i < 4; i++) {
+        const tray = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.55, 0.85), darkSteelMat);
+        tray.position.set(-4.2 + (i % 2) * 0.95, 0.62 + Math.floor(i / 2) * 0.56, 6.4);
+        grp.add(tray);
+      }
+      grp.add(body, stripe, roof, vent, sign, win);
+      this.group.add(grp);
+      this.aabbs.push({ minX: dx - 6.5, maxX: dx + 6.5, minZ: dz - 8.5, maxZ: dz + 8.5 });
+      this.photoLandmarks.push({ name: 'Dapur MBG SPPG Bekasi', x: dx - 10, z: dz, radius: 18 });
+      this.interactShops.push({
+        name: 'Dapur MBG Bekasi',
+        item: 'Paket Makan Bergizi Gratis',
+        x: dx - 11,
+        z: dz,
+        radius: 13,
+      });
+    }
+
+    // 3. PERLINTASAN SEBIDANG & KRL COMMUTER LINE BEKASI (z = -212)
+    {
+      const kz = -212;
+      const bed = new THREE.Mesh(
+        new THREE.BoxGeometry(630, 0.08, 4.6),
+        new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.96 })
+      );
+      bed.position.set(45, 0.04, kz);
+      this.group.add(bed);
+
+      const sleeperGeo = new THREE.BoxGeometry(0.32, 0.1, 2.8);
+      const sleeperInst = new THREE.InstancedMesh(sleeperGeo, woodMat, 260);
+      sleeperInst.frustumCulled = false;
+      for (let i = 0; i < 260; i++) {
+        this.dummy.position.set(-265 + i * 2.4, 0.06, kz);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        sleeperInst.setMatrixAt(i, this.dummy.matrix);
+      }
+      sleeperInst.instanceMatrix.needsUpdate = true;
+      this.group.add(sleeperInst);
+
+      const railGeo = new THREE.BoxGeometry(630, 0.09, 0.12);
+      for (const rz of [-0.72, 0.72]) {
+        const rail = new THREE.Mesh(railGeo, darkSteelMat);
+        rail.position.set(45, 0.1, kz + rz);
+        this.group.add(rail);
+      }
+
+      // 4-Car KRL Commuter Line Bekasi (Red-White-Yellow)
+      const krlGroup = new THREE.Group();
+      krlGroup.position.set(-220, 0.12, kz);
+      const krlBodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.38 });
+      const krlRedMat = new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.4 });
+      const krlWinMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18 });
+      for (let c = 0; c < 4; c++) {
+        const cx = (c - 1.5) * 16.5;
+        const car = new THREE.Mesh(new THREE.BoxGeometry(15.6, 3.2, 2.75), krlBodyMat);
+        car.position.set(cx, 1.9, 0);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(15.65, 0.8, 2.78), krlRedMat);
+        band.position.set(cx, 0.9, 0);
+        const win = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.95, 2.8), krlWinMat);
+        win.position.set(cx, 2.15, 0);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.35, 2.1), darkSteelMat);
+        roof.position.set(cx, 3.65, 0);
+        krlGroup.add(car, band, win, roof);
+      }
+      const krlFront = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.2, 2.2), yellowMat);
+      krlFront.position.set(31.8, 1.0, 0);
+      krlGroup.add(krlFront);
+      this.group.add(krlGroup);
+      this.krlTrain = { group: krlGroup, x: -220, dir: 1, speed: 24, waitTimer: 0 };
+
+      // 2 Automated Crossings at x = 0 and x = 280
+      for (const cx of [0, 280]) {
+        const arms: THREE.Object3D[] = [];
+        const lampMats: THREE.MeshBasicMaterial[] = [];
+        for (const [sx, sz, rotY] of [
+          [-10.5, -3.5, 0],
+          [10.5, 3.5, Math.PI],
+        ] as const) {
+          const postGrp = new THREE.Group();
+          postGrp.position.set(cx + sx, 0, kz + sz);
+          postGrp.rotation.y = rotY;
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 3.2, 8), yellowMat);
+          post.position.y = 1.6;
+          const armPivot = new THREE.Group();
+          armPivot.position.set(0, 1.15, 0);
+          for (let b = 0; b < 6; b++) {
+            const seg = new THREE.Mesh(
+              new THREE.BoxGeometry(1.4, 0.14, 0.1),
+              b % 2 === 0 ? redMat : whiteMat
+            );
+            seg.position.set(0.7 + b * 1.4, 0, 0);
+            armPivot.add(seg);
+          }
+          armPivot.rotation.z = Math.PI * 0.42;
+          const lampMat = new THREE.MeshBasicMaterial({ color: 0x450a0a });
+          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), lampMat);
+          lamp.position.set(0, 3.2, 0);
+          const x1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.16, 0.08), redMat);
+          x1.position.set(0, 2.55, 0.12);
+          x1.rotation.z = 0.72;
+          const x2 = x1.clone();
+          x2.rotation.z = -0.72;
+          postGrp.add(post, armPivot, lamp, x1, x2);
+          this.group.add(postGrp);
+          arms.push(armPivot);
+          lampMats.push(lampMat);
+        }
+        const booth = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 2.6), whiteMat);
+        booth.position.set(cx - 12.8, 1.3, kz - 5.5);
+        const bRoof = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.4, 3.1), redMat);
+        bRoof.position.set(cx - 12.8, 2.75, kz - 5.5);
+        this.group.add(booth, bRoof);
+        this.railCrossings.push({ x: cx, z: kz, arms, lampMats, closed: false });
+      }
+    }
+
+    // 4. GERBANG TOL BEKASI BARAT (335, 0)
+    {
+      const tx = 335;
+      const tz = 0;
+      const grp = new THREE.Group();
+      grp.position.set(tx, 0, tz);
+      grp.rotation.y = Math.PI * 0.5;
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(24, 1.5, 9), greenMat);
+      canopy.position.set(0, 6.2, 0);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(24.4, 0.45, 9.4), whiteMat);
+      trim.position.set(0, 6.9, 0);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(18, 2.2),
+        new THREE.MeshBasicMaterial({
+          map: makeSignTexture('GT BEKASI BARAT', 'TOL JAKARTA – CIKAMPEK · E-TOLL', '#065f46', '#ffffff', '#facc15'),
+        })
+      );
+      sign.position.set(0, 6.2, 4.55);
+      const signBack = sign.clone();
+      signBack.rotation.y = Math.PI;
+      signBack.position.z = -4.55;
+      grp.add(canopy, trim, sign, signBack);
+      for (const bx of [-8.8, 0, 8.8]) {
+        const island = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 8.5), whiteMat);
+        island.position.set(bx, 0.25, 0);
+        const booth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 3.2), greenMat);
+        booth.position.set(bx, 1.6, 0);
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.65, 5.8, 0.65), whiteMat);
+        pillar.position.set(bx, 3.1, 0);
+        grp.add(island, booth, pillar);
+      }
+      this.group.add(grp);
+      this.aabbs.push({ minX: tx - 4.5, maxX: tx + 4.5, minZ: tz - 10, maxZ: tz - 7.8 });
+      this.aabbs.push({ minX: tx - 4.5, maxX: tx + 4.5, minZ: tz + 7.8, maxZ: tz + 10 });
+      this.photoLandmarks.push({ name: 'Gerbang Tol Bekasi Barat', x: tx, z: tz, radius: 22 });
+    }
+
+    // 5. JPO JL. AHMAD YANI (0, 48)
+    {
+      const jz = 48;
+      const grp = new THREE.Group();
+      grp.position.set(0, 0, jz);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(26, 0.45, 2.8), darkSteelMat);
+      deck.position.set(0, 5.7, 0);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.22, 3.2), blueMat);
+      roof.position.set(0, 8.2, 0);
+      const banner = new THREE.Mesh(
+        new THREE.PlaneGeometry(14.5, 1.4),
+        new THREE.MeshBasicMaterial({
+          map: makeSignTexture('JPO AHMAD YANI', 'KOTA BEKASI · KOTA PATRIOT', '#0f172a', '#ffffff', '#38bdf8'),
+        })
+      );
+      banner.position.set(0, 6.85, 1.46);
+      const bannerBack = banner.clone();
+      bannerBack.rotation.y = Math.PI;
+      bannerBack.position.z = -1.46;
+      grp.add(deck, roof, banner, bannerBack);
+      for (const sx of [-12.6, 12.6]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.65, 8.2, 2.4), darkSteelMat);
+        col.position.set(sx, 4.1, 0);
+        const stair = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.35, 7.2), darkSteelMat);
+        stair.position.set(sx + (sx > 0 ? 1.1 : -1.1), 2.85, 3.2);
+        stair.rotation.x = 0.72;
+        grp.add(col, stair);
+      }
+      this.group.add(grp);
+    }
+
+    // 6. TUGU "BEKASI" 3D + PAPAN SUHU "PLANET BEKASI"
+    {
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.8, 3.2), whiteMat);
+      plinth.position.set(-24, 0.4, 24);
+      plinth.rotation.y = Math.PI * 0.25;
+      const monSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.5, 3.0),
+        new THREE.MeshBasicMaterial({
+          map: makeSignTexture('BEKASI', 'PATRIOT CITY · TIBA-TIBA.CYC', '#c83e37', '#ffffff', '#facc15'),
+        })
+      );
+      monSign.position.set(-24, 2.4, 24);
+      monSign.rotation.y = Math.PI * 0.25;
+      const monBack = monSign.clone();
+      monBack.rotation.y = Math.PI * 1.25;
+      this.group.add(plinth, monSign, monBack);
+      this.aabbs.push({ minX: -29, maxX: -19, minZ: 19, maxZ: 29 });
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 5.2, 8), darkSteelMat);
+      pole.position.set(-15, 2.6, 18);
+      this.planetTempMat = new THREE.MeshBasicMaterial({
+        map: makeSignTexture('31°C PAGI', 'BEKASI CERAH · GOWES SANTAI', '#090b10', '#22c55e', '#facc15'),
+      });
+      const ledBoard = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.6, 0.32), darkSteelMat);
+      ledBoard.position.set(-15, 5.1, 18);
+      ledBoard.rotation.y = Math.PI * 0.25;
+      const ledFace = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 1.35), this.planetTempMat);
+      ledFace.position.set(0, 0, 0.18);
+      const ledFaceB = ledFace.clone();
+      ledFaceB.rotation.y = Math.PI;
+      ledFaceB.position.z = -0.18;
+      ledBoard.add(ledFace, ledFaceB);
+      this.group.add(pole, ledBoard);
+    }
+
+    // 7. WARUNG TENDA KULINER (Pecel Lele, Sate Madura + Asap, Gabus Pucung)
+    const buildWarungTenda = (
+      title: string,
+      sub: string,
+      item: string,
+      x: number,
+      z: number,
+      rotY: number,
+      tarpHex: number,
+      withSmoke = false
+    ): void => {
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+      grp.rotation.y = rotY;
+      const tarpMat = new THREE.MeshStandardMaterial({ color: tarpHex, roughness: 0.72 });
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.14, 4.4), tarpMat);
+      canopy.position.set(0, 2.75, 0);
+      const banner = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.4, 1.25),
+        new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, '#ffffff', '#b91c1c', '#1d4ed8') })
+      );
+      banner.position.set(0, 2.15, 2.24);
+      const table = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.8, 0.9), woodMat);
+      table.position.set(0, 0.4, 0.4);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), warmBulbMat);
+      bulb.position.set(0, 2.48, 0);
+      grp.add(canopy, banner, table, bulb);
+      for (const px of [-3.1, 3.1]) {
+        for (const pz of [-2.0, 2.0]) {
+          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.75, 6), darkSteelMat);
+          p.position.set(px, 1.38, pz);
+          grp.add(p);
+        }
+      }
+      if (withSmoke) {
+        const grill = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.75, 0.6), darkSteelMat);
+        grill.position.set(2.1, 0.38, 1.5);
+        grp.add(grill);
+        const smokeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.48 });
+        for (let s = 0; s < 4; s++) {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(0.18 + s * 0.04, 6, 6), smokeMat);
+          const wx = x + Math.cos(rotY) * 2.1 + Math.sin(rotY) * 1.5;
+          const wz = z - Math.sin(rotY) * 2.1 + Math.cos(rotY) * 1.5;
+          puff.position.set(wx, 1.1 + s * 0.55, wz);
+          this.group.add(puff);
+          this.smokePuffs.push({ mesh: puff, baseX: wx, baseY: 1.05, baseZ: wz, phase: s * 1.6 });
+        }
+      }
+      this.group.add(grp);
+      this.aabbs.push({ minX: x - 3.6, maxX: x + 3.6, minZ: z - 2.6, maxZ: z + 2.6 });
+      const fx = Math.sin(rotY);
+      const fz = Math.cos(rotY);
+      this.interactShops.push({ name: title, item, x: x + fx * 4.2, z: z + fz * 4.2, radius: 11 });
+    };
+    buildWarungTenda('PECEL LELE LAMONGAN', 'LELE · AYAM · SAMBAL TERASI', 'Pecel Lele Komplit', -24, 195, Math.PI * 0.5, 0x1d4ed8);
+    buildWarungTenda('SATE MADURA CAK MAT', 'SATE AYAM · LONTONG · BUMBU KACANG', 'Sate Ayam 10 Tusuk', 252, -18, -Math.PI * 0.5, 0xea580c, true);
+    buildWarungTenda('GABUS PUCUNG BEKASI', 'KULINER KHAS BETAWI BEKASI', 'Sayur Gabus Pucung', -24, -185, Math.PI * 0.5, 0xca8a04);
+
+    // 8. MINIMARKET KEMBAR + TUKANG PARKIR (306, -126 & -105) facing West
+    for (const [title, bg, acc, zPos] of [
+      ['INDOMART BEKASI', '#1d4ed8', '#facc15', -126],
+      ['ALFAMART BEKASI', '#dc2626', '#1d4ed8', -105],
+    ] as const) {
+      this.buildShopBox(title, 'PARKIR GRATIS (KATANYA)', bg, '#ffffff', acc, 306, zPos, -Math.PI * 0.5, false);
+      void loadPolyAsset(POLY_CHARACTERS.constructionWorker)
+        .then((tpl) => {
+          const pk = instantiatePolyCharacter(tpl, 'wave', 0.98, 1.0);
+          pk.group.position.set(296, 0.05, zPos + 3);
+          pk.group.rotation.y = -Math.PI * 0.5;
+          this.group.add(pk.group);
+          this.polyActors.push({
+            group: pk.group,
+            mixer: pk.mixer,
+            x: 296,
+            z: zPos + 3,
+            accum: Math.random() * 0.05,
+          });
+        })
+        .catch(() => { });
+    }
+
+    // 9. PANGKALAN OJOL BEKASI (-26, 242)
+    {
+      const grp = new THREE.Group();
+      grp.position.set(-26, 0, 242);
+      grp.rotation.y = Math.PI * 0.5;
+      const ojolMat = new THREE.MeshStandardMaterial({ color: 0x00aa5b, roughness: 0.55 });
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 3.2), ojolMat);
+      roof.position.set(0, 2.55, 0);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.2, 1.0),
+        new THREE.MeshBasicMaterial({ map: makeSignTexture('PANGKALAN OJOL', 'GOJEK · GRAB · BEKASI', '#065f46', '#ffffff', '#4ade80') })
+      );
+      sign.position.set(0, 2.55, 1.64);
+      grp.add(roof, sign);
+      for (const sx of [-3.2, 3.2]) {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.55, 6), darkSteelMat);
+        p.position.set(sx, 1.28, -1.2);
+        grp.add(p);
+      }
+      this.group.add(grp);
+    }
+
+    // 10. PEDAGANG STARLING & GEROBAK BAKSO / NASI GORENG
+    const addGerobak = (
+      title: string,
+      item: string,
+      x: number,
+      z: number,
+      cartMat: THREE.MeshStandardMaterial
+    ): void => {
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.15, 0.85), cartMat);
+      box.position.y = 0.72;
+      const top = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.4, 0.42),
+        new THREE.MeshBasicMaterial({ map: makeSignTexture(title, 'TEKAN [E] BELI', '#111827', '#ffffff', '#facc15') })
+      );
+      top.position.set(0, 1.55, 0.45);
+      const topB = top.clone();
+      topB.rotation.y = Math.PI;
+      topB.position.z = -0.45;
+      grp.add(box, top, topB);
+      this.group.add(grp);
+      this.circles.push({ x, z, r: 1.4 });
+      this.interactShops.push({ name: title, item, x, z, radius: 9.5 });
+    };
+    addGerobak('STARLING BEKASI', 'Kopi Sachet Es', -124, 122, greenMat);
+    addGerobak('STARLING KALIMALANG', 'Es Teh Manis', -24, 274, blueMat);
+    addGerobak('BAKSO SOLO MAS JOKO', 'Bakso Urat Komplit', -158, 122, woodMat);
+    addGerobak('NASGOR TEK-TEK', 'Nasi Goreng Gila', 24, 155, redMat);
+
+    // 11. PAK OGAH DI U-TURN
+    for (const [px, pz] of [
+      [0, -110],
+      [0, 110],
+      [280, -60],
+    ]) {
+      const entry: {
+        x: number;
+        z: number;
+        waveTimer: number;
+        phase: number;
+        group?: THREE.Group;
+        mixer?: THREE.AnimationMixer;
+        accum: number;
+      } = {
+        x: px,
+        z: pz,
+        waveTimer: 0,
+        phase: px * 0.1 + pz * 0.05,
+        accum: Math.random() * 0.05,
+      };
+      this.pakOgahList.push(entry);
+      void loadPolyAsset(POLY_CHARACTERS.constructionWorker)
+        .then((tpl) => {
+          const ch = instantiatePolyCharacter(tpl, 'wave', 0.98, 1.0);
+          ch.group.position.set(px, 0.05, pz);
+          ch.group.rotation.y = px === 280 ? -Math.PI * 0.5 : pz < 0 ? 0 : Math.PI;
+          this.group.add(ch.group);
+          entry.group = ch.group;
+          entry.mixer = ch.mixer;
+        })
+        .catch(() => { });
+    }
+
+    // 12. GANG HARAPAN: TENDA KONDANGAN + JANUR KUNING & POS RONDA
+    {
+      const tenda = new THREE.Group();
+      tenda.position.set(92, 0, -141.3);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.18, 3.2), blueMat);
+      roof.position.y = 2.85;
+      const trimW = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.35, 3.3), whiteMat);
+      trimW.position.y = 2.65;
+      tenda.add(roof, trimW);
+      for (const tx of [-4.4, 4.4]) {
+        for (const tz of [-1.4, 1.4]) {
+          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.85, 6), darkSteelMat);
+          p.position.set(tx, 1.42, tz);
+          tenda.add(p);
+        }
+      }
+      this.group.add(tenda);
+      this.aabbs.push({ minX: 87.2, maxX: 96.8, minZ: -143.0, maxZ: -139.6 });
+
+      const janurPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 4.8, 6), greenMat);
+      janurPole.position.set(22, 2.4, -143.2);
+      const janurArch = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.28, 3.2), yellowMat);
+      janurArch.position.set(22, 4.45, -141.8);
+      janurArch.rotation.x = 0.25;
+      this.group.add(janurPole, janurArch);
+
+      const pos = new THREE.Group();
+      pos.position.set(248, 0, -133);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.35, 3.4), woodMat);
+      base.position.y = 0.18;
+      const pRoof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.2, 4), redMat);
+      pRoof.rotation.y = Math.PI * 0.25;
+      pRoof.position.y = 3.1;
+      const kentongan = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.7, 6), woodMat);
+      kentongan.position.set(1.4, 1.8, 1.4);
+      const posBulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), warmBulbMat);
+      posBulb.position.set(0, 2.45, 0);
+      pos.add(base, pRoof, kentongan, posBulb);
+      for (const px of [-1.4, 1.4]) {
+        for (const pz of [-1.4, 1.4]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.5, 6), woodMat);
+          post.position.set(px, 1.35, pz);
+          pos.add(post);
+        }
+      }
+      this.group.add(pos);
+      this.aabbs.push({ minX: 246.2, maxX: 249.8, minZ: -134.8, maxZ: -131.2 });
+    }
+
+    // 13. SPANDUK PINGGIR JALAN KHAS INDONESIA
+    const spandukSpecs: Array<[string, string, number, number, number, string]> = [
+      ['SEDOT WC BEKASI', 'MURAH · CEPAT · 0812-XXXX', 13, 32, Math.PI * 0.5, '#facc15'],
+      ['SERVICE AC 24 JAM', 'DINGIN KEMBALI · GARANSI', -13, -52, -Math.PI * 0.5, '#38bdf8'],
+      ['JUAL KAVLING SYARIAH', 'DP 0% · BEBAS BANJIR (AMIN)', 293, -45, -Math.PI * 0.5, '#22c55e'],
+      ['AWAS BANYAK ANAK', 'PELAN-PELAN DI GANG', 45, -136.5, 0, '#ef4444'],
+      ['KOST PUTRA/PUTRI AC', 'FREE WIFI · PARKIR SEPEDA', -293, 62, Math.PI * 0.5, '#a855f7'],
+      ['TAMBAL BAN & BENSIN', 'PERTAMINI · ISI ANGIN', 120, 273, 0, '#f97316'],
+    ];
+    for (const [t, s, sx, sz, ry, acc] of spandukSpecs) {
+      const grp = new THREE.Group();
+      grp.position.set(sx, 0, sz);
+      grp.rotation.y = ry;
+      for (const px of [-1.8, 1.8]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 3.2, 6), woodMat);
+        post.position.set(px, 1.6, 0);
+        grp.add(post);
+      }
+      const sp = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.6, 1.05),
+        new THREE.MeshBasicMaterial({ map: makeSignTexture(t, s, '#ffffff', '#111827', acc), side: THREE.DoubleSide })
+      );
+      sp.position.set(0, 2.45, 0);
+      grp.add(sp);
+      this.group.add(grp);
+    }
+
+    // 14. SENAM AEROBIK CFD PAGI + TENDA UMKM DI ALUN-ALUN (-140, 158)
+    {
+      const cfd = new THREE.Group();
+      const cfdCharPool = [
+        POLY_CHARACTERS.jogger,
+        POLY_CHARACTERS.gymMember,
+        POLY_CHARACTERS.arcadeTeen,
+        POLY_CHARACTERS.studentF,
+        POLY_CHARACTERS.suburbanMom,
+      ];
+      for (let i = 0; i < 10; i++) {
+        const isLeader = i === 0;
+        const dx = isLeader ? -140 : -144 + ((i - 1) % 3) * 4;
+        const dz = isLeader ? 150 : 156 + Math.floor((i - 1) / 3) * 4;
+        void loadPolyAsset(cfdCharPool[i % cfdCharPool.length])
+          .then((tpl) => {
+            const ch = instantiatePolyCharacter(tpl, 'dance', 0.98, 1.0);
+            ch.group.position.set(dx, 0.06, dz);
+            ch.group.rotation.y = isLeader ? 0 : Math.PI;
+            cfd.add(ch.group);
+            this.cfdMixers.push(ch.mixer);
+          })
+          .catch(() => { });
+      }
+      for (const [bx, col] of [
+        [-162, redMat],
+        [-118, blueMat],
+      ] as const) {
+        const tent = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.2, 4), col);
+        tent.rotation.y = Math.PI * 0.25;
+        tent.position.set(bx, 2.8, 162);
+        const table = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.8, 1.1), woodMat);
+        table.position.set(bx, 0.45, 162);
+        cfd.add(tent, table);
+      }
+      this.group.add(cfd);
+      this.cfdGroup = cfd;
+    }
+
+    // 15. RSUD KOTA BEKASI PLOT (-195, -242, facing North toward z = -280) + 12 PERUMAHAN BEKASI
+    {
+      const hx = -195;
+      const hz = -242;
+      const hPlot = new THREE.Group();
+      hPlot.position.set(hx, 0, hz);
+      hPlot.rotation.y = Math.PI;
+      const hSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 2.4),
+        new THREE.MeshBasicMaterial({
+          map: makeSignTexture('RSUD KOTA BEKASI', 'IGD 24 JAM · AMBULANS', '#ffffff', '#dc2626', '#0ea5e9'),
+        })
+      );
+      hSign.position.set(0, 4.2, 13.5);
+      hPlot.add(hSign);
+      this.group.add(hPlot);
+      this.polyHospitalPlot = hPlot;
+      this.aabbs.push({ minX: hx - 13, maxX: hx + 13, minZ: hz - 13, maxZ: hz + 13 });
+      this.photoLandmarks.push({ name: 'RSUD Kota Bekasi', x: hx, z: hz - 15, radius: 22 });
+
+      const houseSpecs: Array<{ relPath: string; x: number; z: number; rotY: number; scale: number }> = [
+        { relPath: POLY_BUILDINGS.capeCod, x: -120, z: -308, rotY: 0, scale: 1.05 },
+        { relPath: POLY_BUILDINGS.craftsman, x: -156, z: -308, rotY: 0, scale: 1.0 },
+        { relPath: POLY_BUILDINGS.splitLevel, x: -234, z: -308, rotY: 0, scale: 1.0 },
+        { relPath: POLY_BUILDINGS.cottage, x: -235, z: 368, rotY: Math.PI, scale: 1.2 },
+        { relPath: POLY_BUILDINGS.capeCod, x: -82, z: 368, rotY: Math.PI, scale: 1.05 },
+        { relPath: POLY_BUILDINGS.craftsman, x: 75, z: 368, rotY: Math.PI, scale: 1.0 },
+        { relPath: POLY_BUILDINGS.splitLevel, x: 225, z: 368, rotY: Math.PI, scale: 1.0 },
+        { relPath: POLY_BUILDINGS.cottage, x: 314, z: -205, rotY: -Math.PI * 0.5, scale: 1.2 },
+        { relPath: POLY_BUILDINGS.capeCod, x: 314, z: -170, rotY: -Math.PI * 0.5, scale: 1.05 },
+        { relPath: POLY_BUILDINGS.craftsman, x: 314, z: 55, rotY: -Math.PI * 0.5, scale: 1.0 },
+        { relPath: POLY_BUILDINGS.splitLevel, x: 314, z: 115, rotY: -Math.PI * 0.5, scale: 1.0 },
+        { relPath: POLY_BUILDINGS.cottage, x: 314, z: 175, rotY: -Math.PI * 0.5, scale: 1.2 },
+      ];
+      for (const hs of houseSpecs) {
+        this.polyHouses.push(hs);
+        this.aabbs.push({ minX: hs.x - 6.5, maxX: hs.x + 6.5, minZ: hs.z - 6.5, maxZ: hs.z + 6.5 });
+      }
+    }
+  }
+
   private buildShopBox(
     title: string,
     sub: string,
@@ -2422,15 +3066,18 @@ export class FreeRoamWorld {
     }
 
     const potMat = new THREE.MeshStandardMaterial({ color: 0xb85c38, roughness: 0.8 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.75 });
     const potGeo = new THREE.CylinderGeometry(0.32, 0.24, 0.5, 8);
-    const bushGeo = new THREE.DodecahedronGeometry(0.52, 0);
     for (const px of [-4.6, 4.6]) {
       const pot = new THREE.Mesh(potGeo, potMat);
       pot.position.set(px, 0.75, 4.8);
-      const bush = new THREE.Mesh(bushGeo, leafMat);
-      bush.position.set(px, 1.35, 4.8);
-      grp.add(pot, bush);
+      grp.add(pot);
+      void loadPolyAsset(POLY_TREES.bush)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 0.55);
+          inst.group.position.set(px, 0.98, 4.8);
+          grp.add(inst.group);
+        })
+        .catch(() => { });
     }
 
     this.group.add(grp);
@@ -2752,28 +3399,18 @@ export class FreeRoamWorld {
     if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
     this.group.add(bInst, capInst);
 
-    // 3. Lush Boulevard & Riverside Trees (180+ trees)
-    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 3.6, 6);
-    const crownGeo = new THREE.DodecahedronGeometry(2.1, 0);
+    // 3. Lush Boulevard & Riverside Trees (PolyMolly instanced trees & palms)
     const maxTrees = 180;
-    const tInst = new THREE.InstancedMesh(
-      trunkGeo,
-      new THREE.MeshStandardMaterial({ color: 0x5c4636, roughness: 0.9 }),
-      maxTrees
-    );
-    const cInst = new THREE.InstancedMesh(
-      crownGeo,
-      new THREE.MeshStandardMaterial({ color: 0x2f7e3d, roughness: 0.78 }),
-      maxTrees
-    );
-    tInst.frustumCulled = false;
-    cInst.frustumCulled = false;
+    const cityTreeTransforms: PolyInstanceTransform[] = [];
+    const cityPalmTransforms: PolyInstanceTransform[] = [];
+    const cityCoconutTransforms: PolyInstanceTransform[] = [];
 
     let tIdx = 0;
     for (let i = 0; i < 240 && tIdx < maxTrees; i++) {
       let tx: number;
       let tz: number;
-      if (i < 48) {
+      const isRiverside = i < 48;
+      if (isRiverside) {
         // Kalimalang riverside trees
         tx = -330 + (i % 24) * 28;
         tz = i < 24 ? 275 : 352;
@@ -2788,29 +3425,34 @@ export class FreeRoamWorld {
       if (Math.hypot(tx + 140, tz + 140) < 62 || Math.hypot(tx, tz + 280) < 48) continue;
       if (!isClearOfRukos(tx, tz, 3.2)) continue;
 
-      const sc = 0.85 + rand() * 0.4;
-      this.dummy.position.set(tx, 1.45, tz);
-      this.dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      this.dummy.scale.set(1, 1, 1);
-      this.dummy.updateMatrix();
-      tInst.setMatrixAt(tIdx, this.dummy.matrix);
-
-      this.dummy.position.set(tx, 3.8, tz);
-      this.dummy.scale.set(sc, sc, sc);
-      this.dummy.updateMatrix();
-      cInst.setMatrixAt(tIdx, this.dummy.matrix);
+      const rotY = rand() * Math.PI * 2;
+      if (isRiverside) {
+        const sc = 0.95 + rand() * 0.25;
+        if (i % 2 === 0) {
+          cityPalmTransforms.push({ x: tx, y: -0.35, z: tz, rotY, scale: sc });
+        } else {
+          cityCoconutTransforms.push({ x: tx, y: -0.35, z: tz, rotY, scale: sc });
+        }
+      } else if (tIdx % 4 === 0) {
+        const sc = 0.9 + rand() * 0.25;
+        if (tIdx % 8 === 0) {
+          cityPalmTransforms.push({ x: tx, y: -0.35, z: tz, rotY, scale: sc });
+        } else {
+          cityCoconutTransforms.push({ x: tx, y: -0.35, z: tz, rotY, scale: sc });
+        }
+      } else {
+        cityTreeTransforms.push({ x: tx, y: -0.35, z: tz, rotY, scale: 1.25 + rand() * 0.45 });
+      }
       tIdx++;
     }
-    tInst.count = tIdx;
-    cInst.count = tIdx;
-    tInst.instanceMatrix.needsUpdate = true;
-    cInst.instanceMatrix.needsUpdate = true;
-    this.group.add(tInst, cInst);
+    buildInstancedPolyModel(POLY_TREES.tree, cityTreeTransforms, this.group);
+    buildInstancedPolyModel(POLY_TREES.palm, cityPalmTransforms, this.group);
+    buildInstancedPolyModel(POLY_TREES.coconutPalm, cityCoconutTransforms, this.group);
   }
 
   private buildHutanKotaGravel(): void {
     // 1. Undulating Forest Terrain Mesh (x in [-472..-296], z in [-266..+246])
-    const tGeo = new THREE.PlaneGeometry(176, 512, 44, 96);
+    const tGeo = new THREE.PlaneGeometry(176, 512, 56, 128);
     tGeo.rotateX(-Math.PI / 2);
     tGeo.translate(-384, 0, -10);
     const posAttr = tGeo.attributes.position as THREE.BufferAttribute;
@@ -2872,46 +3514,122 @@ export class FreeRoamWorld {
     rGeo.computeVertexNormals();
     this.group.add(new THREE.Mesh(rGeo, this.waterMat));
 
-    // 3. Winding Gravel Trail Loop + River Ford Spur + Connectors
+    // 3. Unified Winding Gravel Trail Network (East/West arcs + Bridges + Ford + Road Connectors)
     const gravelTex = makeGravelTrailTexture();
     const gravelMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: gravelTex,
       roughness: 0.94,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
 
-    const mainPts = [
-      new THREE.Vector3(-304, 0, 0),
-      new THREE.Vector3(-326, 0, -65),
-      new THREE.Vector3(-318, 0, -145),
-      new THREE.Vector3(-345, 0, -212),
-      new THREE.Vector3(-372, 0, -215),
-      new THREE.Vector3(-428, 0, -205),
-      new THREE.Vector3(-448, 0, -135),
-      new THREE.Vector3(-425, 0, -55),
-      new THREE.Vector3(-448, 0, 25),
-      new THREE.Vector3(-428, 0, 110),
-      new THREE.Vector3(-442, 0, 190),
-      new THREE.Vector3(-395, 0, 208),
-      new THREE.Vector3(-338, 0, 195),
-      new THREE.Vector3(-318, 0, 130),
-      new THREE.Vector3(-336, 0, 65),
-    ];
-    const loopCurve = new THREE.CatmullRomCurve3(mainPts, true);
-    const loopSamples = loopCurve.getSpacedPoints(120);
-    for (let i = 0; i < loopSamples.length; i += 2) {
-      this.gravelMinimapPoints.push(worldToMinimapFreeRoam(loopSamples[i].x, loopSamples[i].z));
-    }
+    const rxN = getForestRiverX(-215);
+    const rxS = getForestRiverX(205);
+    const rxC = getForestRiverX(0);
 
-    const addTrailRibbon = (pts: THREE.Vector3[], closed: boolean, halfW: number): void => {
+    const eastCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(rxS + 13.6, 0, 205),
+        new THREE.Vector3(rxS + 26, 0, 205),
+        new THREE.Vector3(-332, 0, 194),
+        new THREE.Vector3(-316, 0, 130),
+        new THREE.Vector3(-328, 0, 65),
+        new THREE.Vector3(-312, 0, 0),
+        new THREE.Vector3(-328, 0, -72),
+        new THREE.Vector3(-316, 0, -140),
+        new THREE.Vector3(-332, 0, -200),
+        new THREE.Vector3(rxN + 26, 0, -215),
+        new THREE.Vector3(rxN + 13.6, 0, -215),
+      ],
+      false
+    );
+    const westCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(rxN - 13.6, 0, -215),
+        new THREE.Vector3(rxN - 26, 0, -215),
+        new THREE.Vector3(-434, 0, -200),
+        new THREE.Vector3(-446, 0, -145),
+        new THREE.Vector3(-435, 0, -75),
+        new THREE.Vector3(-444, 0, 0),
+        new THREE.Vector3(-432, 0, 75),
+        new THREE.Vector3(-444, 0, 145),
+        new THREE.Vector3(-432, 0, 194),
+        new THREE.Vector3(rxS - 26, 0, 205),
+        new THREE.Vector3(rxS - 13.6, 0, 205),
+      ],
+      false
+    );
+    const fordCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(-289, 0, 0),
+        new THREE.Vector3(-298, 0, 0),
+        new THREE.Vector3(-312, 0, 0),
+        new THREE.Vector3(-342, 0, 0),
+        new THREE.Vector3(rxC, 0, 0),
+        new THREE.Vector3(-412, 0, 0),
+        new THREE.Vector3(-444, 0, 0),
+      ],
+      false
+    );
+    const neConnCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(-289, 0, -140),
+        new THREE.Vector3(-302, 0, -140),
+        new THREE.Vector3(-316, 0, -140),
+      ],
+      false
+    );
+    const seConnCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(-289, 0, 130),
+        new THREE.Vector3(-302, 0, 130),
+        new THREE.Vector3(-316, 0, 130),
+      ],
+      false
+    );
+
+    const eastSamples = eastCurve.getSpacedPoints(90);
+    const westSamples = westCurve.getSpacedPoints(90);
+    const fordSamples = fordCurve.getSpacedPoints(36);
+    const neSamples = neConnCurve.getSpacedPoints(16);
+    const seSamples = seConnCurve.getSpacedPoints(16);
+
+    for (let i = 0; i < eastSamples.length; i += 2) {
+      this.gravelMinimapPoints.push(worldToMinimapFreeRoam(eastSamples[i].x, eastSamples[i].z));
+    }
+    this.gravelMinimapPoints.push(worldToMinimapFreeRoam(rxN - 13.6, -215));
+    for (let i = 0; i < westSamples.length; i += 2) {
+      this.gravelMinimapPoints.push(worldToMinimapFreeRoam(westSamples[i].x, westSamples[i].z));
+    }
+    this.gravelMinimapPoints.push(worldToMinimapFreeRoam(rxS + 13.6, 205));
+
+    this.gravelConnectorMinimapPaths.push(
+      fordSamples.filter((_, idx) => idx % 2 === 0).map((p) => worldToMinimapFreeRoam(p.x, p.z)),
+      neSamples.map((p) => worldToMinimapFreeRoam(p.x, p.z)),
+      seSamples.map((p) => worldToMinimapFreeRoam(p.x, p.z))
+    );
+
+    const trailSurfaceY = (x: number, z: number): number => {
+      if (isOnForestBridge(x, z)) return getForestBridgeY(x, z) + 0.06;
+      const base = getForestTerrainY(x, z) + 0.11;
+      if (x > -296) {
+        const t = THREE.MathUtils.clamp((x - -296) / 7, 0, 1);
+        return THREE.MathUtils.lerp(base, 0.06, t);
+      }
+      return base;
+    };
+
+    const addTrailRibbon = (pts: THREE.Vector3[], halfW: number): void => {
       const verts: number[] = [];
       const uvs: number[] = [];
       const idx: number[] = [];
       let dist = 0;
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i];
-        const prev = pts[i > 0 ? i - 1 : closed ? pts.length - 1 : 0];
-        const next = pts[i < pts.length - 1 ? i + 1 : closed ? 0 : pts.length - 1];
+        const prev = pts[Math.max(0, i - 1)];
+        const next = pts[Math.min(pts.length - 1, i + 1)];
         if (i > 0) dist += Math.hypot(p.x - prev.x, p.z - prev.z);
 
         let tx = next.x - prev.x;
@@ -2924,21 +3642,23 @@ export class FreeRoamWorld {
 
         const lx = p.x + rx * halfW;
         const lz = p.z + rz * halfW;
+        const cx = p.x;
+        const cz = p.z;
         const rrx = p.x - rx * halfW;
         const rrz = p.z - rz * halfW;
-        const ly = isOnForestBridge(lx, lz)
-          ? getForestBridgeY(lx, lz) + 0.06
-          : getForestTerrainY(lx, lz) + 0.09;
-        const ry = isOnForestBridge(rrx, rrz)
-          ? getForestBridgeY(rrx, rrz) + 0.06
-          : getForestTerrainY(rrx, rrz) + 0.09;
+        const ly = trailSurfaceY(lx, lz);
+        const cy = trailSurfaceY(cx, cz);
+        const ry = trailSurfaceY(rrx, rrz);
 
-        verts.push(lx, ly, lz, rrx, ry, rrz);
-        uvs.push(0, dist / 6, 1, dist / 6);
+        verts.push(lx, ly, lz, cx, cy, cz, rrx, ry, rrz);
+        uvs.push(0, dist / 6, 0.5, dist / 6, 1, dist / 6);
 
         if (i < pts.length - 1) {
-          const a = i * 2;
-          idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+          const a = i * 3;
+          idx.push(
+            a, a + 3, a + 1, a + 1, a + 3, a + 4,
+            a + 1, a + 4, a + 2, a + 2, a + 4, a + 5
+          );
         }
       }
       const g = new THREE.BufferGeometry();
@@ -2949,38 +3669,76 @@ export class FreeRoamWorld {
       this.group.add(new THREE.Mesh(g, gravelMat));
     };
 
-    addTrailRibbon(loopSamples, true, 2.8);
-    // Central River Ford Spur & East Entry Connectors
-    const fordCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-290, 0, 0),
-      new THREE.Vector3(-336, 0, 0),
-      new THREE.Vector3(getForestRiverX(0), 0, 0),
-      new THREE.Vector3(-442, 0, 0),
-    ]);
-    addTrailRibbon(fordCurve.getSpacedPoints(28), false, 2.8);
-    addTrailRibbon(
-      [new THREE.Vector3(-288, 0, -140), new THREE.Vector3(-318, 0, -145)],
-      false,
-      2.6
-    );
-    addTrailRibbon(
-      [new THREE.Vector3(-288, 0, 130), new THREE.Vector3(-318, 0, 130)],
-      false,
-      2.6
-    );
+    addTrailRibbon(eastSamples, 2.8);
+    addTrailRibbon(westSamples, 2.8);
+    addTrailRibbon(fordSamples, 2.8);
+    addTrailRibbon(neSamples, 2.6);
+    addTrailRibbon(seSamples, 2.6);
 
-    // 4. Two Rustic Wooden Log Bridges at z = -215 & z = +205
+    const makeTerrainDiscGeo = (
+      cx: number,
+      cz: number,
+      radius: number,
+      rings: number,
+      segs: number,
+      heightFn: (x: number, z: number) => number
+    ): THREE.BufferGeometry => {
+      const verts: number[] = [cx, heightFn(cx, cz), cz];
+      const uvs: number[] = [0.5, 0.5];
+      const idx: number[] = [];
+      for (let r = 1; r <= rings; r++) {
+        const frac = r / rings;
+        const rad = radius * frac;
+        for (let s = 0; s <= segs; s++) {
+          const ang = (s / segs) * Math.PI * 2;
+          const px = cx + Math.cos(ang) * rad;
+          const pz = cz + Math.sin(ang) * rad;
+          verts.push(px, heightFn(px, pz), pz);
+          uvs.push(0.5 + Math.cos(ang) * frac * 0.5, 0.5 + Math.sin(ang) * frac * 0.5);
+        }
+      }
+      const ringStride = segs + 1;
+      for (let s = 0; s < segs; s++) {
+        idx.push(0, 1 + s + 1, 1 + s);
+      }
+      for (let r = 1; r < rings; r++) {
+        const rowA = 1 + (r - 1) * ringStride;
+        const rowB = 1 + r * ringStride;
+        for (let s = 0; s < segs; s++) {
+          idx.push(rowA + s, rowB + s + 1, rowB + s, rowA + s, rowA + s + 1, rowB + s + 1);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    };
+
+    // Smooth circular gravel junction pads at T/X intersections
+    for (const [jx, jz] of [
+      [-312, 0],
+      [-444, 0],
+      [-316, -140],
+      [-316, 130],
+    ]) {
+      const padGeo = makeTerrainDiscGeo(jx, jz, 3.25, 2, 16, (px, pz) => trailSurfaceY(px, pz) + 0.005);
+      this.group.add(new THREE.Mesh(padGeo, gravelMat));
+    }
+
+    // 4. Two Rustic Wooden Log Bridges at z = -215 & z = +205 (flush with approaches)
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x784f2a, roughness: 0.85 });
     const logMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.9 });
     for (const bz of [-215, 205]) {
       const rx = getForestRiverX(bz);
-      const segs = 12;
+      const segs = 16;
       const bVerts: number[] = [];
       const bIdx: number[] = [];
       for (let i = 0; i <= segs; i++) {
-        const bx = THREE.MathUtils.lerp(rx - 13.5, rx + 13.5, i / segs);
+        const bx = THREE.MathUtils.lerp(rx - FOREST_BRIDGE_HALF_LEN, rx + FOREST_BRIDGE_HALF_LEN, i / segs);
         const by = getForestBridgeY(bx, bz);
-        bVerts.push(bx, by, bz - 3.2, bx, by, bz + 3.2);
+        bVerts.push(bx, by, bz - 3.1, bx, by, bz + 3.1);
         if (i < segs) {
           const a = i * 2;
           bIdx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
@@ -2992,17 +3750,25 @@ export class FreeRoamWorld {
       bGeo.computeVertexNormals();
       this.group.add(new THREE.Mesh(bGeo, woodMat));
 
-      for (const side of [-3.1, 3.1]) {
-        for (let i = 0; i <= 6; i++) {
-          const px = THREE.MathUtils.lerp(rx - 12, rx + 12, i / 6);
+      for (const side of [-3.0, 3.0]) {
+        const railPosts = 6;
+        for (let i = 0; i <= railPosts; i++) {
+          const px = THREE.MathUtils.lerp(rx - 13.0, rx + 13.0, i / railPosts);
           const py = getForestBridgeY(px, bz);
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.15, 6), logMat);
-          post.position.set(px, py + 0.55, bz + side);
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.05, 6), logMat);
+          post.position.set(px, py + 0.5, bz + side);
           this.group.add(post);
+
+          if (i < railPosts) {
+            const nx = THREE.MathUtils.lerp(rx - 13.0, rx + 13.0, (i + 1) / railPosts);
+            const ny = getForestBridgeY(nx, bz);
+            const spanLen = Math.hypot(nx - px, ny - py);
+            const segRail = new THREE.Mesh(new THREE.BoxGeometry(spanLen + 0.08, 0.12, 0.12), woodMat);
+            segRail.position.set((px + nx) * 0.5, (py + ny) * 0.5 + 0.92, bz + side);
+            segRail.rotation.z = Math.atan2(ny - py, nx - px);
+            this.group.add(segRail);
+          }
         }
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(26, 0.14, 0.14), woodMat);
-        rail.position.set(rx, getForestBridgeY(rx, bz) + 0.88, bz + side);
-        this.group.add(rail);
       }
       for (const pxOff of [-6.5, 6.5]) {
         for (const pzOff of [-2.4, 2.4]) {
@@ -3034,79 +3800,119 @@ export class FreeRoamWorld {
     gap.add(gBar, gSign);
     this.group.add(gap);
 
-    // 6. Two Dirt Jump Ramps, 4 Fallen Logs & 2 Mud Patches
+    // 6. Two Dirt Jump Ramps, 4 Fallen Logs & 2 Mud Patches (aligned directly on the trails)
     const dirtRampMat = new THREE.MeshStandardMaterial({ color: 0x7c5836, roughness: 0.92 });
     const rampGeo = new THREE.BoxGeometry(3.8, 0.75, 4.4);
-    for (const [rx, rz] of [
-      [-444, -85],
-      [-435, 135],
-    ]) {
-      const ry = getForestTerrainY(rx, rz);
+    for (const u of [0.28, 0.72]) {
+      const rp = westCurve.getPointAt(u);
+      const rTan = westCurve.getTangentAt(u);
+      const ry = getForestTerrainY(rp.x, rp.z);
       const ramp = new THREE.Mesh(rampGeo, dirtRampMat);
-      ramp.position.set(rx, ry + 0.2, rz);
+      ramp.position.set(rp.x, ry + 0.2, rp.z);
+      ramp.rotation.y = Math.atan2(rTan.x, rTan.z);
       ramp.rotation.x = 0.22;
       this.group.add(ramp);
-      this.ramps.push({ x: rx, z: rz, halfW: 2.2, halfL: 2.5, cooldown: 0 });
+      this.ramps.push({ x: rp.x, z: rp.z, halfW: 2.3, halfL: 2.5, cooldown: 0 });
     }
 
     const logGeo = new THREE.CylinderGeometry(0.22, 0.25, 4.4, 8);
     logGeo.rotateZ(Math.PI * 0.5);
-    const logCoords: Array<[number, number, number]> = [
-      [-325, -95, 0.15],
-      [-442, -20, -0.1],
-      [-436, 65, 0.12],
-      [-332, 165, -0.18],
+    const logTargets: Array<{ curve: THREE.CatmullRomCurve3; u: number }> = [
+      { curve: eastCurve, u: 0.24 },
+      { curve: eastCurve, u: 0.76 },
+      { curve: westCurve, u: 0.44 },
+      { curve: westCurve, u: 0.62 },
     ];
-    for (const [lx, lz, yaw] of logCoords) {
-      const ly = getForestTerrainY(lx, lz);
+    for (const lt of logTargets) {
+      const lp = lt.curve.getPointAt(lt.u);
+      const lTan = lt.curve.getTangentAt(lt.u);
+      const ly = getForestTerrainY(lp.x, lp.z);
+      const yaw = Math.atan2(lTan.x, lTan.z);
       const logMesh = new THREE.Mesh(logGeo, logMat);
-      logMesh.position.set(lx, ly + 0.2, lz);
+      logMesh.position.set(lp.x, ly + 0.22, lp.z);
       logMesh.rotation.y = yaw;
       this.group.add(logMesh);
-      this.forestLogs.push({ x: lx, z: lz, yaw, cooldown: 0 });
+      this.forestLogs.push({ x: lp.x, z: lp.z, yaw, cooldown: 0 });
     }
 
-    const mudGeo = new THREE.CircleGeometry(6.8, 16);
-    mudGeo.rotateX(-Math.PI / 2);
-    const mudMat = new THREE.MeshStandardMaterial({ color: 0x453222, roughness: 0.28, metalness: 0.12 });
-    for (const [mx, mz] of [
-      [-440, 88],
-      [-328, -90],
-    ]) {
-      const my = getForestTerrainY(mx, mz);
-      const mud = new THREE.Mesh(mudGeo, mudMat);
-      mud.position.set(mx, my + 0.1, mz);
-      this.group.add(mud);
+    const mudCv = document.createElement('canvas');
+    mudCv.width = 256;
+    mudCv.height = 256;
+    const mCtx = mudCv.getContext('2d')!;
+    const grad = mCtx.createRadialGradient(128, 128, 16, 128, 128, 124);
+    grad.addColorStop(0, 'rgba(34, 72, 92, 0.96)');
+    grad.addColorStop(0.45, 'rgba(42, 66, 72, 0.94)');
+    grad.addColorStop(0.7, 'rgba(72, 48, 28, 0.92)');
+    grad.addColorStop(0.88, 'rgba(92, 64, 38, 0.65)');
+    grad.addColorStop(1, 'rgba(92, 64, 38, 0)');
+    mCtx.fillStyle = grad;
+    mCtx.fillRect(0, 0, 256, 256);
+    mCtx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
+    mCtx.lineWidth = 2.5;
+    for (const rr of [30, 52, 74]) {
+      mCtx.beginPath();
+      mCtx.arc(128, 128, rr, 0, Math.PI * 2);
+      mCtx.stroke();
+    }
+    const mudTex = new THREE.CanvasTexture(mudCv);
+    mudTex.colorSpace = THREE.SRGBColorSpace;
+    const mudMat = new THREE.MeshStandardMaterial({
+      map: mudTex,
+      transparent: true,
+      roughness: 0.14,
+      metalness: 0.3,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const mudPts = [eastCurve.getPointAt(0.65), westCurve.getPointAt(0.66)];
+    FOREST_MUD_ZONES.length = 0;
+    for (const mp of mudPts) {
+      FOREST_MUD_ZONES.push([mp.x, mp.z]);
+      const mudBankGeo = makeTerrainDiscGeo(
+        mp.x,
+        mp.z,
+        6.2,
+        3,
+        24,
+        (px, pz) => getForestTerrainY(px, pz) + 0.135
+      );
+      this.group.add(new THREE.Mesh(mudBankGeo, mudMat));
+
+      const puddleGeo = makeTerrainDiscGeo(
+        mp.x,
+        mp.z,
+        3.6,
+        2,
+        20,
+        (px, pz) => getForestTerrainY(px, pz) + 0.148
+      );
+      this.group.add(new THREE.Mesh(puddleGeo, this.waterMat));
     }
 
-    // 7. Dense Instanced Tropical Trees, Ferns & River Boulders
+    const easterEggAnchors: Array<[number, number]> = [
+      [-456, -118], // Bigfoot
+      [-338, -176], // Pocong
+      [-368, 188], // Kuntilanak
+    ];
+    const allTrailSamples = [
+      ...eastSamples,
+      ...westSamples,
+      ...fordSamples,
+      ...neSamples,
+      ...seSamples,
+    ];
+
+    // 7. Dense Instanced PolyMolly Tropical Trees, Bushes & River Boulders
     const treeCount = 220;
-    const fTrunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 6.2, 6);
-    const fCrown1Geo = new THREE.DodecahedronGeometry(2.6, 0);
-    const fCrown2Geo = new THREE.DodecahedronGeometry(1.9, 0);
-    const fTrunkInst = new THREE.InstancedMesh(
-      fTrunkGeo,
-      new THREE.MeshStandardMaterial({ color: 0x4e3928, roughness: 0.92 }),
-      treeCount
-    );
-    const fCrown1Inst = new THREE.InstancedMesh(
-      fCrown1Geo,
-      new THREE.MeshStandardMaterial({ color: 0x246b35, roughness: 0.8 }),
-      treeCount
-    );
-    const fCrown2Inst = new THREE.InstancedMesh(
-      fCrown2Geo,
-      new THREE.MeshStandardMaterial({ color: 0x2f8543, roughness: 0.78 }),
-      treeCount
-    );
-    fTrunkInst.frustumCulled = false;
-    fCrown1Inst.frustumCulled = false;
-    fCrown2Inst.frustumCulled = false;
-
     const isClearOfTrail = (px: number, pz: number, minD: number): boolean => {
       if (Math.abs(px - getForestRiverX(pz)) < minD + 8.5) return false;
       if (Math.abs(pz) < minD + 3.2) return false;
-      for (const sp of loopSamples) {
+      for (const [ex, ez] of easterEggAnchors) {
+        if (Math.hypot(px - ex, pz - ez) < minD + 5.5) return false;
+      }
+      for (const sp of allTrailSamples) {
         if (Math.hypot(px - sp.x, pz - sp.z) < minD + 3.8) return false;
       }
       return true;
@@ -3118,84 +3924,82 @@ export class FreeRoamWorld {
       return fSeed / 4294967296;
     };
 
+    const forestTreeTransforms: PolyInstanceTransform[] = [];
+    const forestPalmTransforms: PolyInstanceTransform[] = [];
+    const forestCoconutTransforms: PolyInstanceTransform[] = [];
+    const forestDeadTransforms: PolyInstanceTransform[] = [];
+
     let tCount = 0;
     for (let i = 0; i < 420 && tCount < treeCount; i++) {
       const tx = -464 + fRand() * 162;
       const tz = -254 + fRand() * 488;
       if (!isClearOfTrail(tx, tz, 1.5)) continue;
       const ty = getForestTerrainY(tx, tz);
-      const sc = 0.85 + fRand() * 0.55;
-
-      this.dummy.position.set(tx, ty + 2.9 * sc, tz);
-      this.dummy.rotation.set(0, fRand() * Math.PI * 2, 0);
-      this.dummy.scale.set(sc, sc, sc);
-      this.dummy.updateMatrix();
-      fTrunkInst.setMatrixAt(tCount, this.dummy.matrix);
-
-      this.dummy.position.set(tx, ty + 5.8 * sc, tz);
-      this.dummy.updateMatrix();
-      fCrown1Inst.setMatrixAt(tCount, this.dummy.matrix);
-
-      this.dummy.position.set(tx + 0.5, ty + 7.2 * sc, tz - 0.3);
-      this.dummy.updateMatrix();
-      fCrown2Inst.setMatrixAt(tCount, this.dummy.matrix);
+      const rotY = fRand() * Math.PI * 2;
+      const roll = fRand();
+      if (roll < 0.7) {
+        forestTreeTransforms.push({ x: tx, y: ty, z: tz, rotY, scale: 1.35 + fRand() * 0.65 });
+      } else if (roll < 0.82) {
+        forestPalmTransforms.push({ x: tx, y: ty, z: tz, rotY, scale: 0.95 + fRand() * 0.35 });
+      } else if (roll < 0.92) {
+        forestCoconutTransforms.push({ x: tx, y: ty, z: tz, rotY, scale: 0.95 + fRand() * 0.35 });
+      } else {
+        forestDeadTransforms.push({ x: tx, y: ty, z: tz, rotY, scale: 0.95 + fRand() * 0.3 });
+      }
       tCount++;
     }
-    fTrunkInst.count = tCount;
-    fCrown1Inst.count = tCount;
-    fCrown2Inst.count = tCount;
-    fTrunkInst.instanceMatrix.needsUpdate = true;
-    fCrown1Inst.instanceMatrix.needsUpdate = true;
-    fCrown2Inst.instanceMatrix.needsUpdate = true;
-    this.group.add(fTrunkInst, fCrown1Inst, fCrown2Inst);
+    buildInstancedPolyModel(POLY_TREES.tree, forestTreeTransforms, this.group);
+    buildInstancedPolyModel(POLY_TREES.palm, forestPalmTransforms, this.group);
+    buildInstancedPolyModel(POLY_TREES.coconutPalm, forestCoconutTransforms, this.group);
+    buildInstancedPolyModel(POLY_TREES.deadTree, forestDeadTransforms, this.group);
 
     const fernCount = 140;
-    const fernGeo = new THREE.DodecahedronGeometry(0.85, 0);
-    const fernInst = new THREE.InstancedMesh(
-      fernGeo,
-      new THREE.MeshStandardMaterial({ color: 0x3b8c47, roughness: 0.85 }),
-      fernCount
-    );
-    fernInst.frustumCulled = false;
+    const forestBushTransforms: PolyInstanceTransform[] = [];
     let fnIdx = 0;
     for (let i = 0; i < 240 && fnIdx < fernCount; i++) {
       const fx = -464 + fRand() * 162;
       const fz = -254 + fRand() * 488;
       if (!isClearOfTrail(fx, fz, 0.4)) continue;
       const fy = getForestTerrainY(fx, fz);
-      const sc = 0.7 + fRand() * 0.7;
-      this.dummy.position.set(fx, fy + 0.4 * sc, fz);
-      this.dummy.rotation.set(0, fRand() * Math.PI * 2, 0);
-      this.dummy.scale.set(sc * 1.2, sc * 0.75, sc * 1.2);
-      this.dummy.updateMatrix();
-      fernInst.setMatrixAt(fnIdx++, this.dummy.matrix);
+      forestBushTransforms.push({
+        x: fx,
+        y: fy,
+        z: fz,
+        rotY: fRand() * Math.PI * 2,
+        scale: 0.85 + fRand() * 0.7,
+      });
+      fnIdx++;
     }
-    fernInst.count = fnIdx;
-    fernInst.instanceMatrix.needsUpdate = true;
-    this.group.add(fernInst);
+    buildInstancedPolyModel(POLY_TREES.bush, forestBushTransforms, this.group);
 
     const rockCount = 60;
-    const rockGeo = new THREE.DodecahedronGeometry(0.75, 0);
-    const rockInst = new THREE.InstancedMesh(
-      rockGeo,
-      new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.92 }),
-      rockCount
-    );
-    rockInst.frustumCulled = false;
+    const forestRockTransforms: PolyInstanceTransform[] = [];
     for (let i = 0; i < rockCount; i++) {
       const rz = -250 + (i / rockCount) * 485;
       const side = i % 2 === 0 ? -1 : 1;
       const rx = getForestRiverX(rz) + side * (8.8 + fRand() * 3.0);
       const ry = getForestTerrainY(rx, rz);
-      const sc = 0.65 + fRand() * 0.85;
-      this.dummy.position.set(rx, ry + 0.2 * sc, rz);
-      this.dummy.rotation.set(fRand(), fRand(), fRand());
-      this.dummy.scale.set(sc * 1.2, sc * 0.75, sc);
-      this.dummy.updateMatrix();
-      rockInst.setMatrixAt(i, this.dummy.matrix);
+      forestRockTransforms.push({
+        x: rx,
+        y: ry - 0.08,
+        z: rz,
+        rotY: fRand() * Math.PI * 2,
+        scale: 0.75 + fRand() * 0.95,
+      });
     }
-    rockInst.instanceMatrix.needsUpdate = true;
-    this.group.add(rockInst);
+    for (let i = 0; i < 16; i++) {
+      const kx = -245 + i * 32;
+      if (Math.abs(kx) < 22 || Math.abs(kx - 55) < 12) continue;
+      const kz = i % 2 === 0 ? 286.2 : 323.8;
+      forestRockTransforms.push({
+        x: kx,
+        y: -0.06,
+        z: kz,
+        rotY: fRand() * Math.PI * 2,
+        scale: 0.7 + fRand() * 0.65,
+      });
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.rock, forestRockTransforms, this.group);
 
     // 8. Night Fireflies over the Forest River
     const ffCount = 45;
@@ -3216,13 +4020,14 @@ export class FreeRoamWorld {
     this.fireflies.visible = false;
     this.group.add(this.fireflies);
 
-    // 9. Animated Wildlife (Rusa, Biawak, Babi Hutan, Monyet)
-    const deerMat = new THREE.MeshStandardMaterial({ color: 0xb47b44, roughness: 0.72 });
-    const whiteTailMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
-    const antlerMat = new THREE.MeshStandardMaterial({ color: 0x4b3621, roughness: 0.8 });
-    const biawakMat = new THREE.MeshStandardMaterial({ color: 0x4d5d42, roughness: 0.82 });
-    const boarMat = new THREE.MeshStandardMaterial({ color: 0x443227, roughness: 0.85 });
-    const monkeyMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.78 });
+    // 9. Animated PolyMolly Animals (Buaya, Babi Hutan, Anjing, Ayam, Kucing)
+    const animalAssetByKind: Record<ForestWildlife['kind'], { path: string; scale: number }> = {
+      buaya: { path: POLY_ANIMALS.crocodile, scale: 0.9 },
+      babi: { path: POLY_ANIMALS.pig, scale: 1.05 },
+      anjing: { path: POLY_ANIMALS.dog, scale: 1.05 },
+      ayam: { path: POLY_ANIMALS.chicken, scale: 1.2 },
+      kucing: { path: POLY_ANIMALS.cat, scale: 1.05 },
+    };
 
     const spawnWildlife = (
       kind: ForestWildlife['kind'],
@@ -3234,89 +4039,13 @@ export class FreeRoamWorld {
       phase: number
     ): void => {
       const grp = new THREE.Group();
-      const legs: THREE.Object3D[] = [];
-
-      if (kind === 'rusa') {
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 1.05), deerMat);
-        torso.position.set(0, 0.82, 0);
-        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.48, 6), deerMat);
-        neck.position.set(0, 1.12, 0.46);
-        neck.rotation.x = 0.32;
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.34), deerMat);
-        head.position.set(0, 1.35, 0.62);
-        const tail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.12), whiteTailMat);
-        tail.position.set(0, 0.94, -0.54);
-        grp.add(torso, neck, head, tail);
-        for (const ax of [-0.09, 0.09]) {
-          const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.34, 5), antlerMat);
-          ant.position.set(ax, 1.56, 0.56);
-          ant.rotation.z = -ax * 2.2;
-          grp.add(ant);
-        }
-        const legGeo = new THREE.CylinderGeometry(0.05, 0.04, 0.66, 6);
-        legGeo.translate(0, -0.33, 0);
-        for (const [lx, lz] of [
-          [-0.16, 0.38],
-          [0.16, 0.38],
-          [-0.16, -0.38],
-          [0.16, -0.38],
-        ]) {
-          const leg = new THREE.Mesh(legGeo, deerMat);
-          leg.position.set(lx, 0.68, lz);
-          legs.push(leg);
-          grp.add(leg);
-        }
-      } else if (kind === 'biawak') {
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.95), biawakMat);
-        body.position.set(0, 0.18, 0);
-        const head = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 6), biawakMat);
-        head.rotation.x = Math.PI * 0.5;
-        head.position.set(0, 0.2, 0.6);
-        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.85, 6), biawakMat);
-        tail.rotation.x = -Math.PI * 0.5;
-        tail.position.set(0, 0.15, -0.82);
-        grp.add(body, head, tail);
-        for (const [lx, lz] of [
-          [-0.18, 0.28],
-          [0.18, 0.28],
-          [-0.18, -0.28],
-          [0.18, -0.28],
-        ]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.1), biawakMat);
-          leg.position.set(lx, 0.08, lz);
-          legs.push(leg);
-          grp.add(leg);
-        }
-      } else if (kind === 'babi') {
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.42, 0.86), boarMat);
-        body.position.set(0, 0.46, 0);
-        const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.24, 6), boarMat);
-        snout.rotation.x = Math.PI * 0.5;
-        snout.position.set(0, 0.42, 0.52);
-        grp.add(body, snout);
-        const legGeo = new THREE.CylinderGeometry(0.055, 0.045, 0.32, 6);
-        legGeo.translate(0, -0.16, 0);
-        for (const [lx, lz] of [
-          [-0.17, 0.28],
-          [0.17, 0.28],
-          [-0.17, -0.28],
-          [0.17, -0.28],
-        ]) {
-          const leg = new THREE.Mesh(legGeo, boarMat);
-          leg.position.set(lx, 0.32, lz);
-          legs.push(leg);
-          grp.add(leg);
-        }
-      } else {
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.22), monkeyMat);
-        body.position.set(0, 0.32, 0);
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), monkeyMat);
-        head.position.set(0, 0.58, 0.04);
-        const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.48, 6), monkeyMat);
-        tail.position.set(0, 0.44, -0.18);
-        tail.rotation.x = -0.6;
-        grp.add(body, head, tail);
-      }
+      const spec = animalAssetByKind[kind];
+      void loadPolyAsset(spec.path)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, spec.scale);
+          grp.add(inst.group);
+        })
+        .catch(() => { });
 
       this.group.add(grp);
       this.wildlife.push({
@@ -3332,26 +4061,229 @@ export class FreeRoamWorld {
         scatterTimer: 0,
         cooldown: 0,
         group: grp,
-        legs,
       });
     };
 
-    // 4 Rusa, 3 Biawak, 2 Babi Hutan, 3 Monyet
-    spawnWildlife('rusa', 'Rusa Hutan Kota', -415, -165, 11, 0.45, 0.2);
-    spawnWildlife('rusa', 'Rusa Hutan Kota', -410, -45, 10, 0.42, 1.4);
-    spawnWildlife('rusa', 'Rusa Hutan Kota', -352, 85, 11, 0.4, 2.5);
-    spawnWildlife('rusa', 'Rusa Hutan Kota', -418, 160, 10, 0.44, 3.8);
-
-    spawnWildlife('biawak', 'Biawak Sungai', getForestRiverX(4), 4, 8, 0.65, 0.6);
-    spawnWildlife('biawak', 'Biawak Sungai', getForestRiverX(-80), -80, 9, 0.6, 2.1);
-    spawnWildlife('biawak', 'Biawak Sungai', getForestRiverX(110), 110, 9, 0.58, 4.2);
+    // 3 Buaya Sungai, 2 Babi Hutan, 4 Anjing, 3 Ayam Hutan, + 4 Hewan Kampung/Kota
+    spawnWildlife('buaya', 'Buaya Sungai', getForestRiverX(4), 4, 8, 0.52, 0.6);
+    spawnWildlife('buaya', 'Buaya Sungai', getForestRiverX(-80), -80, 9, 0.48, 2.1);
+    spawnWildlife('buaya', 'Buaya Sungai', getForestRiverX(110), 110, 9, 0.46, 4.2);
 
     spawnWildlife('babi', 'Babi Hutan', -435, -180, 7, 0.72, 1.0);
     spawnWildlife('babi', 'Babi Hutan', -348, -175, 7, 0.68, 3.1);
 
-    spawnWildlife('monyet', 'Monyet Ekor Panjang', getForestRiverX(-215) - 10, -206, 3.5, 0.9, 0.4);
-    spawnWildlife('monyet', 'Monyet Ekor Panjang', getForestRiverX(205) + 10, 196, 3.5, 0.95, 1.9);
-    spawnWildlife('monyet', 'Monyet Ekor Panjang', getForestRiverX(0) + 11, 8, 3.2, 0.85, 3.4);
+    spawnWildlife('anjing', 'Anjing Hutan', -415, -165, 11, 0.55, 0.2);
+    spawnWildlife('anjing', 'Anjing Hutan', -410, -45, 10, 0.52, 1.4);
+    spawnWildlife('anjing', 'Anjing Hutan', -352, 85, 11, 0.5, 2.5);
+    spawnWildlife('anjing', 'Anjing Hutan', -418, 160, 10, 0.54, 3.8);
+
+    spawnWildlife('ayam', 'Ayam Hutan', getForestRiverX(-215) - 10, -206, 3.5, 0.9, 0.4);
+    spawnWildlife('ayam', 'Ayam Hutan', getForestRiverX(205) + 10, 196, 3.5, 0.95, 1.9);
+    spawnWildlife('ayam', 'Ayam Hutan', getForestRiverX(0) + 11, 8, 3.2, 0.85, 3.4);
+
+    // Kampung & Alun-Alun animals
+    spawnWildlife('ayam', 'Ayam Kampung', 48, -135, 3.2, 0.85, 0.8);
+    spawnWildlife('ayam', 'Ayam Kampung', 168, -145, 3.0, 0.9, 2.2);
+    spawnWildlife('anjing', 'Anjing Kampung', 236, -135, 4.5, 0.65, 1.1);
+    spawnWildlife('kucing', 'Kucing Kampung', -132, 126, 4.2, 0.7, 2.8);
+
+    // 10. Forest Easter Eggs: Bigfoot, Pocong & Kuntilanak
+    const buildBigfoot = (): void => {
+      const grp = new THREE.Group();
+      const furMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.94 });
+      const darkFurMat = new THREE.MeshStandardMaterial({ color: 0x261a12, roughness: 0.92 });
+      const eyeMat = new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.4,
+        roughness: 0.25,
+      });
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.15, 0.56), furMat);
+      torso.position.set(0, 1.65, 0);
+      torso.rotation.x = 0.14;
+      const hump = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), darkFurMat);
+      hump.position.set(0, 2.18, -0.08);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.44), furMat);
+      head.position.set(0, 2.48, 0.14);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.18), darkFurMat);
+      brow.position.set(0, 2.6, 0.32);
+      grp.add(torso, hump, head, brow);
+
+      for (const ex of [-0.11, 0.11]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), eyeMat);
+        eye.position.set(ex, 2.52, 0.36);
+        grp.add(eye);
+      }
+
+      const armGeo = new THREE.CylinderGeometry(0.14, 0.11, 1.08, 7);
+      armGeo.translate(0, -0.5, 0);
+      const legGeo = new THREE.CylinderGeometry(0.17, 0.14, 0.96, 7);
+      legGeo.translate(0, -0.48, 0);
+      const footGeo = new THREE.BoxGeometry(0.28, 0.14, 0.56);
+
+      const armL = new THREE.Mesh(armGeo, furMat);
+      armL.position.set(-0.58, 2.08, 0.08);
+      const armR = new THREE.Mesh(armGeo, furMat);
+      armR.position.set(0.58, 2.08, 0.08);
+      const legL = new THREE.Mesh(legGeo, darkFurMat);
+      legL.position.set(-0.26, 1.08, 0);
+      const footL = new THREE.Mesh(footGeo, darkFurMat);
+      footL.position.set(0, -0.96, 0.14);
+      legL.add(footL);
+      const legR = new THREE.Mesh(legGeo, darkFurMat);
+      legR.position.set(0.26, 1.08, 0);
+      const footR = new THREE.Mesh(footGeo, darkFurMat);
+      footR.position.set(0, -0.96, 0.14);
+      legR.add(footR);
+
+      grp.add(armL, armR, legL, legR);
+      this.group.add(grp);
+      this.easterEggs.push({
+        kind: 'bigfoot',
+        label: 'Bigfoot Hutan Kota',
+        baseX: -456,
+        baseZ: -118,
+        x: -456,
+        z: -118,
+        phase: 0.4,
+        alertTimer: 0,
+        cooldown: 0,
+        discovered: false,
+        group: grp,
+        limbs: [armL, armR, legL, legR],
+        glowMats: [eyeMat],
+      });
+    };
+
+    const buildPocong = (): void => {
+      const grp = new THREE.Group();
+      const shroudMat = new THREE.MeshStandardMaterial({
+        color: 0xece8dc,
+        emissive: 0xcbd5e1,
+        emissiveIntensity: 0.16,
+        roughness: 0.85,
+      });
+      const tieMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 });
+      const faceShadowMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+      const eyeMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        emissive: 0xbae6fd,
+        emissiveIntensity: 0.45,
+        roughness: 0.2,
+      });
+
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 1.38, 10), shroudMat);
+      body.position.set(0, 0.72, 0);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 10), shroudMat);
+      head.position.set(0, 1.54, 0);
+      const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 8), shroudMat);
+      tuft.position.set(0, 1.88, 0);
+      tuft.rotation.z = 0.12;
+      const faceDark = new THREE.Mesh(new THREE.CircleGeometry(0.14, 10), faceShadowMat);
+      faceDark.position.set(0, 1.54, 0.21);
+      grp.add(body, head, tuft, faceDark);
+
+      for (const ex of [-0.055, 0.055]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 6), eyeMat);
+        eye.position.set(ex, 1.56, 0.225);
+        grp.add(eye);
+      }
+
+      for (const ty of [0.18, 0.88, 1.34, 1.72]) {
+        const band = new THREE.Mesh(
+          new THREE.TorusGeometry(ty > 1.5 ? 0.08 : ty > 1.2 ? 0.19 : 0.24, 0.025, 6, 12),
+          tieMat
+        );
+        band.rotation.x = Math.PI * 0.5;
+        band.position.set(0, ty, 0);
+        grp.add(band);
+      }
+
+      this.group.add(grp);
+      this.easterEggs.push({
+        kind: 'pocong',
+        label: 'Pocong Hutan Kota',
+        baseX: -338,
+        baseZ: -176,
+        x: -338,
+        z: -176,
+        phase: 1.1,
+        alertTimer: 0,
+        cooldown: 0,
+        discovered: false,
+        group: grp,
+        limbs: [],
+        glowMats: [shroudMat, eyeMat],
+      });
+    };
+
+    const buildKuntilanak = (): void => {
+      const grp = new THREE.Group();
+      const gownMat = new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        emissive: 0x93c5fd,
+        emissiveIntensity: 0.18,
+        roughness: 0.72,
+      });
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x090b10, roughness: 0.88 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.65 });
+      const eyeMat = new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xef4444,
+        emissiveIntensity: 0.5,
+        roughness: 0.2,
+      });
+
+      const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.28, 12, 1, true), gownMat);
+      skirt.position.set(0, 0.64, 0);
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.54, 8), gownMat);
+      torso.position.set(0, 1.28, 0);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), skinMat);
+      head.position.set(0, 1.66, 0.02);
+      const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.175, 10, 8), hairMat);
+      hairCap.position.set(0, 1.69, -0.02);
+      const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.88, 0.12), hairMat);
+      hairBack.position.set(0, 1.28, -0.14);
+      grp.add(skirt, torso, head, hairCap, hairBack);
+
+      for (const ex of [-0.055, 0.055]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), eyeMat);
+        eye.position.set(ex, 1.67, 0.16);
+        grp.add(eye);
+      }
+
+      const armGeo = new THREE.CylinderGeometry(0.045, 0.035, 0.58, 6);
+      armGeo.translate(0, -0.28, 0);
+      const armL = new THREE.Mesh(armGeo, gownMat);
+      armL.position.set(-0.22, 1.44, 0.04);
+      armL.rotation.x = -1.35;
+      const armR = new THREE.Mesh(armGeo, gownMat);
+      armR.position.set(0.22, 1.44, 0.04);
+      armR.rotation.x = -1.35;
+      grp.add(armL, armR);
+
+      this.group.add(grp);
+      this.easterEggs.push({
+        kind: 'kuntilanak',
+        label: 'Kuntilanak Sungai',
+        baseX: -368,
+        baseZ: 188,
+        x: -368,
+        z: 188,
+        phase: 2.0,
+        alertTimer: 0,
+        cooldown: 0,
+        discovered: false,
+        group: grp,
+        limbs: [armL, armR],
+        glowMats: [gownMat, eyeMat],
+      });
+    };
+
+    buildBigfoot();
+    buildPocong();
+    buildKuntilanak();
   }
 
   private buildRppjGantries(): void {
@@ -3548,10 +4480,10 @@ export class FreeRoamWorld {
       {
         id: 'gravel-hutan-kota',
         name: 'KOM Hutan Kota Gravel',
-        startX: -444,
+        startX: -446,
         startZ: -145,
-        finishX: -436,
-        finishZ: 180,
+        finishX: -443,
+        finishZ: 150,
         goldSec: 26,
         silverSec: 33,
         bronzeSec: 42,
@@ -3607,27 +4539,29 @@ export class FreeRoamWorld {
       const grp = new THREE.Group();
       grp.position.set(rk.x, 0, rk.z);
       grp.rotation.y = rk.rotY;
+      const visual = new THREE.Group();
       const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.1, 1.2), steelMat);
       base.position.y = 0.05;
-      grp.add(base);
+      visual.add(base);
       for (const sx of [-1.4, -0.45, 0.45, 1.4]) {
         const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.035, 6, 12, Math.PI), rackRedMat);
         hoop.position.set(sx, 0.08, 0);
-        grp.add(hoop);
+        visual.add(hoop);
       }
-      // 2 parked display wheel silhouettes
       for (const bx of [-0.92, 0.92]) {
         const w = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 6, 12), tireMat);
         w.rotation.y = Math.PI * 0.5;
         w.position.set(bx, 0.35, 0.28);
-        grp.add(w);
+        visual.add(w);
       }
+      grp.add(visual);
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), steelMat);
       post.position.set(0, 1.1, -0.45);
       const board = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.55), rackSignMat);
       board.position.set(0, 2.15, -0.42);
       grp.add(post, board);
       this.group.add(grp);
+      this.polyBikeRacks.push({ group: grp, visual });
       this.bikeRacks.push({ name: rk.name, x: rk.x, z: rk.z });
       this.circles.push({ x: rk.x, z: rk.z, r: 1.5 });
     }
@@ -3676,29 +4610,18 @@ export class FreeRoamWorld {
       this.gangBumps.push({ x: bx, z: -140, cooldown: 0 });
     }
 
-    // 2 Kucing Oren crossing Gang Harapan
-    const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
-    const whitePawMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
+    // 2 Kucing Oren crossing Gang Harapan (PolyMolly cat.glb)
     for (const [idx, cx] of [
       [0, 95],
       [1, 205],
     ] as const) {
       const cat = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.46), orangeMat);
-      body.position.set(0, 0.18, 0);
-      const chest = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.14), whitePawMat);
-      chest.position.set(0, 0.14, 0.2);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), orangeMat);
-      head.position.set(0, 0.32, 0.24);
-      for (const ex of [-0.07, 0.07]) {
-        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.09, 4), orangeMat);
-        ear.position.set(ex, 0.43, 0.24);
-        cat.add(ear);
-      }
-      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.32, 6), orangeMat);
-      tail.position.set(0, 0.33, -0.25);
-      tail.rotation.x = -0.5;
-      cat.add(body, chest, head, tail);
+      void loadPolyAsset(POLY_ANIMALS.cat)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 1.05);
+          cat.add(inst.group);
+        })
+        .catch(() => { });
       cat.position.set(cx, 0.06, -140);
       this.group.add(cat);
       this.gangCats.push({
@@ -3714,9 +4637,7 @@ export class FreeRoamWorld {
   }
 
   private buildPhotographers(): void {
-    const vestMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd4a081, roughness: 0.65 });
     const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
     const spots: Array<{ x: number; z: number; lookX: number; lookZ: number }> = [
@@ -3730,23 +4651,30 @@ export class FreeRoamWorld {
       grp.position.set(sp.x, 0.06, sp.z);
       grp.lookAt(sp.lookX, 0.06, sp.lookZ);
 
-      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.36), darkMat);
-      legs.position.set(0, 0.22, 0);
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.5, 0.28), vestMat);
-      torso.position.set(0, 0.6, 0.08);
-      torso.rotation.x = 0.25;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), skinMat);
-      head.position.set(0, 0.98, 0.16);
+      void loadPolyAsset(POLY_CHARACTERS.referee)
+        .then((tpl) => {
+          const ch = instantiatePolyCharacter(tpl, 'idle', 0.96, 1.0);
+          grp.add(ch.group);
+          this.polyActors.push({
+            group: grp,
+            mixer: ch.mixer,
+            x: sp.x,
+            z: sp.z,
+            accum: Math.random() * 0.05,
+          });
+        })
+        .catch(() => { });
+
       const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.14), darkMat);
-      camBody.position.set(0, 0.86, 0.34);
+      camBody.position.set(0, 1.32, 0.3);
       const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.26, 8), darkMat);
       lens.rotation.x = Math.PI / 2;
-      lens.position.set(0, 0.86, 0.48);
+      lens.position.set(0, 1.32, 0.44);
       const flashMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), flashMat);
-      flashMesh.position.set(0, 1.02, 0.45);
+      flashMesh.position.set(0, 1.44, 0.42);
       flashMesh.visible = false;
 
-      grp.add(legs, torso, head, camBody, lens, flashMesh);
+      grp.add(camBody, lens, flashMesh);
       this.group.add(grp);
       this.photographers.push({ x: sp.x, z: sp.z, cooldown: 0, flashTimer: 0, flashMesh });
     }
@@ -3849,6 +4777,33 @@ export class FreeRoamWorld {
     if (this.fireflies) {
       this.fireflies.visible = isNight || isEvening;
     }
+    for (const eg of this.easterEggs) {
+      for (const gm of eg.glowMats) {
+        gm.emissiveIntensity = isNight ? 0.9 : isEvening ? 0.45 : 0.18;
+      }
+    }
+    for (const wm of this.nightWarmMats) {
+      wm.emissiveIntensity = isNight ? 1.15 : isEvening ? 0.65 : 0.22;
+    }
+    if (this.cfdGroup) {
+      this.cfdGroup.visible = !isNight;
+    }
+    if (this.planetTempMat) {
+      const oldMap = this.planetTempMat.map;
+      if (tod === 'pagi') {
+        this.planetTempMat.map = makeSignTexture('31°C PAGI', 'BEKASI CERAH · GOWES SANTAI', '#090b10', '#22c55e', '#facc15');
+      } else if (tod === 'sore') {
+        this.planetTempMat.map = makeSignTexture('42°C PLANET BEKASI!', 'PANAS TERIK · MINUM ES TEH', '#090b10', '#ef4444', '#facc15');
+      } else {
+        this.planetTempMat.map = makeSignTexture('28°C MALAM ADEM', 'NIGHT RIDE BEKASI · NYAMAN', '#090b10', '#38bdf8', '#22c55e');
+      }
+      this.planetTempMat.needsUpdate = true;
+      oldMap?.dispose();
+    }
+  }
+
+  getActiveCrossings(): ReadonlyArray<{ x: number; z: number; closed: boolean }> {
+    return this.railCrossings;
   }
 
   isNearLrtTrain(px: number, pz: number): boolean {
@@ -3867,7 +4822,7 @@ export class FreeRoamWorld {
       { name: 'Puncak Flyover KH Noer Ali', zone: 'Flyover KH Noer Ali', x: FLYOVER_X, z: 0, minY: 5.0 },
       { name: 'Jembatan Kanal Kalimalang', zone: 'Kanal Kalimalang', x: 0, z: 305 },
       { name: 'Koridor Ngopi Grand Galaxy', zone: 'Koridor Ngopi', x: 255, z: 120 },
-      { name: 'Hutan Kota Gravel Bekasi', zone: 'Hutan Kota Gravel', x: -425, z: -55 },
+      { name: 'Hutan Kota Gravel Bekasi', zone: 'Hutan Kota Gravel', x: -435, z: -75 },
     ];
 
     const ringGeo = new THREE.TorusGeometry(2.6, 0.18, 8, 28);
@@ -3920,35 +4875,43 @@ export class FreeRoamWorld {
       maxPos: number;
       variant: VehicleVariant;
     }> = [
-      { axis: 'x', dir: 1, fixedCoord: -2.6, minPos: -340, maxPos: 340, variant: 'ojol' },
-      { axis: 'x', dir: -1, fixedCoord: 2.6, minPos: -340, maxPos: 340, variant: 'angkot' },
-      { axis: 'x', dir: 1, fixedCoord: -3.5, minPos: -340, maxPos: 340, variant: 'transpatriot' },
-      { axis: 'x', dir: -1, fixedCoord: 3.5, minPos: -340, maxPos: 340, variant: 'mpv' },
-      { axis: 'x', dir: 1, fixedCoord: 257.4, minPos: -340, maxPos: 340, variant: 'angkot' },
-      { axis: 'x', dir: -1, fixedCoord: 262.6, minPos: -340, maxPos: 340, variant: 'emak' },
-      { axis: 'x', dir: 1, fixedCoord: 256.5, minPos: -340, maxPos: 340, variant: 'taxi' },
-      { axis: 'x', dir: -1, fixedCoord: 263.5, minPos: -340, maxPos: 340, variant: 'matic' },
-      { axis: 'z', dir: 1, fixedCoord: 2.6, minPos: -220, maxPos: 245, variant: 'taxi' },
-      { axis: 'z', dir: -1, fixedCoord: -2.6, minPos: -220, maxPos: 245, variant: 'emak' },
-      { axis: 'z', dir: 1, fixedCoord: 3.5, minPos: -220, maxPos: 245, variant: 'ojol' },
-      { axis: 'z', dir: -1, fixedCoord: -3.5, minPos: -220, maxPos: 245, variant: 'angkot' },
-      { axis: 'z', dir: 1, fixedCoord: 282.6, minPos: -320, maxPos: 250, variant: 'mpv' },
-      { axis: 'z', dir: -1, fixedCoord: 277.4, minPos: -320, maxPos: 250, variant: 'emak' },
-      { axis: 'z', dir: 1, fixedCoord: 283.5, minPos: -320, maxPos: 250, variant: 'angkot' },
-      { axis: 'z', dir: -1, fixedCoord: 276.5, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
-      { axis: 'z', dir: 1, fixedCoord: -277.4, minPos: -320, maxPos: 250, variant: 'angkot' },
-      { axis: 'z', dir: -1, fixedCoord: -282.6, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
-      { axis: 'z', dir: 1, fixedCoord: -276.5, minPos: -320, maxPos: 250, variant: 'transpatriot' },
-      { axis: 'z', dir: -1, fixedCoord: -283.5, minPos: -320, maxPos: 250, variant: 'ojol' },
-      { axis: 'x', dir: 1, fixedCoord: -282.6, minPos: -340, maxPos: -60, variant: 'ojol' },
-      { axis: 'x', dir: -1, fixedCoord: -277.4, minPos: 60, maxPos: 340, variant: 'mpv' },
-      { axis: 'x', dir: 1, fixedCoord: -283.5, minPos: 60, maxPos: 340, variant: 'angkot' },
-      { axis: 'x', dir: -1, fixedCoord: -276.5, minPos: -340, maxPos: -60, variant: 'taxi' },
-      { axis: 'z', dir: 1, fixedCoord: FLYOVER_X + 3.2, minPos: -250, maxPos: 230, variant: 'ojol' },
-      { axis: 'z', dir: -1, fixedCoord: FLYOVER_X - 3.2, minPos: -250, maxPos: 230, variant: 'taxi' },
-      { axis: 'z', dir: 1, fixedCoord: FLYOVER_X + 3.0, minPos: -250, maxPos: 230, variant: 'mpv' },
-      { axis: 'z', dir: -1, fixedCoord: FLYOVER_X - 3.0, minPos: -250, maxPos: 230, variant: 'ojol' },
-    ];
+        { axis: 'x', dir: 1, fixedCoord: -2.6, minPos: -340, maxPos: 340, variant: 'ojol' },
+        { axis: 'x', dir: -1, fixedCoord: 2.6, minPos: -340, maxPos: 340, variant: 'angkot' },
+        { axis: 'x', dir: 1, fixedCoord: -3.5, minPos: -340, maxPos: 340, variant: 'transpatriot' },
+        { axis: 'x', dir: -1, fixedCoord: 3.5, minPos: -340, maxPos: 340, variant: 'mpv' },
+        { axis: 'x', dir: 1, fixedCoord: 257.4, minPos: -340, maxPos: 340, variant: 'angkot' },
+        { axis: 'x', dir: -1, fixedCoord: 262.6, minPos: -340, maxPos: 340, variant: 'emak' },
+        { axis: 'x', dir: 1, fixedCoord: 256.5, minPos: -340, maxPos: 340, variant: 'taxi' },
+        { axis: 'x', dir: -1, fixedCoord: 263.5, minPos: -340, maxPos: 340, variant: 'matic' },
+        { axis: 'z', dir: 1, fixedCoord: 2.6, minPos: -220, maxPos: 245, variant: 'taxi' },
+        { axis: 'z', dir: -1, fixedCoord: -2.6, minPos: -220, maxPos: 245, variant: 'emak' },
+        { axis: 'z', dir: 1, fixedCoord: 3.5, minPos: -220, maxPos: 245, variant: 'ojol' },
+        { axis: 'z', dir: -1, fixedCoord: -3.5, minPos: -220, maxPos: 245, variant: 'angkot' },
+        { axis: 'z', dir: 1, fixedCoord: 282.6, minPos: -320, maxPos: 250, variant: 'mpv' },
+        { axis: 'z', dir: -1, fixedCoord: 277.4, minPos: -320, maxPos: 250, variant: 'emak' },
+        { axis: 'z', dir: 1, fixedCoord: 283.5, minPos: -320, maxPos: 250, variant: 'angkot' },
+        { axis: 'z', dir: -1, fixedCoord: 276.5, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
+        { axis: 'z', dir: 1, fixedCoord: -277.4, minPos: -320, maxPos: 250, variant: 'angkot' },
+        { axis: 'z', dir: -1, fixedCoord: -282.6, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
+        { axis: 'z', dir: 1, fixedCoord: -276.5, minPos: -320, maxPos: 250, variant: 'transpatriot' },
+        { axis: 'z', dir: -1, fixedCoord: -283.5, minPos: -320, maxPos: 250, variant: 'ojol' },
+        { axis: 'x', dir: 1, fixedCoord: -282.6, minPos: -340, maxPos: -60, variant: 'ojol' },
+        { axis: 'x', dir: -1, fixedCoord: -277.4, minPos: 60, maxPos: 340, variant: 'mpv' },
+        { axis: 'x', dir: 1, fixedCoord: -283.5, minPos: 60, maxPos: 340, variant: 'angkot' },
+        { axis: 'x', dir: -1, fixedCoord: -276.5, minPos: -340, maxPos: -60, variant: 'taxi' },
+        { axis: 'z', dir: 1, fixedCoord: FLYOVER_X + 3.2, minPos: -250, maxPos: 230, variant: 'ojol' },
+        { axis: 'z', dir: -1, fixedCoord: FLYOVER_X - 3.2, minPos: -250, maxPos: 230, variant: 'taxi' },
+        { axis: 'z', dir: 1, fixedCoord: FLYOVER_X + 3.0, minPos: -250, maxPos: 230, variant: 'mpv' },
+        { axis: 'z', dir: -1, fixedCoord: FLYOVER_X - 3.0, minPos: -250, maxPos: 230, variant: 'ojol' },
+        { axis: 'x', dir: 1, fixedCoord: -4.2, minPos: -320, maxPos: 320, variant: 'truk' },
+        { axis: 'x', dir: -1, fixedCoord: 263.8, minPos: -320, maxPos: 320, variant: 'truk' },
+        { axis: 'z', dir: 1, fixedCoord: 283.8, minPos: -320, maxPos: 245, variant: 'truk' },
+        { axis: 'z', dir: 1, fixedCoord: 2.6, minPos: -240, maxPos: 240, variant: 'patrol' },
+        { axis: 'z', dir: -1, fixedCoord: -2.6, minPos: -240, maxPos: 240, variant: 'patwal' },
+        { axis: 'x', dir: 1, fixedCoord: -2.6, minPos: -260, maxPos: 320, variant: 'sportcar' },
+        { axis: 'z', dir: 1, fixedCoord: 282.6, minPos: -250, maxPos: 240, variant: 'superbike' },
+        { axis: 'z', dir: -1, fixedCoord: -282.6, minPos: -250, maxPos: 240, variant: 'chopper' },
+      ];
 
     const mpvPalette = ['#e6eaf0', '#9aa5b4', '#1e293b', '#0f766e'];
     const maticPalette = ['#dc2626', '#2563eb', '#1e293b', '#f59e0b'];
@@ -3958,8 +4921,12 @@ export class FreeRoamWorld {
         rt.variant === 'ojol' ||
         rt.variant === 'matic' ||
         rt.variant === 'emak' ||
-        rt.variant === 'cfd_bike';
+        rt.variant === 'cfd_bike' ||
+        rt.variant === 'patwal' ||
+        rt.variant === 'superbike' ||
+        rt.variant === 'chopper';
       const isBus = rt.variant === 'transpatriot';
+      const isTruk = rt.variant === 'truk';
       const color =
         rt.variant === 'ojol'
           ? '#00aa5b'
@@ -3971,19 +4938,22 @@ export class FreeRoamWorld {
               ? '#cc4422'
               : rt.variant === 'transpatriot'
                 ? '#c83e37'
-                : rt.variant === 'taxi'
-                  ? '#1d4ed8'
-                  : rt.variant === 'cfd_bike'
-                    ? '#f97316'
-                    : rt.variant === 'matic'
-                      ? maticPalette[idx % maticPalette.length]
-                      : mpvPalette[idx % mpvPalette.length];
+                : rt.variant === 'truk'
+                  ? '#eab308'
+                  : rt.variant === 'taxi'
+                    ? '#1d4ed8'
+                    : rt.variant === 'cfd_bike'
+                      ? '#f97316'
+                      : rt.variant === 'matic'
+                        ? maticPalette[idx % maticPalette.length]
+                        : mpvPalette[idx % mpvPalette.length];
 
       const vis = buildVehicleMesh(rt.variant, color);
       this.group.add(vis.group);
       const span = rt.maxPos - rt.minPos;
       const startPos = rt.minPos + ((idx * 0.29) % 1) * span;
-      const baseSpeed = rt.variant === 'cfd_bike' ? 6.5 : isBus ? 8.8 : isMoto ? 11.2 : 9.6;
+      const baseSpeed =
+        rt.variant === 'cfd_bike' ? 6.5 : isBus ? 8.8 : isTruk ? 8.2 : isMoto ? 11.2 : 9.6;
 
       this.vehicles.push({
         id: idx,
@@ -3998,8 +4968,8 @@ export class FreeRoamWorld {
         y: 0.05,
         speed: baseSpeed,
         baseSpeed,
-        halfW: isBus ? 1.25 : isMoto ? 0.45 : 1.05,
-        halfL: isBus ? 3.85 : isMoto ? 1.0 : 2.2,
+        halfW: isBus ? 1.25 : isTruk ? 1.15 : isMoto ? 0.45 : 1.05,
+        halfL: isBus ? 3.85 : isTruk ? 3.05 : isMoto ? 1.0 : 2.2,
         dodgeOffset: 0,
         latShift: 0,
         dodgeTimer: 0,
@@ -4017,59 +4987,177 @@ export class FreeRoamWorld {
     });
   }
 
-  private buildStaticCrowds(): void {
-    const count = 48;
-    const torsoGeo = new THREE.BoxGeometry(0.42, 0.54, 0.24);
-    const headGeo = new THREE.SphereGeometry(0.15, 8, 8);
-    const hairGeo = new THREE.SphereGeometry(0.16, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
-    const legGeo = new THREE.CylinderGeometry(0.072, 0.056, 0.72, 6);
-    const armGeo = new THREE.CylinderGeometry(0.05, 0.042, 0.48, 6);
-    const shoeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.22);
-    const shadowGeo = new THREE.PlaneGeometry(0.68, 0.68);
-    shadowGeo.rotateX(-Math.PI / 2);
-
-    const torsoInst = new THREE.InstancedMesh(
-      torsoGeo,
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }),
-      count
-    );
-    const headInst = new THREE.InstancedMesh(
-      headGeo,
-      new THREE.MeshStandardMaterial({ color: 0xd19c7c, roughness: 0.7 }),
-      count
-    );
-    const hairInst = new THREE.InstancedMesh(
-      hairGeo,
-      new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.8 }),
-      count
-    );
-    const legMat = new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.8 });
-    const legLInst = new THREE.InstancedMesh(legGeo, legMat, count);
-    const legRInst = new THREE.InstancedMesh(legGeo, legMat, count);
-    const armMat = new THREE.MeshStandardMaterial({ color: 0xd19c7c, roughness: 0.75 });
-    const armLInst = new THREE.InstancedMesh(armGeo, armMat, count);
-    const armRInst = new THREE.InstancedMesh(armGeo, armMat, count);
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.7 });
-    const shoeLInst = new THREE.InstancedMesh(shoeGeo, shoeMat, count);
-    const shoeRInst = new THREE.InstancedMesh(shoeGeo, shoeMat, count);
-    const shadowInst = new THREE.InstancedMesh(shadowGeo, createContactShadowMaterial(0.35), count);
-
-    for (const m of [
-      torsoInst,
-      headInst,
-      hairInst,
-      legLInst,
-      legRInst,
-      armLInst,
-      armRInst,
-      shoeLInst,
-      shoeRInst,
-      shadowInst,
-    ]) {
-      m.frustumCulled = false;
-      this.group.add(m);
+  private attachPolyMollyEnhancements(): void {
+    // 1. RSUD Kota Bekasi (buildings/hospital.glb)
+    if (this.polyHospitalPlot) {
+      const plot = this.polyHospitalPlot;
+      void loadPolyAsset(POLY_BUILDINGS.hospital)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 2.0);
+          plot.add(inst.group);
+        })
+        .catch(() => { });
     }
 
+    // 2. Residential Houses (4 house GLBs)
+    for (const hs of this.polyHouses) {
+      void loadPolyAsset(hs.relPath)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, hs.scale);
+          inst.group.position.set(hs.x, 0, hs.z);
+          inst.group.rotation.y = hs.rotY;
+          this.group.add(inst.group);
+        })
+        .catch(() => { });
+    }
+
+    // 3. Bike Racks (utilities/bike-rack.glb)
+    void loadPolyAsset(POLY_UTILITIES.bikeRack)
+      .then((tpl) => {
+        for (const rk of this.polyBikeRacks) {
+          rk.group.remove(rk.visual);
+          const inst = instantiatePolyStatic(tpl, 1.15);
+          rk.group.add(inst.group);
+        }
+      })
+      .catch(() => { });
+
+    // 4. Parked PolyMolly Vehicles at Iconic Spots (every vehicle has its matching driver)
+    const parkedVehicles: Array<{ path: string; x: number; z: number; rotY: number }> = [
+      { path: POLY_VEHICLES.patrolCar, x: -183, z: -257, rotY: Math.PI * 0.5 },
+      { path: POLY_VEHICLES.policeMoto, x: -176, z: -257, rotY: Math.PI * 0.5 },
+      { path: POLY_VEHICLES.companyCar, x: -206, z: -257, rotY: -Math.PI * 0.5 },
+      { path: POLY_VEHICLES.companyCar, x: 24, z: -102, rotY: 0 },
+      { path: POLY_VEHICLES.courierScooter, x: -25, z: 240, rotY: Math.PI * 0.5 },
+      { path: POLY_VEHICLES.courierScooter, x: -25, z: 242, rotY: Math.PI * 0.5 },
+      { path: POLY_VEHICLES.courierScooter, x: -25, z: 244, rotY: Math.PI * 0.5 },
+      { path: POLY_VEHICLES.gtCar, x: 95, z: -312, rotY: Math.PI * 0.5 },
+      { path: POLY_VEHICLES.superbike, x: 72, z: 239, rotY: 0 },
+      { path: POLY_VEHICLES.chopper, x: 245, z: -80, rotY: Math.PI * 0.5 },
+    ];
+    for (const pv of parkedVehicles) {
+      void loadPolyAsset(pv.path)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 1.0);
+          inst.group.position.set(pv.x, 0.05, pv.z);
+          inst.group.rotation.y = pv.rotY;
+          this.group.add(inst.group);
+          attachPolyVehicleDriver(inst.group, pv.path);
+        })
+        .catch(() => { });
+    }
+
+    // 5. Tropical Palms, Trees, Bushes & Spooky Dead Trees (all 5 tree GLBs)
+    const palmSpots: Array<[number, number, boolean]> = [];
+    for (let x = -250; x <= 250; x += 50) {
+      if (Math.abs(x) < 25 || Math.abs(x - 140) < 25) continue;
+      palmSpots.push([x, 274, x % 100 === 0]);
+      palmSpots.push([x, 336, x % 100 !== 0]);
+    }
+    for (const [px, pz, isCoconut] of palmSpots) {
+      void loadPolyAsset(isCoconut ? POLY_TREES.coconutPalm : POLY_TREES.palm)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 1.05);
+          inst.group.position.set(px, 0, pz);
+          inst.group.rotation.y = (px + pz) * 0.1;
+          this.group.add(inst.group);
+        })
+        .catch(() => { });
+    }
+
+    const forestDecor: Array<[string, number, number, number]> = [
+      [POLY_TREES.tree, -304, -12, 1.25],
+      [POLY_TREES.tree, -304, 12, 1.25],
+      [POLY_TREES.tree, -322, -162, 1.3],
+      [POLY_TREES.tree, -322, 152, 1.3],
+      [POLY_TREES.tree, -424, -172, 1.35],
+      [POLY_TREES.tree, -424, 170, 1.35],
+      [POLY_TREES.tree, -152, 118, 1.15],
+      [POLY_TREES.tree, -128, 142, 1.15],
+      [POLY_TREES.bush, -302, -6, 1.2],
+      [POLY_TREES.bush, -302, 6, 1.2],
+      [POLY_TREES.bush, -342, -18, 1.3],
+      [POLY_TREES.bush, -342, 18, 1.3],
+      [POLY_TREES.bush, -420, -16, 1.3],
+      [POLY_TREES.bush, -420, 16, 1.3],
+      [POLY_TREES.bush, -148, 114, 1.1],
+      [POLY_TREES.bush, -132, 146, 1.1],
+      [POLY_TREES.bush, -18, 22, 1.15],
+      [POLY_TREES.bush, -30, 30, 1.15],
+      // Spooky dead trees framing Bigfoot, Pocong & Kuntilanak Easter Eggs
+      [POLY_TREES.deadTree, -463, -125, 1.1],
+      [POLY_TREES.deadTree, -462, -110, 1.0],
+      [POLY_TREES.deadTree, -345, -182, 1.05],
+      [POLY_TREES.deadTree, -332, -184, 0.95],
+      [POLY_TREES.deadTree, -374, 195, 1.05],
+      [POLY_TREES.deadTree, -360, 196, 1.0],
+    ];
+    for (const [path, fx, fz, sc] of forestDecor) {
+      void loadPolyAsset(path)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, sc);
+          const fy = isInForest(fx, fz) ? getForestTerrainY(fx, fz) : 0;
+          inst.group.position.set(fx, fy, fz);
+          inst.group.rotation.y = (fx * 0.37 + fz * 0.19) % (Math.PI * 2);
+          this.group.add(inst.group);
+        })
+        .catch(() => { });
+    }
+
+    // 6. Ambient Landmark Rigged Characters (AnimationMixer)
+    const charPlacements: Array<{
+      path: string;
+      clip: string;
+      x: number;
+      z: number;
+      rotY: number;
+    }> = [
+        // Police & Delivery ambient at RSUD, Dapur MBG & Pangkalan Ojol
+        { path: POLY_CHARACTERS.policeOfficer, clip: 'idle', x: -179, z: -258, rotY: Math.PI },
+        { path: POLY_CHARACTERS.deliveryMan, clip: 'carry', x: 22, z: -98, rotY: -Math.PI * 0.5 },
+        { path: POLY_CHARACTERS.deliveryMan, clip: 'talk', x: -21, z: 243, rotY: Math.PI * 0.5 },
+        // Kalimalang Waterfront & Jetty (deckhand)
+        { path: POLY_CHARACTERS.deckhand, clip: 'relaxed', x: -55, z: 278, rotY: 0 },
+        { path: POLY_CHARACTERS.deckhand, clip: 'idle', x: 55, z: 278, rotY: 0 },
+        { path: POLY_CHARACTERS.deckhand, clip: 'wave', x: 145, z: 332, rotY: Math.PI },
+        // Alun-Alun Joggers (jogger, gymMember)
+        { path: POLY_CHARACTERS.jogger, clip: 'jog', x: -120, z: 130, rotY: Math.PI * 0.5 },
+        { path: POLY_CHARACTERS.gymMember, clip: 'jog', x: -160, z: 130, rotY: -Math.PI * 0.5 },
+        // Marshals (referee)
+        { path: POLY_CHARACTERS.referee, clip: 'wave', x: -12, z: 48, rotY: Math.PI * 0.5 },
+        { path: POLY_CHARACTERS.referee, clip: 'idle', x: -304, z: -6, rotY: Math.PI * 0.5 },
+        // Visitors at Kopdes, Dapur MBG, RSUD & Warung
+        { path: POLY_CHARACTERS.suburbanMom, clip: 'talk', x: -22, z: -94, rotY: -Math.PI * 0.5 },
+        { path: POLY_CHARACTERS.studentF, clip: 'drink', x: 22, z: -94, rotY: Math.PI * 0.5 },
+        { path: POLY_CHARACTERS.femaleTraveller, clip: 'eat', x: 245, z: 118, rotY: Math.PI * 0.5 },
+        { path: POLY_CHARACTERS.maleTraveller, clip: 'drink', x: 65, z: 238, rotY: 0 },
+        { path: POLY_CHARACTERS.studentF, clip: 'talk', x: -195, z: -257, rotY: Math.PI },
+        { path: POLY_CHARACTERS.suburbanMom, clip: 'eat', x: -18, z: 195, rotY: -Math.PI * 0.5 },
+        { path: POLY_CHARACTERS.maleTraveller, clip: 'eat', x: 245, z: -18, rotY: Math.PI * 0.5 },
+        { path: POLY_CHARACTERS.femaleTraveller, clip: 'relaxed', x: -20, z: 24, rotY: Math.PI * 0.25 },
+      ];
+
+    for (const cp of charPlacements) {
+      void loadPolyAsset(cp.path)
+        .then((tpl) => {
+          const char = instantiatePolyCharacter(tpl, cp.clip, 1.0, 1.0);
+          const cy = isInForest(cp.x, cp.z) ? getForestTerrainY(cp.x, cp.z) : 0.05;
+          char.group.position.set(cp.x, cy, cp.z);
+          char.group.rotation.y = cp.rotY;
+          this.group.add(char.group);
+          this.polyActors.push({
+            group: char.group,
+            mixer: char.mixer,
+            x: cp.x,
+            z: cp.z,
+            accum: Math.random() * 0.05,
+          });
+        })
+        .catch(() => { });
+    }
+  }
+
+  private buildStaticCrowds(): void {
     const openHubs: Array<[number, number]> = [
       [-115, 105],
       [-165, 105],
@@ -4081,145 +5169,71 @@ export class FreeRoamWorld {
       [190, 347],
       [-222, 92],
     ];
-    const palette = ['#f97316', '#0ea5e9', '#10b981', '#e11d48', '#facc15', '#ffffff'];
-    const tint = new THREE.Color();
-
+    const clips = ['talk', 'drink', 'eat', 'relaxed', 'idle'];
     let idx = 0;
-    // Visitors standing cleanly in front of each shop patio (never inside the building!)
-    for (let s = 0; s < this.shopFronts.length && idx < count; s++) {
+
+    // 2 PolyMolly visitors in front of each shop patio
+    for (let s = 0; s < this.shopFronts.length; s++) {
       const sf = this.shopFronts[s];
       const sideX = -sf.fz;
       const sideZ = sf.fx;
-      for (let k = 0; k < 4 && idx < count; k++) {
-        const fwdDist = 6.5 + (k % 2) * 1.4;
-        const latOff = (k - 1.5) * 2.1;
+      for (let k = 0; k < 2; k++) {
+        const fwdDist = 6.5 + k * 1.3;
+        const latOff = k === 0 ? -1.4 : 1.4;
         const cx = sf.x + sf.fx * fwdDist + sideX * latOff;
         const cz = sf.z + sf.fz * fwdDist + sideZ * latOff;
         const yaw = Math.atan2(-sf.fx, -sf.fz);
-        const baseY = -0.35;
-
-        this.dummy.position.set(cx, baseY + 0.02, cz);
-        this.dummy.rotation.set(0, yaw, 0);
-        this.dummy.scale.set(1, 1, 1);
-        this.dummy.updateMatrix();
-        shadowInst.setMatrixAt(idx, this.dummy.matrix);
-
-        this.dummy.position.set(cx, baseY + 0.98, cz);
-        this.dummy.updateMatrix();
-        torsoInst.setMatrixAt(idx, this.dummy.matrix);
-        this.dummy.position.set(cx, baseY + 1.42, cz);
-        this.dummy.updateMatrix();
-        headInst.setMatrixAt(idx, this.dummy.matrix);
-        this.dummy.position.set(cx, baseY + 1.45, cz);
-        this.dummy.updateMatrix();
-        hairInst.setMatrixAt(idx, this.dummy.matrix);
-
-        const rx = Math.cos(yaw) * 0.11;
-        const rz = -Math.sin(yaw) * 0.11;
-        this.dummy.position.set(cx - rx, baseY + 0.37, cz - rz);
-        this.dummy.updateMatrix();
-        legLInst.setMatrixAt(idx, this.dummy.matrix);
-        this.dummy.position.set(cx + rx, baseY + 0.37, cz + rz);
-        this.dummy.updateMatrix();
-        legRInst.setMatrixAt(idx, this.dummy.matrix);
-        this.dummy.position.set(cx - rx, baseY + 0.04, cz - rz);
-        this.dummy.updateMatrix();
-        shoeLInst.setMatrixAt(idx, this.dummy.matrix);
-        this.dummy.position.set(cx + rx, baseY + 0.04, cz + rz);
-        this.dummy.updateMatrix();
-        shoeRInst.setMatrixAt(idx, this.dummy.matrix);
-
-        const ax = Math.cos(yaw) * 0.25;
-        const az = -Math.sin(yaw) * 0.25;
-        this.dummy.position.set(cx - ax, baseY + 0.96, cz - az);
-        this.dummy.updateMatrix();
-        armLInst.setMatrixAt(idx, this.dummy.matrix);
-        this.dummy.position.set(cx + ax, baseY + 0.96, cz + az);
-        this.dummy.updateMatrix();
-        armRInst.setMatrixAt(idx, this.dummy.matrix);
-
-        tint.set(palette[(idx + s) % palette.length]);
-        torsoInst.setColorAt(idx, tint);
+        const charPath = ALL_POLY_CHARACTER_PATHS[idx % ALL_POLY_CHARACTER_PATHS.length];
+        const clip = clips[idx % clips.length];
         idx++;
+        void loadPolyAsset(charPath)
+          .then((tpl) => {
+            const ch = instantiatePolyCharacter(tpl, clip, 0.96, 1.0);
+            ch.group.position.set(cx, 0.05, cz);
+            ch.group.rotation.y = yaw;
+            this.group.add(ch.group);
+            this.polyActors.push({
+              group: ch.group,
+              mixer: ch.mixer,
+              x: cx,
+              z: cz,
+              accum: Math.random() * 0.05,
+            });
+          })
+          .catch(() => { });
       }
     }
 
-    // Remaining crowd at Alun-Alun canopies, Kalimalang & Masjid plaza
-    for (let j = 0; idx < count; j++) {
+    // Open hub visitors (Alun-Alun, Kalimalang & Masjid plaza)
+    for (let j = 0; j < 10; j++) {
       const [hx, hz] = openHubs[j % openHubs.length];
       const ang = (j * 1.9) % (Math.PI * 2);
       const r = 2.6 + (j % 3) * 1.0;
       const cx = hx + Math.cos(ang) * r;
       const cz = hz + Math.sin(ang) * r;
       const yaw = ang + Math.PI;
-      const baseY = -0.35;
-
-      this.dummy.position.set(cx, baseY + 0.02, cz);
-      this.dummy.rotation.set(0, yaw, 0);
-      this.dummy.scale.set(1, 1, 1);
-      this.dummy.updateMatrix();
-      shadowInst.setMatrixAt(idx, this.dummy.matrix);
-
-      this.dummy.position.set(cx, baseY + 0.98, cz);
-      this.dummy.updateMatrix();
-      torsoInst.setMatrixAt(idx, this.dummy.matrix);
-      this.dummy.position.set(cx, baseY + 1.42, cz);
-      this.dummy.updateMatrix();
-      headInst.setMatrixAt(idx, this.dummy.matrix);
-      this.dummy.position.set(cx, baseY + 1.45, cz);
-      this.dummy.updateMatrix();
-      hairInst.setMatrixAt(idx, this.dummy.matrix);
-
-      const rx = Math.cos(yaw) * 0.11;
-      const rz = -Math.sin(yaw) * 0.11;
-      this.dummy.position.set(cx - rx, baseY + 0.37, cz - rz);
-      this.dummy.updateMatrix();
-      legLInst.setMatrixAt(idx, this.dummy.matrix);
-      this.dummy.position.set(cx + rx, baseY + 0.37, cz + rz);
-      this.dummy.updateMatrix();
-      legRInst.setMatrixAt(idx, this.dummy.matrix);
-      this.dummy.position.set(cx - rx, baseY + 0.04, cz - rz);
-      this.dummy.updateMatrix();
-      shoeLInst.setMatrixAt(idx, this.dummy.matrix);
-      this.dummy.position.set(cx + rx, baseY + 0.04, cz + rz);
-      this.dummy.updateMatrix();
-      shoeRInst.setMatrixAt(idx, this.dummy.matrix);
-
-      const ax = Math.cos(yaw) * 0.25;
-      const az = -Math.sin(yaw) * 0.25;
-      this.dummy.position.set(cx - ax, baseY + 0.96, cz - az);
-      this.dummy.updateMatrix();
-      armLInst.setMatrixAt(idx, this.dummy.matrix);
-      this.dummy.position.set(cx + ax, baseY + 0.96, cz + az);
-      this.dummy.updateMatrix();
-      armRInst.setMatrixAt(idx, this.dummy.matrix);
-
-      tint.set(palette[idx % palette.length]);
-      torsoInst.setColorAt(idx, tint);
+      const charPath = ALL_POLY_CHARACTER_PATHS[idx % ALL_POLY_CHARACTER_PATHS.length];
+      const clip = clips[idx % clips.length];
       idx++;
+      void loadPolyAsset(charPath)
+        .then((tpl) => {
+          const ch = instantiatePolyCharacter(tpl, clip, 0.96, 1.0);
+          ch.group.position.set(cx, 0.05, cz);
+          ch.group.rotation.y = yaw;
+          this.group.add(ch.group);
+          this.polyActors.push({
+            group: ch.group,
+            mixer: ch.mixer,
+            x: cx,
+            z: cz,
+            accum: Math.random() * 0.05,
+          });
+        })
+        .catch(() => { });
     }
-
-    for (const m of [
-      torsoInst,
-      headInst,
-      hairInst,
-      legLInst,
-      legRInst,
-      armLInst,
-      armRInst,
-      shoeLInst,
-      shoeRInst,
-      shadowInst,
-    ]) {
-      m.count = idx;
-      m.instanceMatrix.needsUpdate = true;
-    }
-    if (torsoInst.instanceColor) torsoInst.instanceColor.needsUpdate = true;
   }
 
   private initPedestrians(count: number): void {
-    const colors = ['#ffffff', '#f97316', '#0ea5e9', '#10b981', '#eab308', '#e11d48'];
-    const c = new THREE.Color();
     for (let i = 0; i < count; i++) {
       const zone = i % 4;
       const axis: 'x' | 'z' = zone === 0 || zone === 2 || zone === 3 ? 'x' : 'z';
@@ -4237,7 +5251,7 @@ export class FreeRoamWorld {
               : 130 + ((i % 3) - 1) * 2.4;
       const minPos = zone === 3 ? -245 : -240;
       const maxPos = zone === 3 ? -35 : 240;
-      this.peds.push({
+      const ped: FreeRoamPed = {
         axis,
         dir: i % 3 === 0 ? -1 : 1,
         pos: minPos + (i / count) * (maxPos - minPos),
@@ -4249,11 +5263,20 @@ export class FreeRoamWorld {
         dodgeTimer: 0,
         speed: zone === 3 ? 2.6 + (i % 3) * 0.35 : 1.4 + (i % 4) * 0.35,
         phase: i * 1.1,
-      });
-      c.set(colors[i % colors.length]);
-      this.pedTorsoInst.setColorAt(i, c);
+        accum: Math.random() * 0.05,
+      };
+      this.peds.push(ped);
+      const isJogger = zone === 3;
+      const charPath = ALL_POLY_CHARACTER_PATHS[i % ALL_POLY_CHARACTER_PATHS.length];
+      void loadPolyAsset(charPath)
+        .then((tpl) => {
+          const ch = instantiatePolyCharacter(tpl, isJogger ? 'jog' : 'walk', 0.96, isJogger ? 1.15 : 1.0);
+          this.group.add(ch.group);
+          ped.group = ch.group;
+          ped.mixer = ch.mixer;
+        })
+        .catch(() => { });
     }
-    if (this.pedTorsoInst.instanceColor) this.pedTorsoInst.instanceColor.needsUpdate = true;
   }
 
   setWeather(mode: WeatherMode): void {
@@ -4302,22 +5325,41 @@ export class FreeRoamWorld {
       w.cooldown = 0;
       w.scatterTimer = 0;
     }
+    for (const eg of this.easterEggs) {
+      eg.cooldown = 0;
+      eg.alertTimer = 0;
+      eg.discovered = false;
+    }
   }
 
-  ringBell(px: number, pz: number, playerOnFlyover = false): number {
+  ringBell(
+    px: number,
+    pz: number,
+    playerOnFlyover = false
+  ): { reacted: number; telolet: boolean } {
     let reacted = 0;
+    let telolet = false;
     for (const v of this.vehicles) {
       const vOnFly = Math.abs(v.fixedCoord - FLYOVER_X) < 10 && v.axis === 'z';
       if (vOnFly !== playerOnFlyover) continue;
       const vLat = v.fixedCoord + v.latShift;
       const vx = v.axis === 'x' ? v.pos : vLat;
       const vz = v.axis === 'z' ? v.pos : vLat;
-      if (Math.hypot(vx - px, vz - pz) < 34) {
+      if (Math.hypot(vx - px, vz - pz) < 36) {
+        if (v.variant === 'transpatriot' || v.variant === 'truk') {
+          telolet = true;
+        }
         const pLat = v.axis === 'z' ? px : pz;
         const away = vLat >= pLat ? 1 : -1;
         v.dodgeOffset = away * 2.2;
         v.dodgeTimer = 2.4;
         if (v.ngetem) v.ngetemTimer = 0;
+        reacted++;
+      }
+    }
+    for (const po of this.pakOgahList) {
+      if (Math.hypot(po.x - px, po.z - pz) < 28) {
+        po.waveTimer = 3.0;
         reacted++;
       }
     }
@@ -4338,10 +5380,18 @@ export class FreeRoamWorld {
         reacted++;
       }
     }
-    return reacted;
+    for (const eg of this.easterEggs) {
+      if (Math.hypot(eg.x - px, eg.z - pz) < 30) {
+        eg.alertTimer = 4.0;
+        reacted++;
+      }
+    }
+    return { reacted, telolet };
   }
 
-  update(dt: number, elapsed: number): void {
+  update(dt: number, elapsed: number, viewX = 0, viewZ = 0, cullDist = 120): void {
+    const cullSq = cullDist * cullDist;
+    const midSq = 45 * 45;
     this.waterMat.uniforms.uTime.value = elapsed;
 
     // Color-Kinetic Pyramid LEDs
@@ -4366,28 +5416,87 @@ export class FreeRoamWorld {
       tr.group.position.x = tr.x;
     }
 
-    // Circling morning birds
-    for (let i = 0; i < this.birdSeeds.length; i++) {
-      const b = this.birdSeeds[i];
-      const ang = elapsed * b.speed + b.phase;
-      const bx = b.cx + Math.cos(ang) * b.radius;
-      const bz = b.cz + Math.sin(ang) * b.radius;
-      const by = b.y + Math.sin(elapsed * 1.4 + b.phase) * 1.2;
-      const flap = Math.sin(elapsed * 9.5 + b.phase) * 0.55;
-      const yaw = -ang;
+    // KRL Commuter Line Bekasi + Automated Railway Crossings
+    if (this.krlTrain) {
+      if (this.krlTrain.waitTimer > 0) {
+        this.krlTrain.waitTimer = Math.max(0, this.krlTrain.waitTimer - dt);
+      } else {
+        this.krlTrain.x += this.krlTrain.dir * this.krlTrain.speed * dt;
+        if (this.krlTrain.x > 410) {
+          this.krlTrain.dir = -1;
+          this.krlTrain.waitTimer = 6.0;
+        } else if (this.krlTrain.x < -310) {
+          this.krlTrain.dir = 1;
+          this.krlTrain.waitTimer = 6.0;
+        }
+        this.krlTrain.group.position.x = this.krlTrain.x;
+      }
 
-      this.dummy.position.set(bx, by, bz);
-      this.dummy.rotation.set(0, yaw, flap);
-      this.dummy.scale.set(1, 1, 1);
-      this.dummy.updateMatrix();
-      this.birdRightInst.setMatrixAt(i, this.dummy.matrix);
-
-      this.dummy.rotation.set(0, yaw + Math.PI, flap);
-      this.dummy.updateMatrix();
-      this.birdLeftInst.setMatrixAt(i, this.dummy.matrix);
+      const blink = Math.sin(elapsed * 14) > 0;
+      for (const rc of this.railCrossings) {
+        const nearKrl = Math.abs(this.krlTrain.x - rc.x) < 115 && this.krlTrain.waitTimer <= 0;
+        rc.closed = nearKrl;
+        const targetRot = nearKrl ? 0 : Math.PI * 0.42;
+        for (const arm of rc.arms) {
+          arm.rotation.z += (targetRot - arm.rotation.z) * Math.min(1, 5 * dt);
+        }
+        for (const lm of rc.lampMats) {
+          lm.color.setHex(nearKrl && blink ? 0xef4444 : 0x450a0a);
+        }
+      }
     }
-    this.birdLeftInst.instanceMatrix.needsUpdate = true;
-    this.birdRightInst.instanceMatrix.needsUpdate = true;
+
+    // Sate Madura grill smoke puffs
+    for (const sp of this.smokePuffs) {
+      const cyc = (elapsed * 0.55 + sp.phase) % 1;
+      sp.mesh.position.set(
+        sp.baseX + Math.sin(elapsed * 2.5 + sp.phase) * 0.25,
+        sp.baseY + cyc * 2.6,
+        sp.baseZ + Math.cos(elapsed * 2.1 + sp.phase) * 0.2
+      );
+      sp.mesh.scale.setScalar(0.6 + cyc * 1.4);
+    }
+
+    // Pak Ogah waving at U-Turns (distance culled & throttled)
+    for (const po of this.pakOgahList) {
+      if (po.waveTimer > 0) po.waveTimer = Math.max(0, po.waveTimer - dt);
+      const dx = po.x - viewX;
+      const dz = po.z - viewZ;
+      const dSq = dx * dx + dz * dz;
+      const vis = dSq <= cullSq;
+      if (po.group) po.group.visible = vis;
+      if (vis && po.mixer) {
+        const rate = po.waveTimer > 0 ? 2.2 : 1.0;
+        if (dSq > midSq) {
+          po.accum += dt * rate;
+          if (po.accum >= 0.05) {
+            po.mixer.update(po.accum);
+            po.accum = 0;
+          }
+        } else {
+          po.mixer.update(dt * rate);
+        }
+      }
+    }
+
+    // Senam Aerobik CFD Alun-Alun (distance culled & throttled)
+    if (this.cfdGroup && this.cfdGroup.visible) {
+      const cdx = -140 - viewX;
+      const cdz = 156 - viewZ;
+      const cdSq = cdx * cdx + cdz * cdz;
+      const cfdCull = cullDist + 35;
+      if (cdSq <= cfdCull * cfdCull) {
+        if (cdSq > midSq) {
+          this.cfdAccum += dt;
+          if (this.cfdAccum >= 0.05) {
+            for (const m of this.cfdMixers) m.update(this.cfdAccum);
+            this.cfdAccum = 0;
+          }
+        } else {
+          for (const m of this.cfdMixers) m.update(dt);
+        }
+      }
+    }
 
     // Kalimalang Anglers (bobber, ripple, subtle rod tug)
     for (const a of this.anglers) {
@@ -4396,6 +5505,26 @@ export class FreeRoamWorld {
       a.bobber.position.y = -0.55 + Math.sin(elapsed * 2.8 + a.phase) * 0.035 - nibble * 0.05;
       const rScale = 0.7 + 0.6 * ((elapsed * 0.75 + a.phase) % 1);
       a.ripple.scale.set(rScale, 1, rScale);
+    }
+
+    for (const actor of this.polyActors) {
+      const dx = actor.x - viewX;
+      const dz = actor.z - viewZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > cullSq) {
+        actor.group.visible = false;
+        continue;
+      }
+      actor.group.visible = true;
+      if (dSq > midSq) {
+        actor.accum += dt;
+        if (actor.accum >= 0.05) {
+          actor.mixer.update(actor.accum);
+          actor.accum = 0;
+        }
+      } else {
+        actor.mixer.update(dt);
+      }
     }
 
     // Moving Kalimalang Watercraft (Speed Boats, Banana Boat, Kapal Wisata)
@@ -4559,16 +5688,81 @@ export class FreeRoamWorld {
       w.phase += w.speed * mult * dt;
       const ang = w.phase;
       w.x = w.baseX + Math.cos(ang) * w.radius;
-      w.z = w.baseZ + Math.sin(ang) * (w.kind === 'biawak' ? 2.5 : w.radius * 0.72);
-      const wy = getForestTerrainY(w.x, w.z);
-      const yaw = Math.atan2(-Math.sin(ang) * w.radius, Math.cos(ang) * (w.kind === 'biawak' ? 2.5 : w.radius * 0.72));
-      const hop = w.kind === 'monyet' ? Math.abs(Math.sin(w.phase * 3.5)) * 0.35 : 0;
-      w.group.position.set(w.x, wy + hop, w.z);
-      w.group.rotation.y = yaw;
+      w.z = w.baseZ + Math.sin(ang) * (w.kind === 'buaya' ? 2.5 : w.radius * 0.72);
+      const wy = isInForest(w.x, w.z) ? getForestTerrainY(w.x, w.z) : 0.05;
+      const yaw = Math.atan2(
+        -Math.sin(ang) * w.radius,
+        Math.cos(ang) * (w.kind === 'buaya' ? 2.5 : w.radius * 0.72)
+      );
+      const hop =
+        w.kind === 'ayam'
+          ? Math.abs(Math.sin(w.phase * 5.2)) * 0.09
+          : w.kind === 'kucing' || w.kind === 'anjing'
+            ? Math.abs(Math.sin(w.phase * 4.2)) * 0.05
+            : 0;
+      const dxw = w.x - viewX;
+      const dzw = w.z - viewZ;
+      const visW = dxw * dxw + dzw * dzw <= cullSq;
+      w.group.visible = visW;
+      if (visW) {
+        w.group.position.set(w.x, wy + hop, w.z);
+        w.group.rotation.y = yaw;
+        w.group.rotation.z = Math.sin(w.phase * 6) * (w.kind === 'buaya' ? 0.025 : 0.06);
+      }
+    }
 
-      const legSwing = Math.sin(w.phase * 4.5) * 0.48;
-      for (let li = 0; li < w.legs.length; li++) {
-        w.legs[li].rotation.x = li % 2 === 0 ? legSwing : -legSwing;
+    // Update Forest Easter Eggs (Bigfoot, Pocong, Kuntilanak)
+    for (const eg of this.easterEggs) {
+      if (eg.cooldown > 0) eg.cooldown = Math.max(0, eg.cooldown - dt);
+      if (eg.alertTimer > 0) eg.alertTimer = Math.max(0, eg.alertTimer - dt);
+      const alertMult = eg.alertTimer > 0 ? 1.75 : 1.0;
+      eg.phase += dt * alertMult;
+
+      if (eg.kind === 'bigfoot') {
+        const patrol = Math.sin(eg.phase * 0.45);
+        const velSign = Math.cos(eg.phase * 0.45) >= 0 ? 1 : -1;
+        eg.x = eg.baseX + Math.sin(eg.phase * 0.22) * 2.2;
+        eg.z = eg.baseZ + patrol * 10;
+        const wy = getForestTerrainY(eg.x, eg.z);
+        eg.group.position.set(eg.x, wy, eg.z);
+        eg.group.rotation.y = eg.alertTimer > 0 ? Math.PI * 0.5 : velSign > 0 ? 0 : Math.PI;
+        const stride = Math.sin(eg.phase * 3.8) * 0.52;
+        if (eg.limbs.length >= 4) {
+          if (eg.alertTimer > 0) {
+            eg.limbs[0].rotation.x = -2.45 + Math.sin(eg.phase * 10) * 0.35;
+            eg.limbs[1].rotation.x = -2.45 - Math.sin(eg.phase * 10) * 0.35;
+            eg.limbs[2].rotation.x = 0;
+            eg.limbs[3].rotation.x = 0;
+          } else {
+            eg.limbs[0].rotation.x = stride;
+            eg.limbs[1].rotation.x = -stride;
+            eg.limbs[2].rotation.x = -stride;
+            eg.limbs[3].rotation.x = stride;
+          }
+        }
+      } else if (eg.kind === 'pocong') {
+        const hopCycle = eg.phase * 3.8;
+        const hop = Math.abs(Math.sin(hopCycle)) * (eg.alertTimer > 0 ? 0.72 : 0.54);
+        eg.x = eg.baseX + Math.cos(eg.phase * 0.6) * 3.8;
+        eg.z = eg.baseZ + Math.sin(eg.phase * 0.6) * 3.8;
+        const wy = getForestTerrainY(eg.x, eg.z);
+        eg.group.position.set(eg.x, wy + hop, eg.z);
+        eg.group.rotation.y = Math.atan2(-Math.sin(eg.phase * 0.6), Math.cos(eg.phase * 0.6));
+        eg.group.rotation.z = Math.sin(hopCycle) * 0.14;
+      } else {
+        const hover = 0.85 + (eg.alertTimer > 0 ? 0.35 : 0) + Math.sin(eg.phase * 1.9) * 0.36;
+        eg.x = eg.baseX + Math.sin(eg.phase * 0.5) * 4.5;
+        eg.z = eg.baseZ + Math.sin(eg.phase) * 2.5;
+        const wy = getForestTerrainY(eg.x, eg.z);
+        eg.group.position.set(eg.x, wy + hover, eg.z);
+        eg.group.rotation.y = Math.atan2(
+          Math.cos(eg.phase * 0.5) * 4.5 * 0.5,
+          Math.cos(eg.phase) * 2.5
+        );
+        if (eg.limbs.length >= 2) {
+          eg.limbs[0].rotation.x = -1.35 + Math.sin(eg.phase * 2.6) * 0.22;
+          eg.limbs[1].rotation.x = -1.35 - Math.sin(eg.phase * 2.6) * 0.22;
+        }
       }
     }
 
@@ -4595,59 +5789,31 @@ export class FreeRoamWorld {
         Math.abs(wz - 260) < 9;
       const pedBaseY = inCrossing ? 0.05 : 0.22;
       const yaw = p.axis === 'x' ? (p.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : p.dir > 0 ? 0 : Math.PI;
-      const bob = Math.abs(Math.sin(p.phase)) * 0.03;
-      const swing = Math.sin(p.phase) * 0.42;
 
-      this.dummy.position.set(wx, pedBaseY + 0.02, wz);
-      this.dummy.rotation.set(0, yaw, 0);
-      this.dummy.scale.set(1, 1, 1);
-      this.dummy.updateMatrix();
-      this.pedShadowInst.setMatrixAt(i, this.dummy.matrix);
-
-      this.dummy.position.set(wx, pedBaseY + 1.0 + bob, wz);
-      this.dummy.updateMatrix();
-      this.pedTorsoInst.setMatrixAt(i, this.dummy.matrix);
-
-      this.dummy.position.set(wx, pedBaseY + 1.44 + bob, wz);
-      this.dummy.updateMatrix();
-      this.pedHeadInst.setMatrixAt(i, this.dummy.matrix);
-
-      const rx = Math.cos(yaw) * 0.11;
-      const rz = -Math.sin(yaw) * 0.11;
-      this.dummy.position.set(wx - rx, pedBaseY + 0.72 + bob, wz - rz);
-      this.dummy.rotation.set(swing, yaw, 0);
-      this.dummy.updateMatrix();
-      this.pedLegLInst.setMatrixAt(i, this.dummy.matrix);
-      this.pedShoeLInst.setMatrixAt(i, this.dummy.matrix);
-
-      this.dummy.position.set(wx + rx, pedBaseY + 0.72 + bob, wz + rz);
-      this.dummy.rotation.set(-swing, yaw, 0);
-      this.dummy.updateMatrix();
-      this.pedLegRInst.setMatrixAt(i, this.dummy.matrix);
-      this.pedShoeRInst.setMatrixAt(i, this.dummy.matrix);
-
-      const ax = Math.cos(yaw) * 0.25;
-      const az = -Math.sin(yaw) * 0.25;
-      this.dummy.position.set(wx - ax, pedBaseY + 1.2 + bob, wz - az);
-      this.dummy.rotation.set(-swing * 0.75, yaw, 0);
-      this.dummy.updateMatrix();
-      this.pedArmLInst.setMatrixAt(i, this.dummy.matrix);
-
-      this.dummy.position.set(wx + ax, pedBaseY + 1.2 + bob, wz + az);
-      this.dummy.rotation.set(swing * 0.75, yaw, 0);
-      this.dummy.updateMatrix();
-      this.pedArmRInst.setMatrixAt(i, this.dummy.matrix);
+      const dxp = wx - viewX;
+      const dzp = wz - viewZ;
+      const dSqP = dxp * dxp + dzp * dzp;
+      if (dSqP > cullSq) {
+        if (p.group) p.group.visible = false;
+        continue;
+      }
+      if (p.group) {
+        p.group.visible = true;
+        p.group.position.set(wx, pedBaseY, wz);
+        p.group.rotation.y = yaw;
+      }
+      if (p.mixer) {
+        if (dSqP > midSq) {
+          p.accum += dt;
+          if (p.accum >= 0.05) {
+            p.mixer.update(p.accum);
+            p.accum = 0;
+          }
+        } else {
+          p.mixer.update(dt);
+        }
+      }
     }
-
-    this.pedTorsoInst.instanceMatrix.needsUpdate = true;
-    this.pedHeadInst.instanceMatrix.needsUpdate = true;
-    this.pedLegLInst.instanceMatrix.needsUpdate = true;
-    this.pedLegRInst.instanceMatrix.needsUpdate = true;
-    this.pedArmLInst.instanceMatrix.needsUpdate = true;
-    this.pedArmRInst.instanceMatrix.needsUpdate = true;
-    this.pedShoeLInst.instanceMatrix.needsUpdate = true;
-    this.pedShoeRInst.instanceMatrix.needsUpdate = true;
-    this.pedShadowInst.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -4736,6 +5902,7 @@ export class FreeRoamSimulation {
   private splashCooldown = 0;
   private segmentCooldown = 0;
   private missionIndex = 0;
+  private trainAlertCooldown = 0;
 
   constructor(bikeType: BikeType = 'roadbike') {
     this.player = this.makeInitialPlayer(bikeType);
@@ -5160,6 +6327,7 @@ export class FreeRoamSimulation {
     if (this.coffeeBuffTimer > 0) this.coffeeBuffTimer = Math.max(0, this.coffeeBuffTimer - dt);
     if (this.poseTimer > 0) this.poseTimer = Math.max(0, this.poseTimer - dt);
     if (this.segmentCooldown > 0) this.segmentCooldown = Math.max(0, this.segmentCooldown - dt);
+    if (this.trainAlertCooldown > 0) this.trainAlertCooldown = Math.max(0, this.trainAlertCooldown - dt);
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - dt);
       if (this.comboTimer === 0) {
@@ -5203,8 +6371,11 @@ export class FreeRoamSimulation {
 
     if (input.bell && r.bellCooldown <= 0) {
       r.bellCooldown = 0.6;
-      const reacted = world.ringBell(this.x, this.z, this.onFlyover);
+      const { reacted, telolet } = world.ringBell(this.x, this.z, this.onFlyover);
       callbacks.onBell(reacted);
+      if (telolet) {
+        callbacks.onTelolet?.();
+      }
 
       if (this.coffeeCooldown <= 0) {
         for (const cz of world.coffeeZones) {
@@ -5472,6 +6643,8 @@ export class FreeRoamSimulation {
       const dh = getBridgeHeight(this.z + fwdZ * dz) - getBridgeHeight(this.z - fwdZ * dz);
       this.pitchSlope = dh / (2 * dz);
     } else if (isOnForestBridge(this.x, this.z)) {
+      const bz = this.z < 0 ? -215 : 205;
+      this.z = THREE.MathUtils.clamp(this.z, bz - 2.75, bz + 2.75);
       this.y = getForestBridgeY(this.x, this.z);
       const d = 0.5;
       const dh =
@@ -5608,6 +6781,33 @@ export class FreeRoamSimulation {
             r.wobbleTimer = 0.45;
             callbacks.onWildlifeHit(w.label);
           }
+        }
+      }
+    }
+
+    // KRL Crossing Warning Bell
+    if (!this.onFlyover && this.trainAlertCooldown <= 0) {
+      for (const rc of world.getActiveCrossings()) {
+        if (rc.closed && Math.hypot(this.x - rc.x, this.z - rc.z) < 48) {
+          this.trainAlertCooldown = 4.5;
+          callbacks.onTrainCrossing?.();
+          break;
+        }
+      }
+    }
+
+    // Forest Easter Eggs (Bigfoot, Pocong, Kuntilanak)
+    if (isInForest(this.x, this.z)) {
+      for (const eg of world.easterEggs) {
+        if (eg.cooldown <= 0 && Math.hypot(this.x - eg.x, this.z - eg.z) < 20) {
+          eg.cooldown = 16.0;
+          eg.alertTimer = 4.5;
+          const firstTime = !eg.discovered;
+          eg.discovered = true;
+          r.stamina = Math.min(1, r.stamina + 0.35);
+          r.boostTimer = Math.max(r.boostTimer, 2.4);
+          const foundCount = world.easterEggs.filter((item) => item.discovered).length;
+          callbacks.onEasterEggSpot?.(eg.kind, eg.label, foundCount, world.easterEggs.length, firstTime);
         }
       }
     }

@@ -5,7 +5,17 @@ export type GamePhase = 'title' | 'garage' | 'countdown' | 'racing' | 'paused' |
 export type CameraMode = 'chase' | 'low' | 'helmet';
 export type WeatherMode = 'cerah' | 'gerimis';
 export type TimeOfDay = 'pagi' | 'sore' | 'malam';
+export type QualityPreset = 'ringan' | 'standar' | 'tinggi';
 export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel';
+export type CyclistId =
+  | 'cyclist-1'
+  | 'cyclist-2'
+  | 'cyclist-3'
+  | 'cyclist-4'
+  | 'cyclist-female-1'
+  | 'cyclist-female-2'
+  | 'cyclist-female-3'
+  | 'cyclist-female-4';
 
 export interface RaceStats {
   distanceKm: number;
@@ -79,6 +89,7 @@ export interface RacerState {
   isAnomaly?: boolean;
   isAnomalyVest?: boolean;
   bikeType: BikeType;
+  cyclistId?: CyclistId;
   jerseyColor: string;
   accentColor: string;
   totalS: number;

@@ -7,6 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 import { AnomalyCyclist, AnomalyPeloton, LongAnomalyBike, TallAnomalyBike } from './anomaly';
 import { ProceduralAudio } from './audio';
+import { loadBikeTemplates } from './bikeModels';
 import { buildCity } from './city';
 import { CyclistMesh, WalkingRiderMesh } from './cyclist';
 import { StreetEvents } from './events';
@@ -26,13 +27,65 @@ import {
   PublicRoomInfo,
   RemotePlayerState,
 } from './multiplayer';
+import { ALL_CYCLIST_IDS, ALL_POLY_ASSET_PATHS, preloadPolyAssets } from './polyMollyAssets';
 import { createInitialRacers, RaceCallbacks, RaceSimulation } from './race';
 import { CityTrack } from './track';
 import { CityLife } from './traffic';
-import { BikeType, CameraMode, GameMode, GamePhase, RacerState, SaveData, TimeOfDay, TrackSample } from './types';
+import {
+  BikeType,
+  CameraMode,
+  CyclistId,
+  GameMode,
+  GamePhase,
+  QualityPreset,
+  RacerState,
+  SaveData,
+  TimeOfDay,
+  TrackSample,
+} from './types';
 import { setVehicleNightMode } from './vehicles';
 
 const SAVE_KEY = 'tibatiba_cyc_save_v1';
+const CYCLIST_SAVE_KEY = 'tibatiba_cyclist_v1';
+const QUALITY_SAVE_KEY = 'tibatiba_quality_v1';
+
+function loadQualityPreset(isMobile: boolean): QualityPreset {
+  try {
+    const raw = localStorage.getItem(QUALITY_SAVE_KEY);
+    if (raw === 'ringan' || raw === 'standar' || raw === 'tinggi') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return isMobile ? 'ringan' : 'standar';
+}
+
+function saveQualityPreset(preset: QualityPreset): void {
+  try {
+    localStorage.setItem(QUALITY_SAVE_KEY, preset);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadSelectedCyclist(): CyclistId {
+  try {
+    const raw = localStorage.getItem(CYCLIST_SAVE_KEY);
+    if (raw && (ALL_CYCLIST_IDS as readonly string[]).includes(raw)) {
+      return raw as CyclistId;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'cyclist-1';
+}
+
+function saveSelectedCyclist(id: CyclistId): void {
+  try {
+    localStorage.setItem(CYCLIST_SAVE_KEY, id);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadSave(): SaveData {
   try {
@@ -166,7 +219,7 @@ function main(): void {
     65,
     window.innerWidth / window.innerHeight,
     0.3,
-    2600
+    1200
   );
 
   const composer = new EffectComposer(renderer);
@@ -212,8 +265,9 @@ function main(): void {
   );
 
   let selectedBike: BikeType = 'roadbike';
+  let selectedCyclist: CyclistId = loadSelectedCyclist();
   let gameMode: GameMode = 'race';
-  let racers = createInitialRacers(selectedBike);
+  let racers = createInitialRacers(selectedBike, selectedCyclist);
   const cyclistMeshes = racers.map((r) => new CyclistMesh(raceWorldGroup, r));
   let player = racers.find((r) => r.isPlayer)!;
   let finishModalTimer: number | null = null;
@@ -281,6 +335,7 @@ function main(): void {
         wheelieAngle: 0,
         skidAngle: 0,
         bikeType: selectedBike,
+        cyclistId: selectedCyclist,
         onFoot: false,
         bikeX: 0,
         bikeY: 0,
@@ -305,6 +360,7 @@ function main(): void {
       wheelieAngle: s.player.wheelieAngle,
       skidAngle: s.player.skidAngle,
       bikeType: s.player.bikeType,
+      cyclistId: selectedCyclist,
       onFoot: s.onFoot,
       bikeX: s.bikeX,
       bikeY: s.bikeY,
@@ -354,6 +410,11 @@ function main(): void {
           existing.racerState.bikeType = p.bikeType;
           existing.cyclist.setBikeType(p.bikeType);
         }
+        if (p.cyclistId && existing.racerState.cyclistId !== p.cyclistId) {
+          existing.racerState.cyclistId = p.cyclistId;
+          existing.cyclist.setCyclistId(p.cyclistId);
+          existing.walker.setCyclistId(p.cyclistId);
+        }
         continue;
       }
 
@@ -362,6 +423,7 @@ function main(): void {
         name: p.name,
         isPlayer: false,
         bikeType: p.bikeType,
+        cyclistId: p.cyclistId ?? 'cyclist-1',
         jerseyColor: p.jerseyColor,
         accentColor: p.accentColor,
         totalS: 0,
@@ -563,7 +625,65 @@ function main(): void {
 
   hud.initMinimap(track, racers);
   hud.setMode('race');
-  hud.hideLoading();
+
+  const isMobileTouch = (): boolean =>
+    window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+
+  let qualityPreset: QualityPreset = loadQualityPreset(isMobileTouch());
+  let cullDist = qualityPreset === 'ringan' ? 75 : qualityPreset === 'standar' ? 120 : 160;
+
+  const applyQualityPreset = (preset: QualityPreset): void => {
+    qualityPreset = preset;
+    saveQualityPreset(preset);
+    cullDist = preset === 'ringan' ? 75 : preset === 'standar' ? 120 : 160;
+    const maxDpr = preset === 'ringan' ? 1.0 : preset === 'standar' ? 1.35 : 1.5;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    document.querySelectorAll<HTMLButtonElement>('#quality-picker .quality-opt').forEach((el) => {
+      el.classList.toggle('active', el.dataset.quality === preset);
+    });
+  };
+  applyQualityPreset(qualityPreset);
+
+  document.querySelectorAll<HTMLButtonElement>('#quality-picker .quality-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const q = btn.dataset.quality as QualityPreset | undefined;
+      if (q === 'ringan' || q === 'standar' || q === 'tinggi') {
+        applyQualityPreset(q);
+      }
+    });
+  });
+
+  const renderScene = (): void => {
+    const useBloom =
+      qualityPreset === 'tinggi' || (qualityPreset === 'standar' && timeOfDay === 'malam');
+    if (useBloom) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
+  };
+
+  hud.setLoadingProgress(0, 'Menyiapkan aset 3D...');
+  void Promise.all([
+    loadBikeTemplates().catch(() => null),
+    preloadPolyAssets(ALL_POLY_ASSET_PATHS, (done, total) => {
+      const pct = total > 0 ? Math.round((done / total) * 92) : 92;
+      hud.setLoadingProgress(pct, `Memuat aset 3D (${done}/${total})...`);
+    }),
+  ]).then(() => {
+    hud.setLoadingProgress(96, 'Menyiapkan shader GPU...');
+    requestAnimationFrame(() => {
+      try {
+        renderer.compile(scene, camera);
+      } catch {
+        // ignore compile errors on older drivers
+      }
+      hud.setLoadingProgress(100, 'Siap gowes!');
+      hud.hideLoading();
+    });
+  });
 
   const infoModal = document.getElementById('info-modal');
   const openInfoModal = (): void => {
@@ -572,9 +692,6 @@ function main(): void {
   const closeInfoModal = (): void => {
     if (infoModal) infoModal.hidden = true;
   };
-
-  const isMobileTouch = (): boolean =>
-    window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
   const tryLockLandscape = (): void => {
     if (!isMobileTouch()) return;
@@ -634,6 +751,7 @@ function main(): void {
     freeRoamWorld.setWeather(weather.mode);
     freeRoamWorld.setTimeOfDay(timeOfDay);
     freeRoamSim = new FreeRoamSimulation(selectedBike);
+    freeRoamSim.player.cyclistId = selectedCyclist;
     freeRoamPlayerMesh = new CyclistMesh(freeRoamWorld.group, freeRoamSim.player);
     freeRoamPlayerMesh.setHeadlightActive(timeOfDay === 'malam');
     freeRoamWalkerMesh = new WalkingRiderMesh(freeRoamWorld.group, freeRoamSim.player);
@@ -688,8 +806,11 @@ function main(): void {
       if (freeRoamWorld) freeRoamWorld.group.visible = true;
       if (freeRoamSim && freeRoamPlayerMesh) {
         freeRoamSim.player.bikeType = selectedBike;
+        freeRoamSim.player.cyclistId = selectedCyclist;
         freeRoamSim.stats.bikeType = selectedBike;
         freeRoamPlayerMesh.setBikeType(selectedBike);
+        freeRoamPlayerMesh.setCyclistId(selectedCyclist);
+        freeRoamWalkerMesh?.setCyclistId(selectedCyclist);
       }
       updateRoamNetUI();
     } else {
@@ -715,16 +836,23 @@ function main(): void {
     audio.unlock();
     phase = 'garage';
     player.bikeType = selectedBike;
+    player.cyclistId = selectedCyclist;
     cyclistMeshes.forEach((m, i) => {
       m.root.visible = racers[i].isPlayer;
-      if (racers[i].isPlayer) m.setBikeType(selectedBike);
+      if (racers[i].isPlayer) {
+        m.setBikeType(selectedBike);
+        m.setCyclistId(selectedCyclist);
+      }
     });
     if (freeRoamSim && freeRoamPlayerMesh) {
       freeRoamSim.player.bikeType = selectedBike;
+      freeRoamSim.player.cyclistId = selectedCyclist;
       freeRoamPlayerMesh.setBikeType(selectedBike);
+      freeRoamPlayerMesh.setCyclistId(selectedCyclist);
       freeRoamPlayerMesh.setRiderVisible(true);
     }
     if (freeRoamWalkerMesh) {
+      freeRoamWalkerMesh.setCyclistId(selectedCyclist);
       freeRoamWalkerMesh.root.visible = false;
     }
     hud.setDismounted(false);
@@ -940,9 +1068,12 @@ function main(): void {
       return;
     }
 
-    racers = createInitialRacers(selectedBike);
+    racers = createInitialRacers(selectedBike, selectedCyclist);
     player = racers.find((r) => r.isPlayer)!;
-    cyclistMeshes.forEach((m, i) => m.setBikeType(racers[i].bikeType));
+    cyclistMeshes.forEach((m, i) => {
+      m.setBikeType(racers[i].bikeType);
+      if (racers[i].cyclistId) m.setCyclistId(racers[i].cyclistId);
+    });
     sim.reset(selectedBike);
     cityLife.reset();
     anomaly.reset();
@@ -1139,6 +1270,30 @@ function main(): void {
 
   window.addEventListener('beforeunload', () => {
     multiplayer.leave();
+  });
+
+  const syncCyclistPickerUI = (): void => {
+    document.querySelectorAll<HTMLButtonElement>('#cyclist-picker .cyclist-opt').forEach((el) => {
+      el.classList.toggle('active', el.dataset.cyclist === selectedCyclist);
+    });
+  };
+  syncCyclistPickerUI();
+
+  document.querySelectorAll<HTMLButtonElement>('#cyclist-picker .cyclist-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cid = btn.dataset.cyclist as CyclistId | undefined;
+      if (!cid || !(ALL_CYCLIST_IDS as readonly string[]).includes(cid)) return;
+      selectedCyclist = cid;
+      saveSelectedCyclist(cid);
+      player.cyclistId = cid;
+      cyclistMeshes[player.id]?.setCyclistId(cid);
+      if (freeRoamSim && freeRoamPlayerMesh) {
+        freeRoamSim.player.cyclistId = cid;
+        freeRoamPlayerMesh.setCyclistId(cid);
+      }
+      freeRoamWalkerMesh?.setCyclistId(cid);
+      syncCyclistPickerUI();
+    });
   });
 
   document.querySelectorAll<HTMLButtonElement>('#bike-picker .bike-opt').forEach((btn) => {
@@ -1541,6 +1696,26 @@ function main(): void {
       audio.playSplash();
       hud.showToast(isMud ? '💦 Cipratan Lumpur Trail!' : '💦 Terjang Sungai Hutan Kota!', 1.3);
     },
+    onEasterEggSpot: (kind, label, foundCount, total, firstTime) => {
+      audio.playEasterEggSound(kind);
+      const icon = kind === 'bigfoot' ? '🦶' : '👻';
+      const action =
+        kind === 'bigfoot'
+          ? 'Awas ketabrak!'
+          : kind === 'pocong'
+            ? 'Lompat-lompat di semak!'
+            : 'Melayang di tepi sungai!';
+      const tag = firstTime ? `EASTER EGG ${foundCount}/${total}` : 'EASTER EGG';
+      hud.showToast(`${icon} ${tag}: ${label}! ${action} +Boost`, 3.0);
+    },
+    onTelolet: () => {
+      audio.playTelolet();
+      hud.showToast('🎺 OM TELOLET OM!! Bus/Truk Bekasi Membalas!', 2.2);
+    },
+    onTrainCrossing: () => {
+      audio.playTrainCrossingBell();
+      hud.showToast('🚆 Hati-hati! KRL Commuter Line Bekasi Melintas!', 2.2);
+    },
   };
 
   let prevTime = performance.now();
@@ -1563,7 +1738,7 @@ function main(): void {
       }
       audio.updateRace(0, false, false, false, false, dt);
       audio.updateFreeRoamAmbience(false, false, false, false, 0, dt, false);
-      composer.render();
+      renderScene();
       return;
     }
 
@@ -1572,7 +1747,7 @@ function main(): void {
     weather.update(dt, camera.position);
 
     if (gameMode === 'freeroam' && freeRoamWorld && freeRoamSim && freeRoamPlayerMesh) {
-      freeRoamWorld.update(dt, elapsed);
+      freeRoamWorld.update(dt, elapsed, camera.position.x, camera.position.z, cullDist);
       streetEvents.updateParticles(dt);
 
       if (phase === 'racing') {
@@ -1714,15 +1889,15 @@ function main(): void {
         camera.updateProjectionMatrix();
       }
 
-      composer.render();
+      renderScene();
       return;
     }
 
     track.boostMat.uniforms.uTime.value = elapsed;
 
     // Update live Indonesian morning traffic, animated Bekasi city, sidewalk pedestrians & street events
-    city.update(dt, elapsed);
-    cityLife.update(dt, track, elapsed);
+    city.update(dt, elapsed, camera.position.x, camera.position.z, cullDist);
+    cityLife.update(dt, track, elapsed, camera.position.x, camera.position.z, cullDist);
     streetEvents.update(
       dt,
       player,
@@ -1752,7 +1927,10 @@ function main(): void {
           hud.showToast('✨ Lompati Lubang!  +Boost', 1.4);
         },
       },
-      phase === 'racing'
+      phase === 'racing',
+      camera.position.x,
+      camera.position.z,
+      cullDist
     );
 
     if (phase === 'countdown') {
@@ -1895,7 +2073,7 @@ function main(): void {
       camera.updateProjectionMatrix();
     }
 
-    composer.render();
+    renderScene();
   };
 
   requestAnimationFrame(animate);

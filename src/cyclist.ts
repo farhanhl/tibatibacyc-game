@@ -8,7 +8,17 @@ import {
   instantiateBikeModel,
   loadBikeTemplates,
 } from './bikeModels';
-import { BikeType, RacerState, TrackSample } from './types';
+import {
+  ALL_CYCLIST_IDS,
+  extractPolyMixamoRig,
+  instantiatePolyCharacter,
+  loadPolyAsset,
+  POLY_CYCLISTS,
+  PolyCharacterInstance,
+  PolyMixamoRig,
+  posePolyRiderOnTwoWheeler,
+} from './polyMollyAssets';
+import { BikeType, CyclistId, RacerState, TrackSample } from './types';
 
 // Shared geometries across all 8 cyclists
 const WHEEL_GEO = new THREE.TorusGeometry(0.42, 0.048, 8, 22);
@@ -131,6 +141,11 @@ const _hand = new THREE.Vector3();
 const _mid = new THREE.Vector3();
 const _seg = new THREE.Vector3();
 const _invTorso = new THREE.Matrix4();
+const _ikSeat = new THREE.Vector3();
+const _ikGripL = new THREE.Vector3();
+const _ikGripR = new THREE.Vector3();
+const _ikFootL = new THREE.Vector3();
+const _ikFootR = new THREE.Vector3();
 
 function placeSegment(mesh: THREE.Mesh, p1: THREE.Vector3, p2: THREE.Vector3, radius: number): void {
   _seg.subVectors(p2, p1);
@@ -410,9 +425,19 @@ export class CyclistMesh {
   private frame = 0;
   private readonly timeOffset = Math.random() * 100;
   private readonly tmpTarget = new THREE.Vector3();
+  private currentCyclistId: CyclistId;
+  private cyclistLoadToken = 0;
+  private polyRiderGroup: THREE.Group | null = null;
+  private polyRiderInst: PolyCharacterInstance | null = null;
+  private polyRiderScale = 1.02;
+  private polyCelebrating = false;
+  private polyLastTimeMs = performance.now();
+  private polyRig: PolyMixamoRig | null = null;
+  private lastRacerRef: RacerState | null = null;
 
   constructor(scene: THREE.Object3D, racer: RacerState) {
     this.isPlayerRacer = racer.isPlayer;
+    this.currentCyclistId = racer.cyclistId ?? ALL_CYCLIST_IDS[Math.abs(racer.id) % ALL_CYCLIST_IDS.length];
     // Soft ground contact shadow anchored flat under root
     this.shadowMesh = new THREE.Mesh(CYCLIST_SHADOW_GEO, createContactShadowMaterial(0.45));
     this.shadowMesh.position.y = -0.04;
@@ -811,6 +836,7 @@ export class CyclistMesh {
 
     this.root.add(this.leanGroup);
     scene.add(this.root);
+    this.setCyclistId(this.currentCyclistId);
 
     const existingTpls = getBikeTemplatesSync();
     if (existingTpls) {
@@ -925,9 +951,44 @@ export class CyclistMesh {
     }
   }
 
+  setCyclistId(cyclistId: CyclistId): void {
+    const token = ++this.cyclistLoadToken;
+    this.currentCyclistId = cyclistId;
+    void loadPolyAsset(POLY_CYCLISTS[cyclistId])
+      .then((tpl) => {
+        if (this.disposed || token !== this.cyclistLoadToken) return;
+        if (this.polyRiderGroup) {
+          this.leanGroup.remove(this.polyRiderGroup);
+        }
+        const scale = 1.02 * (1.76 / Math.max(1.4, tpl.size.y));
+        const inst = instantiatePolyCharacter(tpl, 'tpose', scale, 1.0);
+        inst.mixer.stopAllAction();
+
+        this.pelvisMesh.visible = false;
+        this.torsoPivot.visible = false;
+        this.leftHip.visible = false;
+        this.rightHip.visible = false;
+
+        inst.group.visible = this.riderVisible;
+        this.leanGroup.add(inst.group);
+        this.polyRiderGroup = inst.group;
+        this.polyRiderInst = inst;
+        this.polyRiderScale = scale;
+        this.polyRig = extractPolyMixamoRig(inst.group);
+        this.polyCelebrating = false;
+        if (this.lastRacerRef) {
+          this.applyPose(this.lastRacerRef);
+        }
+      })
+      .catch(() => {});
+  }
+
   update(racer: RacerState, sample: TrackSample): void {
     if (racer.bikeType !== this.currentBikeType) {
       this.setBikeType(racer.bikeType);
+    }
+    if (racer.cyclistId && racer.cyclistId !== this.currentCyclistId) {
+      this.setCyclistId(racer.cyclistId);
     }
     // Position on track, sidewalk, or Jalan Tikus (offset +0.13m so tires sit cleanly on surface)
     const lat = racer.shortcutId >= 0 ? racer.shortcutLat : racer.lat;
@@ -946,6 +1007,9 @@ export class CyclistMesh {
     if (racer.bikeType !== this.currentBikeType) {
       this.setBikeType(racer.bikeType);
     }
+    if (racer.cyclistId && racer.cyclistId !== this.currentCyclistId) {
+      this.setCyclistId(racer.cyclistId);
+    }
     const y = pos.y + 0.13 + racer.surfaceY;
     this.root.position.set(pos.x, y, pos.z);
     this.tmpTarget.set(
@@ -963,10 +1027,18 @@ export class CyclistMesh {
 
   setRiderVisible(visible: boolean): void {
     this.riderVisible = visible;
-    this.pelvisMesh.visible = visible;
-    this.torsoPivot.visible = visible;
-    this.leftHip.visible = visible;
-    this.rightHip.visible = visible;
+    if (this.polyRiderGroup) {
+      this.polyRiderGroup.visible = visible;
+      this.pelvisMesh.visible = false;
+      this.torsoPivot.visible = false;
+      this.leftHip.visible = false;
+      this.rightHip.visible = false;
+    } else {
+      this.pelvisMesh.visible = visible;
+      this.torsoPivot.visible = visible;
+      this.leftHip.visible = visible;
+      this.rightHip.visible = visible;
+    }
   }
 
   /** Call with `distanceToCamera > ~35` to drop small details and throttle arm IK for distant riders. */
@@ -981,6 +1053,10 @@ export class CyclistMesh {
   /** Free per-instance GPU resources (shared geometry/materials are left alone). */
   dispose(): void {
     this.disposed = true;
+    if (this.polyRiderGroup) {
+      this.leanGroup.remove(this.polyRiderGroup);
+      this.polyRiderGroup = null;
+    }
     this.root.removeFromParent();
     (this.shadowMesh.material as THREE.Material).dispose();
     for (const m of this.ownedMaterials) {
@@ -1045,6 +1121,7 @@ export class CyclistMesh {
   }
 
   private applyPose(racer: RacerState): void {
+    this.lastRacerRef = racer;
     if (!this.riderVisible) {
       this.leanGroup.position.y = 0;
       this.leanGroup.rotation.x = 0;
@@ -1161,6 +1238,76 @@ export class CyclistMesh {
 
     // Hands stay glued to the bars while the body moves (distant riders update every 3rd frame)
     if (!racer.celebrating && (!this.lodFar || this.frame % 3 === 0)) this.solveArms();
+
+    if (this.polyRiderGroup && this.polyRiderInst && this.polyRig) {
+      const nowMs = performance.now();
+      const dt = Math.min(0.1, Math.max(0.001, (nowMs - this.polyLastTimeMs) / 1000));
+      this.polyLastTimeMs = nowMs;
+
+      if (racer.celebrating) {
+        if (!this.polyCelebrating) {
+          this.polyCelebrating = true;
+          this.polyRiderInst.play('wave', 1.15);
+        }
+        this.polyRiderInst.mixer.update(dt);
+        this.polyRiderGroup.position.set(sway, hipY - 0.80 * this.polyRiderScale, hipZ);
+      } else {
+        if (this.polyCelebrating) {
+          this.polyCelebrating = false;
+          this.polyRiderInst.mixer.stopAllAction();
+        }
+
+        const yaw = this.frontForkPivot.rotation.y;
+        const cosY = Math.cos(yaw);
+        const sinY = Math.sin(yaw);
+        const pivot = this.frontForkPivot.position;
+        const gR = this.grips[0]; // -X right grip
+        const gL = this.grips[1]; // +X left grip
+
+        _ikGripR.set(
+          gR.x * cosY + gR.z * sinY + pivot.x,
+          gR.y + pivot.y,
+          -gR.x * sinY + gR.z * cosY + pivot.z
+        );
+        _ikGripL.set(
+          gL.x * cosY + gL.z * sinY + pivot.x,
+          gL.y + pivot.y,
+          -gL.x * sinY + gL.z * cosY + pivot.z
+        );
+
+        const phaseR = this.activeGlb ? phase + Math.PI : phase;
+        const phaseL = this.activeGlb ? phase : phase + Math.PI;
+        const footX = this.activeGlb ? 0.17 : 0.14;
+
+        _ikFootR.set(
+          -footX,
+          crankY + crankR * Math.cos(phaseR) + 0.045,
+          crankZ + crankR * Math.sin(phaseR) - 0.025
+        );
+        _ikFootL.set(
+          footX,
+          crankY + crankR * Math.cos(phaseL) + 0.045,
+          crankZ + crankR * Math.sin(phaseL) - 0.025
+        );
+
+        _ikSeat.set(sway, hipY - 0.03, hipZ + 0.06);
+        const baseLean = this.currentBikeType === 'seli' ? 0.68 : 0.92;
+        const torsoLean = baseLean + (racer.sprinting || racer.boostTimer > 0 ? 0.12 : 0);
+
+        posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
+          seatPos: _ikSeat,
+          leftGrip: _ikGripL,
+          rightGrip: _ikGripR,
+          leftFoot: _ikFootL,
+          rightFoot: _ikFootR,
+          torsoLean,
+          hipsRoll: roll,
+          steerYaw: racer.steerAngle,
+          headYaw: lookYaw,
+          headRoll: levelRoll,
+        });
+      }
+    }
   }
 }
 
@@ -1176,8 +1323,15 @@ export class WalkingRiderMesh {
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedTextures: THREE.Texture[] = [];
+  private currentCyclistId: CyclistId;
+  private cyclistLoadToken = 0;
+  private polyInst: PolyCharacterInstance | null = null;
+  private currentClip: 'idle' | 'walk' | 'run' | 'dance' = 'idle';
+  private lastUpdateMs = performance.now();
+  private disposed = false;
 
   constructor(scene: THREE.Object3D, racer: RacerState) {
+    this.currentCyclistId = racer.cyclistId ?? ALL_CYCLIST_IDS[Math.abs(racer.id) % ALL_CYCLIST_IDS.length];
     const shadowGeo = new THREE.PlaneGeometry(0.95, 0.95);
     shadowGeo.rotateX(-Math.PI / 2);
     this.shadowMesh = new THREE.Mesh(shadowGeo, createContactShadowMaterial(0.42));
@@ -1257,6 +1411,30 @@ export class WalkingRiderMesh {
     buildArm(this.rightShoulder, 0.26);
 
     scene.add(this.root);
+    this.setCyclistId(this.currentCyclistId);
+  }
+
+  setCyclistId(cyclistId: CyclistId): void {
+    const token = ++this.cyclistLoadToken;
+    this.currentCyclistId = cyclistId;
+    void loadPolyAsset(POLY_CYCLISTS[cyclistId])
+      .then((tpl) => {
+        if (this.disposed || token !== this.cyclistLoadToken) return;
+        if (this.polyInst) {
+          this.root.remove(this.polyInst.group);
+        }
+        const scale = 0.96 * (1.76 / Math.max(1.4, tpl.size.y));
+        const inst = instantiatePolyCharacter(
+          tpl,
+          this.currentClip,
+          scale,
+          this.currentClip === 'run' ? 1.15 : 1.0
+        );
+        this.bodyGroup.visible = false;
+        this.root.add(inst.group);
+        this.polyInst = inst;
+      })
+      .catch(() => {});
   }
 
   update(
@@ -1267,26 +1445,45 @@ export class WalkingRiderMesh {
     hopY: number,
     celebrating = false
   ): void {
-    this.root.position.set(pos.x, pos.y + 0.02 + hopY, pos.z);
-    this.tmpTarget.set(pos.x + Math.sin(headingYaw), pos.y + 0.02 + hopY, pos.z + Math.cos(headingYaw));
+    const baseY = this.polyInst ? pos.y + hopY : pos.y + 0.02 + hopY;
+    this.root.position.set(pos.x, baseY, pos.z);
+    this.tmpTarget.set(pos.x + Math.sin(headingYaw), baseY, pos.z + Math.cos(headingYaw));
     this.root.lookAt(this.tmpTarget);
 
-    const amp = Math.min(1, Math.abs(moveSpeed) / 3.5) * 0.62;
-    const swing = Math.sin(walkPhase) * amp;
-    this.leftHip.rotation.x = swing;
-    this.rightHip.rotation.x = -swing;
-    if (celebrating) {
-      this.leftShoulder.rotation.x = -2.65;
-      this.rightShoulder.rotation.x = -2.65;
-      this.leftShoulder.rotation.z = -0.28;
-      this.rightShoulder.rotation.z = 0.28;
+    if (this.polyInst) {
+      const nowMs = performance.now();
+      const dt = Math.min(0.1, Math.max(0.001, (nowMs - this.lastUpdateMs) / 1000));
+      this.lastUpdateMs = nowMs;
+      const wanted: 'idle' | 'walk' | 'run' | 'dance' = celebrating
+        ? 'dance'
+        : Math.abs(moveSpeed) > 3.6
+          ? 'run'
+          : Math.abs(moveSpeed) > 0.2
+            ? 'walk'
+            : 'idle';
+      if (wanted !== this.currentClip) {
+        this.currentClip = wanted;
+        this.polyInst.play(wanted, wanted === 'run' ? 1.15 : 1.0);
+      }
+      this.polyInst.mixer.update(dt);
     } else {
-      this.leftShoulder.rotation.x = -swing * 0.8;
-      this.rightShoulder.rotation.x = swing * 0.8;
-      this.leftShoulder.rotation.z = 0;
-      this.rightShoulder.rotation.z = 0;
+      const amp = Math.min(1, Math.abs(moveSpeed) / 3.5) * 0.62;
+      const swing = Math.sin(walkPhase) * amp;
+      this.leftHip.rotation.x = swing;
+      this.rightHip.rotation.x = -swing;
+      if (celebrating) {
+        this.leftShoulder.rotation.x = -2.65;
+        this.rightShoulder.rotation.x = -2.65;
+        this.leftShoulder.rotation.z = -0.28;
+        this.rightShoulder.rotation.z = 0.28;
+      } else {
+        this.leftShoulder.rotation.x = -swing * 0.8;
+        this.rightShoulder.rotation.x = swing * 0.8;
+        this.leftShoulder.rotation.z = 0;
+        this.rightShoulder.rotation.z = 0;
+      }
+      this.bodyGroup.position.y = Math.abs(Math.sin(walkPhase)) * 0.045 * Math.min(1, Math.abs(moveSpeed) / 2.0);
     }
-    this.bodyGroup.position.y = Math.abs(Math.sin(walkPhase)) * 0.045 * Math.min(1, Math.abs(moveSpeed) / 2.0);
 
     const airFactor = Math.min(1, hopY / 1.1);
     this.shadowMesh.scale.setScalar(1 - airFactor * 0.28);
@@ -1295,6 +1492,7 @@ export class WalkingRiderMesh {
 
   /** Free per-instance GPU resources (shared geometry/materials are left alone). */
   dispose(): void {
+    this.disposed = true;
     this.root.removeFromParent();
     for (const g of this.ownedGeometries) {
       g.dispose();

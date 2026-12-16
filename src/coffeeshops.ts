@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { instantiatePolyStatic, loadPolyAsset, POLY_TREES } from './polyMollyAssets';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { TrackSample } from './types';
 
@@ -114,7 +115,6 @@ export function buildCoffeeShops(scene: THREE.Object3D, track: CityTrack): ShopF
   });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.72 });
   const plantPotMat = new THREE.MeshStandardMaterial({ color: 0xb85c38, roughness: 0.8 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.75 });
   const bikeMat = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.4, metalness: 0.5 });
 
   // Cache sign textures per brand
@@ -201,13 +201,18 @@ export function buildCoffeeShops(scene: THREE.Object3D, track: CityTrack): ShopF
       }
     }
 
-    // Potted tropical plants flanking entrance
+    // Potted tropical PolyMolly plants flanking entrance
     for (const px of [-4.8, 4.8]) {
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.5, 8), plantPotMat);
       pot.position.set(px, 0.75, 4.8);
-      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.52, 0), leafMat);
-      bush.position.set(px, 1.35, 4.8);
-      shopGroup.add(pot, bush);
+      shopGroup.add(pot);
+      void loadPolyAsset(POLY_TREES.bush)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 0.55);
+          inst.group.position.set(px, 0.98, 4.8);
+          shopGroup.add(inst.group);
+        })
+        .catch(() => {});
     }
 
     // Mini Bike Rack with 2 parked bicycles

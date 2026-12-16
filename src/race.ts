@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { ALL_CYCLIST_IDS } from './polyMollyAssets';
 import { CityLife } from './traffic';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
-import { BikeType, DistrictInfo, RacerState, RaceStats, TrackSample } from './types';
+import { BikeType, CyclistId, DistrictInfo, RacerState, RaceStats, TrackSample } from './types';
 
 export const TOTAL_LAPS = 2;
 
@@ -55,7 +56,10 @@ const NPC_ROSTER: Array<{
   { name: 'Arga', jersey: '#ff9248', accent: '#ffe1c8', pace: 13.95, skill: 0.68, prefLat: -3.2, bikeType: 'gravel' },
 ];
 
-export function createInitialRacers(playerBike: BikeType = 'roadbike'): RacerState[] {
+export function createInitialRacers(
+  playerBike: BikeType = 'roadbike',
+  playerCyclist: CyclistId = 'cyclist-1'
+): RacerState[] {
   const racers: RacerState[] = [];
   // Staggered 2x4 starting grid behind s = 0
   // Player starts in P6 (index 5) for exciting early overtakes!
@@ -81,6 +85,7 @@ export function createInitialRacers(playerBike: BikeType = 'roadbike'): RacerSta
         name: 'KAMU',
         isPlayer: true,
         bikeType: playerBike,
+        cyclistId: playerCyclist,
         jerseyColor: '#d64038',
         accentColor: '#ffffff',
         totalS: startS,
@@ -122,11 +127,13 @@ export function createInitialRacers(playerBike: BikeType = 'roadbike'): RacerSta
       });
     } else {
       const npc = NPC_ROSTER[slot.npcIdx];
+      const npcCyclist = ALL_CYCLIST_IDS[(slot.npcIdx + 1) % ALL_CYCLIST_IDS.length];
       racers.push({
         id: idx,
         name: npc.name,
         isPlayer: false,
         bikeType: npc.bikeType,
+        cyclistId: npcCyclist,
         jerseyColor: npc.jersey,
         accentColor: npc.accent,
         totalS: startS,

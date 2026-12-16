@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import {
+  instantiatePolyCharacter,
+  instantiatePolyStatic,
+  loadPolyAsset,
+  POLY_ANIMALS,
+  POLY_CHARACTERS,
+} from './polyMollyAssets';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { RacerState, TrackSample, WeatherMode } from './types';
 
@@ -50,6 +57,13 @@ export class StreetEvents {
   private readonly potholes: PotholeSlot[] = [];
   private readonly particles: Particle[] = [];
   private readonly particleGroup = new THREE.Group();
+  private readonly polyActors: Array<{
+    group: THREE.Object3D;
+    mixer: THREE.AnimationMixer;
+    x: number;
+    z: number;
+    accum: number;
+  }> = [];
   private isWet = false;
 
   private readonly tmpSample: TrackSample = {
@@ -85,9 +99,7 @@ export class StreetEvents {
     track: CityTrack,
     isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
   ): void {
-    const vestMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd4a081, roughness: 0.65 });
     const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
     const specs: Array<{ ratio: number; side: -1 | 1 }> = [
@@ -115,27 +127,31 @@ export class StreetEvents {
         this.tmpSample.pos.z - this.tmpSample.tangent.z * 8
       );
 
-      // Crouching photographer + DSLR telephoto + flash bulb
-      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.36), darkMat);
-      legs.position.set(0, 0.22, 0);
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.5, 0.28), vestMat);
-      torso.position.set(0, 0.6, 0.08);
-      torso.rotation.x = 0.25;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), skinMat);
-      head.position.set(0, 0.98, 0.16);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.3), darkMat);
-      cap.position.set(0, 1.09, 0.22);
+      void loadPolyAsset(POLY_CHARACTERS.referee)
+        .then((tpl) => {
+          const ch = instantiatePolyCharacter(tpl, 'idle', 0.96, 1.0);
+          grp.add(ch.group);
+          this.polyActors.push({
+            group: grp,
+            mixer: ch.mixer,
+            x: px,
+            z: pz,
+            accum: Math.random() * 0.05,
+          });
+        })
+        .catch(() => {});
+
       const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.14), darkMat);
-      camBody.position.set(0, 0.86, 0.34);
+      camBody.position.set(0, 1.32, 0.3);
       const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.26, 8), darkMat);
       lens.rotation.x = Math.PI / 2;
-      lens.position.set(0, 0.86, 0.48);
+      lens.position.set(0, 1.32, 0.44);
 
       const flashMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), flashMat);
-      flashMesh.position.set(0, 1.02, 0.45);
+      flashMesh.position.set(0, 1.44, 0.42);
       flashMesh.visible = false;
 
-      grp.add(legs, torso, head, cap, camBody, lens, flashMesh);
+      grp.add(camBody, lens, flashMesh);
       scene.add(grp);
 
       this.photographers.push({ s, side: sp.side, cooldown: 0, flashTimer: 0, flashMesh });
@@ -143,36 +159,18 @@ export class StreetEvents {
   }
 
   private buildCats(scene: THREE.Object3D, track: CityTrack): void {
-    const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
-    const whitePawMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
-
     const ratios = [0.15, 0.74, 0.89];
     ratios.forEach((r, idx) => {
       const s = r * track.length;
       const grp = new THREE.Group();
 
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.46), orangeMat);
-      body.position.set(0, 0.18, 0);
-      const chest = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.14), whitePawMat);
-      chest.position.set(0, 0.14, 0.2);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), orangeMat);
-      head.position.set(0, 0.32, 0.24);
-      for (const ex of [-0.07, 0.07]) {
-        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.09, 4), orangeMat);
-        ear.position.set(ex, 0.43, 0.24);
-        grp.add(ear);
-      }
-      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.32, 6), orangeMat);
-      tail.position.set(0, 0.33, -0.25);
-      tail.rotation.x = -0.5;
-      for (const lx of [-0.08, 0.08]) {
-        for (const lz of [-0.16, 0.16]) {
-          const paw = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.06), whitePawMat);
-          paw.position.set(lx, 0.06, lz);
-          grp.add(paw);
-        }
-      }
-      grp.add(body, chest, head, tail);
+      void loadPolyAsset(POLY_ANIMALS.cat)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 1.05);
+          grp.add(inst.group);
+        })
+        .catch(() => {});
+
       scene.add(grp);
 
       this.cats.push({
@@ -328,7 +326,10 @@ export class StreetEvents {
     player: RacerState,
     track: CityTrack,
     callbacks: StreetEventCallbacks,
-    activeRace: boolean
+    activeRace: boolean,
+    viewX = 0,
+    viewZ = 0,
+    cullDist = 120
   ): void {
     const wrappedS = ((player.totalS % track.length) + track.length) % track.length;
 
@@ -426,8 +427,29 @@ export class StreetEvents {
       }
     }
 
-    // 4. Update 3D Particles (Confetti, Splash, Skid Smoke)
+    // 4. Update 3D Particles (Confetti, Splash, Skid Smoke) & PolyMolly Photographers
     this.updateParticles(dt);
+    const cullSq = cullDist * cullDist;
+    const midSq = 45 * 45;
+    for (const a of this.polyActors) {
+      const dx = a.x - viewX;
+      const dz = a.z - viewZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > cullSq) {
+        a.group.visible = false;
+        continue;
+      }
+      a.group.visible = true;
+      if (dSq > midSq) {
+        a.accum += dt;
+        if (a.accum >= 0.05) {
+          a.mixer.update(a.accum);
+          a.accum = 0;
+        }
+      } else {
+        a.mixer.update(dt);
+      }
+    }
   }
 
   updateParticles(dt: number): void {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createContactShadowMaterial } from './shadows';
+import { ALL_POLY_CHARACTER_PATHS, instantiatePolyCharacter, loadPolyAsset } from './polyMollyAssets';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { TrackSample, TrafficVehicle } from './types';
 import { buildVehicleMesh, VehicleVisual } from './vehicles';
@@ -14,10 +14,12 @@ interface PedestrianSlot {
   dir: number;
   phase: number;
   isJogger: boolean;
-  torsoColor: string;
+  group?: THREE.Group;
+  mixer?: THREE.AnimationMixer;
+  accum: number;
 }
 
-const PED_COUNT = 96;
+const PED_COUNT = 24;
 
 export class CityLife {
   readonly vehicles: TrafficVehicle[] = [];
@@ -25,16 +27,6 @@ export class CityLife {
   private readonly pedestrians: PedestrianSlot[] = [];
   private readonly initialVehicleState: Array<{ s: number; ngetemTimer: number }> = [];
   private readonly initialPedS: number[] = [];
-
-  private readonly pedTorsoInst: THREE.InstancedMesh;
-  private readonly pedHeadInst: THREE.InstancedMesh;
-  private readonly pedLegLInst: THREE.InstancedMesh;
-  private readonly pedLegRInst: THREE.InstancedMesh;
-  private readonly pedArmLInst: THREE.InstancedMesh;
-  private readonly pedArmRInst: THREE.InstancedMesh;
-  private readonly pedShoeLInst: THREE.InstancedMesh;
-  private readonly pedShoeRInst: THREE.InstancedMesh;
-  private readonly pedShadowInst: THREE.InstancedMesh;
 
   private readonly tmpSample: TrackSample = {
     pos: new THREE.Vector3(),
@@ -44,86 +36,17 @@ export class CityLife {
     slope: 0,
   };
   private readonly tmpLook = new THREE.Vector3();
-  private readonly dummy = new THREE.Object3D();
 
   constructor(scene: THREE.Object3D, track: CityTrack) {
-    this.dummy.rotation.order = 'YXZ';
     this.buildVehicles(scene, track);
-
-    // Build 48 Sidewalk Pedestrians with hip/shoulder-pivoted limbs & shoes
-    const torsoGeo = new THREE.BoxGeometry(0.42, 0.54, 0.24);
-    const headGeo = new THREE.SphereGeometry(0.15, 8, 8);
-    const legGeo = new THREE.CylinderGeometry(0.072, 0.056, 0.74, 6);
-    legGeo.translate(0, -0.37, 0);
-    const armGeo = new THREE.CylinderGeometry(0.052, 0.042, 0.52, 6);
-    armGeo.translate(0, -0.24, 0);
-    const shoeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.23);
-    shoeGeo.translate(0, -0.71, 0.05);
-    const pedShadowGeo = new THREE.PlaneGeometry(0.68, 0.68);
-    pedShadowGeo.rotateX(-Math.PI / 2);
-
-    const torsoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
-    const headMat = new THREE.MeshStandardMaterial({ color: 0xd19c7c, roughness: 0.7 });
-    const legMat = new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.8 });
-    const armMat = new THREE.MeshStandardMaterial({ color: 0xd19c7c, roughness: 0.75 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.7 });
-
-    this.pedTorsoInst = new THREE.InstancedMesh(torsoGeo, torsoMat, PED_COUNT);
-    this.pedHeadInst = new THREE.InstancedMesh(headGeo, headMat, PED_COUNT);
-    this.pedLegLInst = new THREE.InstancedMesh(legGeo, legMat, PED_COUNT);
-    this.pedLegRInst = new THREE.InstancedMesh(legGeo, legMat, PED_COUNT);
-    this.pedArmLInst = new THREE.InstancedMesh(armGeo, armMat, PED_COUNT);
-    this.pedArmRInst = new THREE.InstancedMesh(armGeo, armMat, PED_COUNT);
-    this.pedShoeLInst = new THREE.InstancedMesh(shoeGeo, shoeMat, PED_COUNT);
-    this.pedShoeRInst = new THREE.InstancedMesh(shoeGeo, shoeMat, PED_COUNT);
-    this.pedShadowInst = new THREE.InstancedMesh(
-      pedShadowGeo,
-      createContactShadowMaterial(0.36),
-      PED_COUNT
-    );
-
-    this.pedTorsoInst.frustumCulled = false;
-    this.pedHeadInst.frustumCulled = false;
-    this.pedLegLInst.frustumCulled = false;
-    this.pedLegRInst.frustumCulled = false;
-    this.pedArmLInst.frustumCulled = false;
-    this.pedArmRInst.frustumCulled = false;
-    this.pedShoeLInst.frustumCulled = false;
-    this.pedShoeRInst.frustumCulled = false;
-    this.pedShadowInst.frustumCulled = false;
-
-    scene.add(
-      this.pedTorsoInst,
-      this.pedHeadInst,
-      this.pedLegLInst,
-      this.pedLegRInst,
-      this.pedArmLInst,
-      this.pedArmRInst,
-      this.pedShoeLInst,
-      this.pedShoeRInst,
-      this.pedShadowInst
-    );
-
-    const shirtColors = [
-      '#ffffff',
-      '#f97316',
-      '#0ea5e9',
-      '#10b981',
-      '#eab308',
-      '#e11d48',
-      '#6366f1',
-      '#94a3b8',
-    ];
-    const color = new THREE.Color();
 
     for (let i = 0; i < PED_COUNT; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const baseLat = side * (ROAD_HALF_WIDTH + 1.3 + (i % 5) * 0.55);
       const s = ((i / PED_COUNT) * track.length + (i % 3) * 14) % track.length;
-      const sc = shirtColors[i % shirtColors.length];
       const isJogger = i % 3 === 0;
 
-      this.pedestrians.push({
+      const ped: PedestrianSlot = {
         s,
         lat: baseLat,
         baseLat,
@@ -133,15 +56,20 @@ export class CityLife {
         dir: i % 4 === 0 ? -1 : 1,
         phase: i * 1.13,
         isJogger,
-        torsoColor: sc,
-      });
+        accum: Math.random() * 0.05,
+      };
+      this.pedestrians.push(ped);
       this.initialPedS.push(s);
 
-      color.set(sc);
-      this.pedTorsoInst.setColorAt(i, color);
-    }
-    if (this.pedTorsoInst.instanceColor) {
-      this.pedTorsoInst.instanceColor.needsUpdate = true;
+      const charPath = ALL_POLY_CHARACTER_PATHS[i % ALL_POLY_CHARACTER_PATHS.length];
+      void loadPolyAsset(charPath)
+        .then((tpl) => {
+          const ch = instantiatePolyCharacter(tpl, isJogger ? 'jog' : 'walk', 0.96, isJogger ? 1.15 : 1.0);
+          scene.add(ch.group);
+          ped.group = ch.group;
+          ped.mixer = ch.mixer;
+        })
+        .catch(() => {});
     }
   }
 
@@ -281,8 +209,17 @@ export class CityLife {
     return reacted;
   }
 
-  update(dt: number, track: CityTrack, elapsed = 0): void {
+  update(
+    dt: number,
+    track: CityTrack,
+    elapsed = 0,
+    viewX = 0,
+    viewZ = 0,
+    cullDist = 120
+  ): void {
     const len = track.length;
+    const cullSq = cullDist * cullDist;
+    const midSq = 45 * 45;
 
     // 1. Update Motorbikes, Cars, Angkot Ngetem & CFD Cyclists
     for (let i = 0; i < this.vehicles.length; i++) {
@@ -391,17 +328,7 @@ export class CityLife {
 
       // Hide pedestrians on elevated flyover sections (where there's no sidewalk)
       if (this.tmpSample.pos.y >= 1.50) {
-        this.dummy.scale.setScalar(0);
-        this.dummy.updateMatrix();
-        this.pedTorsoInst.setMatrixAt(i, this.dummy.matrix);
-        this.pedHeadInst.setMatrixAt(i, this.dummy.matrix);
-        this.pedLegLInst.setMatrixAt(i, this.dummy.matrix);
-        this.pedLegRInst.setMatrixAt(i, this.dummy.matrix);
-        this.pedArmLInst.setMatrixAt(i, this.dummy.matrix);
-        this.pedArmRInst.setMatrixAt(i, this.dummy.matrix);
-        this.pedShoeLInst.setMatrixAt(i, this.dummy.matrix);
-        this.pedShoeRInst.setMatrixAt(i, this.dummy.matrix);
-        this.pedShadowInst.setMatrixAt(i, this.dummy.matrix);
+        if (p.group) p.group.visible = false;
         continue;
       }
 
@@ -412,63 +339,30 @@ export class CityLife {
       const baseZ = this.tmpSample.pos.z + this.tmpSample.right.z * p.lat;
       const onMouth = p.lat > 0 && track.isOnShortcutMouth(p.s);
       const baseY = this.tmpSample.pos.y + (onMouth ? 0.09 : 0.30);
-      const bob = Math.abs(Math.sin(p.phase)) * 0.03;
-      const swing = Math.sin(p.phase) * 0.42;
 
-      // Torso, Head & Ground Shadow
-      this.dummy.position.set(baseX, baseY + 0.015, baseZ);
-      this.dummy.rotation.set(0, yaw, 0);
-      this.dummy.scale.set(1, 1, 1);
-      this.dummy.updateMatrix();
-      this.pedShadowInst.setMatrixAt(i, this.dummy.matrix);
-
-      this.dummy.position.set(baseX, baseY + 1.02 + bob, baseZ);
-      this.dummy.updateMatrix();
-      this.pedTorsoInst.setMatrixAt(i, this.dummy.matrix);
-
-      this.dummy.position.set(baseX, baseY + 1.46 + bob, baseZ);
-      this.dummy.updateMatrix();
-      this.pedHeadInst.setMatrixAt(i, this.dummy.matrix);
-
-      const rx = Math.cos(yaw) * 0.11;
-      const rz = -Math.sin(yaw) * 0.11;
-
-      // Left Leg + Left Shoe (hip-pivoted, Euler YXZ so swing is strictly forward/back)
-      this.dummy.position.set(baseX - rx, baseY + 0.74 + bob, baseZ - rz);
-      this.dummy.rotation.set(swing, yaw, 0);
-      this.dummy.updateMatrix();
-      this.pedLegLInst.setMatrixAt(i, this.dummy.matrix);
-      this.pedShoeLInst.setMatrixAt(i, this.dummy.matrix);
-
-      // Right Leg + Right Shoe
-      this.dummy.position.set(baseX + rx, baseY + 0.74 + bob, baseZ + rz);
-      this.dummy.rotation.set(-swing, yaw, 0);
-      this.dummy.updateMatrix();
-      this.pedLegRInst.setMatrixAt(i, this.dummy.matrix);
-      this.pedShoeRInst.setMatrixAt(i, this.dummy.matrix);
-
-      // Left & Right Arms (opposing leg swing, shoulder-pivoted)
-      const ax = Math.cos(yaw) * 0.25;
-      const az = -Math.sin(yaw) * 0.25;
-      this.dummy.position.set(baseX - ax, baseY + 1.24 + bob, baseZ - az);
-      this.dummy.rotation.set(-swing * 0.75, yaw, 0);
-      this.dummy.updateMatrix();
-      this.pedArmLInst.setMatrixAt(i, this.dummy.matrix);
-
-      this.dummy.position.set(baseX + ax, baseY + 1.24 + bob, baseZ + az);
-      this.dummy.rotation.set(swing * 0.75, yaw, 0);
-      this.dummy.updateMatrix();
-      this.pedArmRInst.setMatrixAt(i, this.dummy.matrix);
+      const dxp = baseX - viewX;
+      const dzp = baseZ - viewZ;
+      const dSqP = dxp * dxp + dzp * dzp;
+      if (dSqP > cullSq) {
+        if (p.group) p.group.visible = false;
+        continue;
+      }
+      if (p.group) {
+        p.group.visible = true;
+        p.group.position.set(baseX, baseY, baseZ);
+        p.group.rotation.y = yaw;
+      }
+      if (p.mixer) {
+        if (dSqP > midSq) {
+          p.accum += dt;
+          if (p.accum >= 0.05) {
+            p.mixer.update(p.accum);
+            p.accum = 0;
+          }
+        } else {
+          p.mixer.update(dt);
+        }
+      }
     }
-
-    this.pedTorsoInst.instanceMatrix.needsUpdate = true;
-    this.pedHeadInst.instanceMatrix.needsUpdate = true;
-    this.pedLegLInst.instanceMatrix.needsUpdate = true;
-    this.pedLegRInst.instanceMatrix.needsUpdate = true;
-    this.pedArmLInst.instanceMatrix.needsUpdate = true;
-    this.pedArmRInst.instanceMatrix.needsUpdate = true;
-    this.pedShoeLInst.instanceMatrix.needsUpdate = true;
-    this.pedShoeRInst.instanceMatrix.needsUpdate = true;
-    this.pedShadowInst.instanceMatrix.needsUpdate = true;
   }
 }

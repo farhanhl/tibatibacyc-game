@@ -23,7 +23,14 @@
   <canvas id="game" aria-label="Tiba-Tiba Cycling"></canvas>
   <div id="flash-fx" aria-hidden="true"></div>
 
-  <div id="loading">TIBA-TIBA CYCLING</div>
+  <div id="loading">
+    <div class="loading-card">
+      <img class="loading-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling" />
+      <div class="loading-title">TIBA-TIBA CYCLING</div>
+      <div class="loading-bar"><div id="loading-bar-fill"></div></div>
+      <div id="loading-status">Menyiapkan aset 3D...</div>
+    </div>
+  </div>
 
   <!-- Mobile Portrait Orientation Lock Overlay -->
   <div id="rotate-lock" role="alert" aria-live="assertive">
@@ -83,13 +90,15 @@
           </button>
         </div>
         <div id="mp-online-box" hidden>
-          <input id="mp-player-name" class="mp-input" type="text" maxlength="14" placeholder="Nama Goweser" autocomplete="off" />
+          <input id="mp-player-name" class="mp-input" type="text" maxlength="14" placeholder="Nama Goweser"
+            autocomplete="off" />
           <div id="mp-role-picker" role="tablist" aria-label="Peran Online">
             <button type="button" class="mp-tab active" data-role="host">BUAT ROOM (HOST)</button>
             <button type="button" class="mp-tab" data-role="join">GABUNG ROOM</button>
           </div>
           <div id="mp-host-panel">
-            <input id="mp-room-name" class="mp-input" type="text" maxlength="20" placeholder="Nama Room (cth: Gowes Bekasi)" value="Gowes Bekasi" autocomplete="off" />
+            <input id="mp-room-name" class="mp-input" type="text" maxlength="20"
+              placeholder="Nama Room (cth: Gowes Bekasi)" value="Gowes Bekasi" autocomplete="off" />
             <div id="mp-vis-picker" class="mp-vis-row" role="radiogroup" aria-label="Visibilitas Room">
               <button type="button" class="mp-tab active" data-vis="public">PUBLIK (Tampil di List)</button>
               <button type="button" class="mp-tab" data-vis="private">PRIVAT (Kode Saja)</button>
@@ -103,7 +112,8 @@
             </div>
             <div id="mp-room-list" class="mp-room-list"></div>
             <div class="mp-code-row">
-              <input id="mp-join-code" class="mp-input" type="text" maxlength="12" placeholder="Atau masukkan kode room..." autocomplete="off" />
+              <input id="mp-join-code" class="mp-input" type="text" maxlength="12"
+                placeholder="Atau masukkan kode room..." autocomplete="off" />
               <button type="button" id="mp-join-code-btn" class="mp-mini-btn accent">GABUNG</button>
             </div>
           </div>
@@ -130,6 +140,31 @@
       </div>
       <p id="bike-desc">Ringan &amp; aerodinamis. Top speed tertinggi di trek lurus Jl. Ahmad Yani &amp; turunan
         Flyover.</p>
+      <div class="garage-subhead">PILIH KARAKTER</div>
+      <div id="cyclist-picker" role="radiogroup" aria-label="Pilih Karakter">
+        <button type="button" class="cyclist-opt active" data-cyclist="cyclist-1"><strong>RAKA</strong><span>Pria
+            1</span></button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-2"><strong>BIMA</strong><span>Pria
+            2</span></button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-3"><strong>DIMAS</strong><span>Pria
+            3</span></button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-4"><strong>FAJAR</strong><span>Pria
+            4</span></button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-1"><strong>NADIA</strong><span>Wanita
+            1</span></button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-2"><strong>SINTA</strong><span>Wanita
+            2</span></button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-3"><strong>CLARA</strong><span>Wanita
+            3</span></button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-4"><strong>PUTRI</strong><span>Wanita
+            4</span></button>
+      </div>
+      <div class="garage-subhead">KUALITAS GRAFIS</div>
+      <div id="quality-picker" role="radiogroup" aria-label="Kualitas Grafis">
+        <button type="button" class="quality-opt" data-quality="ringan"><strong>RINGAN</strong><span>Hemat FPS</span></button>
+        <button type="button" class="quality-opt active" data-quality="standar"><strong>STANDAR</strong><span>Seimbang</span></button>
+        <button type="button" class="quality-opt" data-quality="tinggi"><strong>TINGGI</strong><span>Bloom Penuh</span></button>
+      </div>
       <div class="stat-bars">
         <div class="stat-row"><span>TOP SPEED</span>
           <div class="stat-track">

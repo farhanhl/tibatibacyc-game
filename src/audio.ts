@@ -525,6 +525,68 @@ export class ProceduralAudio {
     });
   }
 
+  playEasterEggSound(kind: 'bigfoot' | 'pocong' | 'kuntilanak'): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (kind === 'bigfoot') {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(95, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.55);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.18, now + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.65);
+      this.playNoiseBurst(260, 0.08, 0.35);
+    } else if (kind === 'pocong') {
+      this.tone(587.33, 'triangle', 0.11, 0.28);
+      setTimeout(() => this.tone(554.37, 'triangle', 0.1, 0.32), 110);
+      setTimeout(() => this.tone(440, 'triangle', 0.09, 0.45), 230);
+    } else {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.linearRampToValueAtTime(640, now + 0.18);
+      osc.frequency.linearRampToValueAtTime(760, now + 0.34);
+      osc.frequency.exponentialRampToValueAtTime(490, now + 0.68);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.12, now + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.76);
+    }
+  }
+
+  playTelolet(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const notes = [523.25, 659.25, 783.99, 659.25, 880, 783.99];
+    notes.forEach((freq, idx) => {
+      setTimeout(() => {
+        this.tone(freq, 'sawtooth', 0.08, 0.14);
+        this.tone(freq * 1.5, 'triangle', 0.04, 0.12);
+      }, idx * 95);
+    });
+  }
+
+  playTrainCrossingBell(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(740, 'square', 0.05, 0.09);
+    setTimeout(() => this.tone(740, 'square', 0.05, 0.09), 140);
+  }
+
+  playGerobakChime(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(1320, 'triangle', 0.06, 0.08);
+    setTimeout(() => this.tone(1320, 'triangle', 0.05, 0.08), 110);
+  }
+
   private tone(freq: number, type: OscillatorType, volume: number, duration: number): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;

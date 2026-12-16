@@ -1,5 +1,5 @@
 import Peer, { DataConnection } from 'peerjs';
-import { BikeType } from './types';
+import { BikeType, CyclistId } from './types';
 
 export type MultiplayerRole = 'offline' | 'host' | 'client';
 
@@ -24,6 +24,7 @@ export interface LocalPlayerPacket {
   wheelieAngle: number;
   skidAngle: number;
   bikeType: BikeType;
+  cyclistId?: CyclistId;
   onFoot: boolean;
   bikeX: number;
   bikeY: number;
@@ -112,6 +113,7 @@ function makeDefaultPacket(): LocalPlayerPacket {
     wheelieAngle: 0,
     skidAngle: 0,
     bikeType: 'roadbike',
+    cyclistId: 'cyclist-1',
     onFoot: false,
     bikeX: 0,
     bikeY: 0,

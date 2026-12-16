@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { buildCoffeeShops } from './coffeeshops';
 import { buildIndonesianProps } from './indonesia';
+import {
+  ALL_POLY_CHARACTER_PATHS,
+  buildInstancedPolyModel,
+  instantiatePolyCharacter,
+  loadPolyAsset,
+  POLY_TREES,
+  PolyInstanceTransform,
+} from './polyMollyAssets';
 import { createCitySkyMaterial } from './shaders';
 import { createContactShadowMaterial } from './shadows';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
@@ -77,13 +85,13 @@ function createRukoFacadeTexture(): THREE.CanvasTexture {
 export interface CityEnvironment {
   skyMat: THREE.ShaderMaterial;
   skyDome: THREE.Mesh;
-  update: (dt: number, elapsed: number) => void;
+  update: (dt: number, elapsed: number, viewX?: number, viewZ?: number, cullDist?: number) => void;
 }
 
 export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironment {
   // 1. Crisp Indonesian Morning Sky Dome
   const skyMat = createCitySkyMaterial();
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(2000, 32, 18), skyMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1050, 28, 16), skyMat);
   skyDome.frustumCulled = false;
   scene.add(skyDome);
 
@@ -313,32 +321,21 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   headInst.instanceMatrix.needsUpdate = true;
   scene.add(poleInst, headInst);
 
-  // 5. Lush Multi-Cluster Tropical Boulevard Trees + Tree Contact Shadows
+  // 5. Lush PolyMolly Tropical Boulevard Trees + Tree Contact Shadows
   const treeCount = 86;
-  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.36, 3.8, 6);
-  const crownGeo = new THREE.DodecahedronGeometry(2.1, 0);
   const treeShadowGeo = new THREE.PlaneGeometry(5.6, 5.6);
   treeShadowGeo.rotateX(-Math.PI / 2);
 
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4636, roughness: 0.9 });
-  const crownMatA = new THREE.MeshStandardMaterial({ color: 0x2f7e3d, roughness: 0.78 });
-  const crownMatB = new THREE.MeshStandardMaterial({ color: 0x3f9446, roughness: 0.76 });
-  const crownMatC = new THREE.MeshStandardMaterial({ color: 0x256632, roughness: 0.8 });
-
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-  const crownAInst = new THREE.InstancedMesh(crownGeo, crownMatA, treeCount);
-  const crownBInst = new THREE.InstancedMesh(crownGeo, crownMatB, treeCount);
-  const crownCInst = new THREE.InstancedMesh(crownGeo, crownMatC, treeCount);
   const treeShadowInst = new THREE.InstancedMesh(
     treeShadowGeo,
     createContactShadowMaterial(0.38),
     treeCount
   );
-  trunkInst.frustumCulled = false;
-  crownAInst.frustumCulled = false;
-  crownBInst.frustumCulled = false;
-  crownCInst.frustumCulled = false;
   treeShadowInst.frustumCulled = false;
+
+  const blvdTrees: PolyInstanceTransform[] = [];
+  const blvdPalms: PolyInstanceTransform[] = [];
+  const blvdCoconuts: PolyInstanceTransform[] = [];
 
   let tIdx = 0;
   for (let i = 0; i < 86 && tIdx < treeCount; i++) {
@@ -355,46 +352,27 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     const rot = rand() * Math.PI * 2;
     const sc = 0.85 + rand() * 0.4;
 
-    dummy.position.set(tx, 1.55, tz);
-    dummy.rotation.set(0, rot, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(tIdx, dummy.matrix);
-
     dummy.position.set(tx, -0.32, tz);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.setScalar(sc);
     dummy.updateMatrix();
     treeShadowInst.setMatrixAt(tIdx, dummy.matrix);
 
-    dummy.position.set(tx, 4.1, tz);
-    dummy.rotation.set(0, rot, 0);
-    dummy.scale.set(sc, sc * 0.92, sc);
-    dummy.updateMatrix();
-    crownAInst.setMatrixAt(tIdx, dummy.matrix);
-
-    dummy.position.set(tx + Math.cos(rot) * 0.9, 5.2, tz + Math.sin(rot) * 0.9);
-    dummy.scale.setScalar(sc * 0.78);
-    dummy.updateMatrix();
-    crownBInst.setMatrixAt(tIdx, dummy.matrix);
-
-    dummy.position.set(tx - Math.cos(rot) * 0.95, 3.8, tz - Math.sin(rot) * 0.95);
-    dummy.scale.setScalar(sc * 0.74);
-    dummy.updateMatrix();
-    crownCInst.setMatrixAt(tIdx, dummy.matrix);
+    if (tIdx % 10 < 7) {
+      blvdTrees.push({ x: tx, y: -0.35, z: tz, rotY: rot, scale: 1.25 * sc });
+    } else if (tIdx % 2 === 0) {
+      blvdPalms.push({ x: tx, y: -0.35, z: tz, rotY: rot, scale: 0.95 * sc });
+    } else {
+      blvdCoconuts.push({ x: tx, y: -0.35, z: tz, rotY: rot, scale: 0.95 * sc });
+    }
     tIdx++;
   }
-  trunkInst.count = tIdx;
-  crownAInst.count = tIdx;
-  crownBInst.count = tIdx;
-  crownCInst.count = tIdx;
   treeShadowInst.count = tIdx;
-  trunkInst.instanceMatrix.needsUpdate = true;
-  crownAInst.instanceMatrix.needsUpdate = true;
-  crownBInst.instanceMatrix.needsUpdate = true;
-  crownCInst.instanceMatrix.needsUpdate = true;
   treeShadowInst.instanceMatrix.needsUpdate = true;
-  scene.add(trunkInst, crownAInst, crownBInst, crownCInst, treeShadowInst);
+  scene.add(treeShadowInst);
+  buildInstancedPolyModel(POLY_TREES.tree, blvdTrees, scene);
+  buildInstancedPolyModel(POLY_TREES.palm, blvdPalms, scene);
+  buildInstancedPolyModel(POLY_TREES.coconutPalm, blvdCoconuts, scene);
 
   // 5b. Landscaped Roadside Hedges behind outer sidewalk edge
   const hedgeCount = 160;
@@ -432,14 +410,21 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   const trafficLights = buildTrafficLights(scene, track);
   buildHalteShelters(scene, track, isClearOfShops);
   buildRaceBekasiLandmarks(scene);
+  const polyActors: Array<{
+    group: THREE.Object3D;
+    mixer: THREE.AnimationMixer;
+    x: number;
+    z: number;
+    accum: number;
+  }> = [];
   buildCafeAndHalteCrowds(
     scene,
     shopZones,
     isClearOfRoad,
-    (x, z, extra) => track.isClearOfShortcuts(x, z, extra)
+    (x, z, extra) => track.isClearOfShortcuts(x, z, extra),
+    polyActors
   );
   const lrtTrain = buildRaceLRT(scene);
-  const birds = buildMorningBirds(scene);
 
   // 6. Merah-Putih Indonesian Street Flags along Sudirman Ave
   const flagCount = 24;
@@ -500,7 +485,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   return {
     skyMat,
     skyDome,
-    update: (dt: number, elapsed: number) => {
+    update: (dt: number, elapsed: number, viewX = 0, viewZ = 0, cullDist = 120) => {
       // Animate traffic lights (Green 6s -> Yellow 1.5s -> Red 5s)
       for (const tl of trafficLights) {
         const cycle = (elapsed + tl.phase) % 12.5;
@@ -518,8 +503,27 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
       if (lrtTrain.pos < -280) lrtTrain.dir = 1;
       lrtTrain.group.position.x = lrtTrain.pos;
 
-      // Circling morning birds
-      birds.update(elapsed);
+      const cullSq = cullDist * cullDist;
+      const midSq = 45 * 45;
+      for (const a of polyActors) {
+        const dx = a.x - viewX;
+        const dz = a.z - viewZ;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > cullSq) {
+          a.group.visible = false;
+          continue;
+        }
+        a.group.visible = true;
+        if (dSq > midSq) {
+          a.accum += dt;
+          if (a.accum >= 0.05) {
+            a.mixer.update(a.accum);
+            a.accum = 0;
+          }
+        } else {
+          a.mixer.update(dt);
+        }
+      }
     },
   };
 }
@@ -538,19 +542,14 @@ function buildShortcutKampung(
 
   const houseMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
-  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 3.2, 6);
-  const crownGeo = new THREE.DodecahedronGeometry(1.75, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4636, roughness: 0.9 });
-  const crownMat = new THREE.MeshStandardMaterial({ color: 0x358242, roughness: 0.78 });
 
   const houseInst = new THREE.InstancedMesh(houseGeo, houseMat, maxHouses);
   const roofInst = new THREE.InstancedMesh(roofGeo, roofMat, maxHouses);
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, maxTrees);
-  const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, maxTrees);
   houseInst.frustumCulled = false;
   roofInst.frustumCulled = false;
-  trunkInst.frustumCulled = false;
-  crownInst.frustumCulled = false;
+
+  const kampungTrees: PolyInstanceTransform[] = [];
+  const kampungPalms: PolyInstanceTransform[] = [];
 
   let seed = 427193;
   const rand = (): number => {
@@ -630,7 +629,7 @@ function buildShortcutKampung(
         hIdx++;
       }
 
-      // Flanking tropical trees along alley
+      // Flanking tropical PolyMolly trees along alley
       if (tIdx < maxTrees && i % 2 === 0) {
         const tSide = i % 4 === 0 ? 1 : -1;
         const tOff = tSide * (sc.halfWidth + 3.8 + rand() * 1.4);
@@ -643,16 +642,12 @@ function buildShortcutKampung(
           isClearOfHouses(tx, tz, 2.5)
         ) {
           const scTree = 0.8 + rand() * 0.4;
-          dummy.position.set(tx, 1.25, tz);
-          dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-          dummy.scale.set(1, 1, 1);
-          dummy.updateMatrix();
-          trunkInst.setMatrixAt(tIdx, dummy.matrix);
-
-          dummy.position.set(tx, 3.3, tz);
-          dummy.scale.set(scTree, scTree * 0.9, scTree);
-          dummy.updateMatrix();
-          crownInst.setMatrixAt(tIdx, dummy.matrix);
+          const rotY = rand() * Math.PI * 2;
+          if (tIdx % 4 === 0) {
+            kampungPalms.push({ x: tx, y: -0.35, z: tz, rotY, scale: 0.85 * scTree });
+          } else {
+            kampungTrees.push({ x: tx, y: -0.35, z: tz, rotY, scale: 1.15 * scTree });
+          }
           tIdx++;
         }
       }
@@ -666,12 +661,9 @@ function buildShortcutKampung(
   if (houseInst.instanceColor) houseInst.instanceColor.needsUpdate = true;
   if (roofInst.instanceColor) roofInst.instanceColor.needsUpdate = true;
 
-  trunkInst.count = tIdx;
-  crownInst.count = tIdx;
-  trunkInst.instanceMatrix.needsUpdate = true;
-  crownInst.instanceMatrix.needsUpdate = true;
-
-  scene.add(houseInst, roofInst, trunkInst, crownInst);
+  scene.add(houseInst, roofInst);
+  buildInstancedPolyModel(POLY_TREES.tree, kampungTrees, scene);
+  buildInstancedPolyModel(POLY_TREES.palm, kampungPalms, scene);
 }
 
 function buildBillboards(
@@ -946,75 +938,28 @@ function buildCafeAndHalteCrowds(
   scene: THREE.Object3D,
   shopZones: Array<{ x: number; z: number; radius: number }>,
   isClearOfRoad: (x: number, z: number, minClearance: number) => boolean,
-  isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
+  isClearOfShortcuts: (x: number, z: number, extra: number) => boolean,
+  polyActors: Array<{
+    group: THREE.Object3D;
+    mixer: THREE.AnimationMixer;
+    x: number;
+    z: number;
+    accum: number;
+  }>
 ): void {
-  const maxCrowd = Math.min(48, shopZones.length * 4);
-  if (maxCrowd === 0) return;
+  if (shopZones.length === 0) return;
 
-  const torsoGeo = new THREE.BoxGeometry(0.42, 0.54, 0.24);
-  const headGeo = new THREE.SphereGeometry(0.15, 8, 8);
-  const hairGeo = new THREE.SphereGeometry(0.16, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
-  const legGeo = new THREE.CylinderGeometry(0.072, 0.056, 0.72, 6);
-  const armGeo = new THREE.CylinderGeometry(0.05, 0.042, 0.48, 6);
-  const shoeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.22);
-  const shadowGeo = new THREE.PlaneGeometry(0.68, 0.68);
-  shadowGeo.rotateX(-Math.PI / 2);
-
-  const torsoInst = new THREE.InstancedMesh(
-    torsoGeo,
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }),
-    maxCrowd
-  );
-  const headInst = new THREE.InstancedMesh(
-    headGeo,
-    new THREE.MeshStandardMaterial({ color: 0xd19c7c, roughness: 0.7 }),
-    maxCrowd
-  );
-  const hairInst = new THREE.InstancedMesh(
-    hairGeo,
-    new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.8 }),
-    maxCrowd
-  );
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.8 });
-  const legLInst = new THREE.InstancedMesh(legGeo, legMat, maxCrowd);
-  const legRInst = new THREE.InstancedMesh(legGeo, legMat, maxCrowd);
-  const armMat = new THREE.MeshStandardMaterial({ color: 0xd19c7c, roughness: 0.75 });
-  const armLInst = new THREE.InstancedMesh(armGeo, armMat, maxCrowd);
-  const armRInst = new THREE.InstancedMesh(armGeo, armMat, maxCrowd);
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.7 });
-  const shoeLInst = new THREE.InstancedMesh(shoeGeo, shoeMat, maxCrowd);
-  const shoeRInst = new THREE.InstancedMesh(shoeGeo, shoeMat, maxCrowd);
-  const shadowInst = new THREE.InstancedMesh(shadowGeo, createContactShadowMaterial(0.35), maxCrowd);
-
-  for (const m of [
-    torsoInst,
-    headInst,
-    hairInst,
-    legLInst,
-    legRInst,
-    armLInst,
-    armRInst,
-    shoeLInst,
-    shoeRInst,
-    shadowInst,
-  ]) {
-    m.frustumCulled = false;
-    scene.add(m);
-  }
-
-  const dummy = new THREE.Object3D();
-  const tint = new THREE.Color();
-  const palette = ['#f97316', '#0ea5e9', '#10b981', '#e11d48', '#facc15', '#ffffff'];
+  const clips = ['talk', 'drink', 'relaxed', 'idle'];
   let idx = 0;
 
   shopZones.forEach((sz, sIdx) => {
-    for (let k = 0; k < 4 && idx < maxCrowd; k++) {
+    for (let k = 0; k < 3; k++) {
       let cx = 0;
       let cz = 0;
       let yaw = 0;
       let placed = false;
       for (let attempt = 0; attempt < 6; attempt++) {
-        const ang = ((k + attempt * 0.35) / 4) * Math.PI * 2 + sIdx * 0.7;
+        const ang = ((k + attempt * 0.35) / 3) * Math.PI * 2 + sIdx * 0.7;
         const dist = 7.4 + (k % 2) * 1.4;
         const tx = sz.x + Math.cos(ang) * dist;
         const tz = sz.z + Math.sin(ang) * dist;
@@ -1027,72 +972,28 @@ function buildCafeAndHalteCrowds(
         }
       }
       if (!placed) continue;
-      const baseY = 0.02;
 
-      dummy.position.set(cx, baseY + 0.02, cz);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.updateMatrix();
-      shadowInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(cx, baseY + 0.98, cz);
-      dummy.updateMatrix();
-      torsoInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(cx, baseY + 1.42, cz);
-      dummy.updateMatrix();
-      headInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(cx, baseY + 1.45, cz);
-      dummy.updateMatrix();
-      hairInst.setMatrixAt(idx, dummy.matrix);
-
-      const rx = Math.cos(yaw) * 0.11;
-      const rz = -Math.sin(yaw) * 0.11;
-      dummy.position.set(cx - rx, baseY + 0.37, cz - rz);
-      dummy.updateMatrix();
-      legLInst.setMatrixAt(idx, dummy.matrix);
-      dummy.position.set(cx + rx, baseY + 0.37, cz + rz);
-      dummy.updateMatrix();
-      legRInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(cx - rx, baseY + 0.04, cz - rz);
-      dummy.updateMatrix();
-      shoeLInst.setMatrixAt(idx, dummy.matrix);
-      dummy.position.set(cx + rx, baseY + 0.04, cz + rz);
-      dummy.updateMatrix();
-      shoeRInst.setMatrixAt(idx, dummy.matrix);
-
-      const ax = Math.cos(yaw) * 0.25;
-      const az = -Math.sin(yaw) * 0.25;
-      dummy.position.set(cx - ax, baseY + 0.96, cz - az);
-      dummy.updateMatrix();
-      armLInst.setMatrixAt(idx, dummy.matrix);
-      dummy.position.set(cx + ax, baseY + 0.96, cz + az);
-      dummy.updateMatrix();
-      armRInst.setMatrixAt(idx, dummy.matrix);
-
-      tint.set(palette[(idx + sIdx) % palette.length]);
-      torsoInst.setColorAt(idx, tint);
+      const charPath = ALL_POLY_CHARACTER_PATHS[idx % ALL_POLY_CHARACTER_PATHS.length];
+      const clip = clips[idx % clips.length];
       idx++;
+
+      void loadPolyAsset(charPath)
+        .then((tpl) => {
+          const ch = instantiatePolyCharacter(tpl, clip, 0.96, 1.0);
+          ch.group.position.set(cx, 0.02, cz);
+          ch.group.rotation.y = yaw;
+          scene.add(ch.group);
+          polyActors.push({
+            group: ch.group,
+            mixer: ch.mixer,
+            x: cx,
+            z: cz,
+            accum: Math.random() * 0.05,
+          });
+        })
+        .catch(() => {});
     }
   });
-
-  for (const m of [
-    torsoInst,
-    headInst,
-    hairInst,
-    legLInst,
-    legRInst,
-    armLInst,
-    armRInst,
-    shoeLInst,
-    shoeRInst,
-    shadowInst,
-  ]) {
-    m.count = idx;
-    m.instanceMatrix.needsUpdate = true;
-  }
-  if (torsoInst.instanceColor) torsoInst.instanceColor.needsUpdate = true;
 }
 
 function buildRaceLRT(scene: THREE.Object3D): { group: THREE.Group; pos: number; dir: 1 | -1 } {
@@ -1126,51 +1027,4 @@ function buildRaceLRT(scene: THREE.Object3D): { group: THREE.Group; pos: number;
   }
   scene.add(train);
   return { group: train, pos: -200, dir: 1 };
-}
-
-function buildMorningBirds(scene: THREE.Object3D): { update: (elapsed: number) => void } {
-  const count = 24;
-  const wingGeo = new THREE.BoxGeometry(0.45, 0.04, 0.18);
-  wingGeo.translate(0.22, 0, 0);
-  const birdMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-  const leftInst = new THREE.InstancedMesh(wingGeo, birdMat, count);
-  const rightInst = new THREE.InstancedMesh(wingGeo, birdMat, count);
-  leftInst.frustumCulled = false;
-  rightInst.frustumCulled = false;
-  scene.add(leftInst, rightInst);
-
-  const dummy = new THREE.Object3D();
-  const seeds = Array.from({ length: count }, (_, i) => ({
-    cx: ((i % 4) - 1.5) * 130 + 120,
-    cz: (Math.floor(i / 4) - 2.5) * 120,
-    radius: 36 + (i % 5) * 12,
-    y: 26 + (i % 6) * 4,
-    speed: 0.28 + (i % 4) * 0.06,
-    phase: i * 1.3,
-  }));
-
-  return {
-    update: (elapsed: number) => {
-      for (let i = 0; i < count; i++) {
-        const b = seeds[i];
-        const ang = elapsed * b.speed + b.phase;
-        const bx = b.cx + Math.cos(ang) * b.radius;
-        const bz = b.cz + Math.sin(ang) * b.radius;
-        const by = b.y + Math.sin(elapsed * 1.4 + b.phase) * 1.2;
-        const flap = Math.sin(elapsed * 9.5 + b.phase) * 0.55;
-        const yaw = -ang;
-
-        dummy.position.set(bx, by, bz);
-        dummy.rotation.set(0, yaw, flap);
-        dummy.updateMatrix();
-        rightInst.setMatrixAt(i, dummy.matrix);
-
-        dummy.rotation.set(0, yaw + Math.PI, flap);
-        dummy.updateMatrix();
-        leftInst.setMatrixAt(i, dummy.matrix);
-      }
-      leftInst.instanceMatrix.needsUpdate = true;
-      rightInst.instanceMatrix.needsUpdate = true;
-    },
-  };
 }

@@ -24,6 +24,8 @@ function ordinal(n: number): string {
 
 export class HudController {
   private readonly loadingEl = el('loading');
+  private readonly loadingFillEl = document.getElementById('loading-bar-fill') as HTMLElement | null;
+  private readonly loadingStatusEl = document.getElementById('loading-status') as HTMLElement | null;
   private readonly titleEl = el('title');
   private readonly garageEl = el('garage');
   private readonly bikeDescEl = el('bike-desc');
@@ -234,6 +236,17 @@ export class HudController {
       });
     }
 
+    for (const path of world.gravelConnectorMinimapPaths) {
+      if (path.length < 2) continue;
+      addEl('polyline', {
+        points: path.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' '),
+        fill: 'none',
+        stroke: '#c89b6e',
+        'stroke-width': '1.3',
+        'stroke-dasharray': '2 1.5',
+      });
+    }
+
     // Alun-Alun park rect (-245.. -35, +35.. +225)
     const [ax1, az1] = worldToMinimapFreeRoam(-245, 35);
     const [ax2, az2] = worldToMinimapFreeRoam(-35, 225);
@@ -388,6 +401,16 @@ export class HudController {
       }
       this.minimapRidersEl.appendChild(dot);
       this.riderDots.push(dot);
+    }
+  }
+
+  setLoadingProgress(pct: number, status: string): void {
+    const clamped = Math.max(0, Math.min(100, pct));
+    if (this.loadingFillEl) {
+      this.loadingFillEl.style.width = `${clamped}%`;
+    }
+    if (this.loadingStatusEl) {
+      this.loadingStatusEl.textContent = status;
     }
   }
 

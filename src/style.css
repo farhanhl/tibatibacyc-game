@@ -57,11 +57,56 @@ canvas#game {
   inset: 0;
   display: grid;
   place-items: center;
-  font-family: var(--font-display);
-  font-size: clamp(1.4rem, 3.2vw, 2rem);
-  letter-spacing: 0.22em;
-  background: #0a0c10;
+  background: radial-gradient(circle at center, #141923 0%, #07080b 75%);
   z-index: 50;
+  padding: 20px;
+}
+
+.loading-card {
+  width: min(360px, 88vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.loading-logo {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+  object-fit: cover;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+
+.loading-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  letter-spacing: 0.2em;
+  color: var(--fg);
+}
+
+.loading-bar {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+#loading-bar-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--red), var(--red-bright));
+  transition: width 0.16s ease-out;
+}
+
+#loading-status {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--fg-dim);
 }
 
 #loading[hidden] {
@@ -1036,6 +1081,89 @@ canvas#game {
 
 #garage .bike-opt {
   padding: 7px 6px;
+}
+
+.garage-subhead {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.14em;
+  color: var(--fg-dim);
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+#cyclist-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cyclist-opt {
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(16, 19, 26, 0.85);
+  color: var(--fg);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.cyclist-opt strong {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+}
+
+.cyclist-opt span {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  color: var(--fg-dim);
+}
+
+.cyclist-opt.active {
+  border-color: var(--red-bright);
+  background: rgba(200, 62, 55, 0.24);
+}
+
+#quality-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.quality-opt {
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(16, 19, 26, 0.85);
+  color: var(--fg);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.quality-opt strong {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+}
+
+.quality-opt span {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  color: var(--fg-dim);
+}
+
+.quality-opt.active {
+  border-color: var(--red-bright);
+  background: rgba(200, 62, 55, 0.24);
 }
 
 #bike-desc {

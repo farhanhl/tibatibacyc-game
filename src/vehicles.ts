@@ -1,4 +1,14 @@
 import * as THREE from 'three';
+import {
+  attachPolyTwoWheelerRider,
+  attachSeatedPolyCharacter,
+  instantiatePolyStatic,
+  loadPolyAsset,
+  POLY_CHARACTERS,
+  POLY_VEHICLES,
+  PolyDriverSpec,
+  TwoWheelerRiderSpec,
+} from './polyMollyAssets';
 import { createContactShadowMaterial } from './shadows';
 
 export type VehicleVariant =
@@ -9,7 +19,13 @@ export type VehicleVariant =
   | 'taxi'
   | 'angkot'
   | 'cfd_bike'
-  | 'transpatriot';
+  | 'transpatriot'
+  | 'truk'
+  | 'patrol'
+  | 'patwal'
+  | 'sportcar'
+  | 'superbike'
+  | 'chopper';
 
 export interface VehicleVisual {
   group: THREE.Group;
@@ -302,6 +318,8 @@ function getAssets(): SharedAssets {
       color: 0x1f2f40,
       roughness: 0.14,
       metalness: 0.65,
+      transparent: true,
+      opacity: 0.42,
     }),
     headlightMat: new THREE.MeshBasicMaterial({ color: 0xfff8d6 }),
     taillightMat: new THREE.MeshBasicMaterial({ color: 0xff2b3a }),
@@ -434,28 +452,6 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
     const basket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.26), a.basketMat);
     basket.position.set(0, 0.88, 0.56);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.22), bodyMat);
-    torso.position.set(0, 1.24, -0.14);
-    torso.rotation.x = 0.24;
-    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.05, 0.55, 6), a.darkPlasticMat);
-    legL.position.set(-0.11, 0.68, -0.14);
-    legL.rotation.x = -0.35;
-    const legR = legL.clone();
-    legR.position.x = 0.11;
-    legR.rotation.x = 0.22;
-    const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.48, 6), a.skinMat);
-    armL.position.set(-0.22, 1.16, 0.1);
-    armL.rotation.x = -1.05;
-    const armR = armL.clone();
-    armR.position.x = 0.22;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 8), a.skinMat);
-    head.position.set(0, 1.6, -0.02);
-    const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.17, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6),
-      a.busWhiteMat
-    );
-    helmet.position.set(0, 1.62, -0.02);
-
     const beam = new THREE.Mesh(a.beamConeGeo, a.headlightBeamMat);
     beam.position.set(0, 0.85, 0.52);
 
@@ -470,17 +466,17 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
       bar,
       saddle,
       basket,
-      torso,
-      legL,
-      legR,
-      armL,
-      armR,
-      head,
-      helmet,
       beam,
       shadow
     );
-  } else if (variant === 'ojol' || variant === 'matic' || variant === 'emak') {
+  } else if (
+    variant === 'ojol' ||
+    variant === 'matic' ||
+    variant === 'emak' ||
+    variant === 'patwal' ||
+    variant === 'superbike' ||
+    variant === 'chopper'
+  ) {
     // Realistic Indonesian Matic Scooter + Rider
     const fw = makeWheelGroup(a.motoTireGeo, a.motoRimGeo, a.motoSpokeGeo, a.tireMat, a.rimMat);
     fw.position.set(0, 0.31, 0.62);
@@ -543,48 +539,7 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
     const taillight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.05), a.taillightMat);
     taillight.position.set(0, 0.72, -0.79);
 
-    // Articulated Rider
-    const jacketColor =
-      variant === 'ojol' ? '#00aa5b' : variant === 'emak' ? color : '#334155';
-    const helmetColor =
-      variant === 'ojol' ? '#00aa5b' : variant === 'emak' ? '#fbcfe8' : '#f8fafc';
-    const jacketMat = getCachedMat(a.jacketMats, jacketColor, 0.65, 0.05);
-    const helmetMat = getCachedMat(a.helmetMats, helmetColor, 0.25, 0.2);
-
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.52, 0.24), jacketMat);
-    torso.position.set(0, 1.14, -0.14);
-    torso.rotation.x = 0.18;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), a.skinMat);
-    head.position.set(0, 1.5, -0.05);
-    const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.178, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65),
-      helmetMat
-    );
-    helmet.position.set(0, 1.52, -0.05);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.06), a.visorMat);
-    visor.position.set(0, 1.5, 0.11);
-
-    for (const sx of [-1, 1]) {
-      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.055, 0.38, 6), a.darkPlasticMat);
-      thigh.position.set(sx * 0.14, 0.76, -0.04);
-      thigh.rotation.x = -1.15;
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.36, 6), a.darkPlasticMat);
-      shin.position.set(sx * 0.14, 0.52, 0.12);
-      shin.rotation.x = 0.14;
-      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.2), a.seatMat);
-      shoe.position.set(sx * 0.14, 0.35, 0.16);
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.038, 0.54, 6), jacketMat);
-      arm.position.set(sx * 0.24, 1.14, 0.12);
-      arm.rotation.x = -1.18;
-      arm.rotation.z = -sx * 0.12;
-      grp.add(thigh, shin, shoe, arm);
-    }
-
     if (variant === 'emak') {
-      const hijab = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.21, 0.28, 8), helmetMat);
-      hijab.position.set(0, 1.38, -0.08);
-      grp.add(hijab);
-
       blinkerL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.07), a.seinMat);
       blinkerL.position.set(0.22, 0.7, -0.8);
       blinkerL.visible = false;
@@ -627,10 +582,6 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
       mudguard,
       plate,
       taillight,
-      torso,
-      head,
-      helmet,
-      visor,
       beam,
       shadow
     );
@@ -676,6 +627,66 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
     const shadow = new THREE.Mesh(a.busShadowGeo, a.shadowMat);
     shadow.position.y = 0.04;
     grp.add(body, topBand, glass, ledSign, acUnit, fBumper, rBumper, shadow);
+  } else if (variant === 'truk') {
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.55, 1.65), bodyMat);
+    cab.position.set(0, 1.25, 1.75);
+    const wind = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.62, 0.08), a.glassMat);
+    wind.position.set(0, 1.48, 2.58);
+    const bed = new THREE.Mesh(
+      new THREE.BoxGeometry(2.15, 1.75, 3.65),
+      getCachedMat(a.bodyMats, '#1d4ed8', 0.65, 0.1)
+    );
+    bed.position.set(0, 1.45, -1.05);
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 0.14), a.darkPlasticMat);
+    bumper.position.set(0, 0.45, 2.62);
+    const rBumper = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 0.14), a.darkPlasticMat);
+    rBumper.position.set(0, 0.45, -2.92);
+
+    const sloganCv = document.createElement('canvas');
+    sloganCv.width = 256;
+    sloganCv.height = 64;
+    const sCtx = sloganCv.getContext('2d')!;
+    sCtx.fillStyle = '#facc15';
+    sCtx.fillRect(0, 0, 256, 64);
+    sCtx.fillStyle = '#111827';
+    sCtx.font = 'bold 20px sans-serif';
+    sCtx.textAlign = 'center';
+    sCtx.textBaseline = 'middle';
+    sCtx.fillText('DOA IBU · BEKASI', 128, 32);
+    const sloganTex = new THREE.CanvasTexture(sloganCv);
+    sloganTex.colorSpace = THREE.SRGBColorSpace;
+    const tailgate = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.75, 0.44),
+      new THREE.MeshBasicMaterial({ map: sloganTex })
+    );
+    tailgate.position.set(0, 0.92, -2.9);
+    tailgate.rotation.y = Math.PI;
+
+    for (const sx of [-0.82, 0.82]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.06), a.headlightMat);
+      hl.position.set(sx, 0.78, 2.6);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.24, 0.06), a.taillightMat);
+      tl.position.set(sx, 0.72, -2.9);
+      const beam = new THREE.Mesh(a.beamConeGeo, a.headlightBeamMat);
+      beam.position.set(sx, 0.78, 2.62);
+      grp.add(hl, tl, beam);
+    }
+
+    for (const [wx, wz] of [
+      [-0.98, 1.72],
+      [0.98, 1.72],
+      [-0.98, -1.65],
+      [0.98, -1.65],
+    ]) {
+      const w = makeWheelGroup(a.busTireGeo, a.busRimGeo, null, a.tireMat, a.rimMat);
+      w.position.set(wx, 0.45, wz);
+      wheels.push(w);
+      grp.add(w);
+    }
+
+    const shadow = new THREE.Mesh(a.busShadowGeo, a.shadowMat);
+    shadow.position.y = 0.04;
+    grp.add(cab, wind, bed, bumper, rBumper, tailgate, shadow);
   } else {
     // MPV / Taxi / Angkot KOASI
     const isAngkot = variant === 'angkot';
@@ -771,5 +782,324 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
     grp.add(body, glass, fBumper, rBumper, grille, plateF, plateR, shadow);
   }
 
+  const isMotoShadow =
+    variant === 'ojol' ||
+    variant === 'matic' ||
+    variant === 'emak' ||
+    variant === 'cfd_bike' ||
+    variant === 'patwal' ||
+    variant === 'superbike' ||
+    variant === 'chopper';
+  const relPath = getPolyVehiclePath(variant);
+  if (relPath) {
+    attachPolyVehicleUpgrade(
+      variant,
+      grp,
+      wheels,
+      isMotoShadow ? a.motoShadowGeo : a.carShadowGeo,
+      a.shadowMat,
+      relPath
+    );
+  } else {
+    attachPolyVehicleDriver(grp, variant);
+  }
+
   return { group: grp, wheels, blinkers, blinkerL, blinkerR };
+}
+
+let mpvGlbToggle = 0;
+let driverCycleToggle = 0;
+
+function getPolyTwoWheelerRiderSpec(variantOrPath: string): TwoWheelerRiderSpec | null {
+  const idx = driverCycleToggle++;
+  switch (variantOrPath) {
+    case POLY_VEHICLES.policeMoto:
+      return {
+        charPath: POLY_CHARACTERS.policeOfficer,
+        scale: 0.96,
+        seatPos: [0, 0.94, -0.08],
+        leftGrip: [0.33, 1.07, 0.3],
+        rightGrip: [-0.33, 1.07, 0.3],
+        leftFoot: [0.24, 0.34, 0.02],
+        rightFoot: [-0.24, 0.34, 0.02],
+        torsoLean: 0.46,
+      };
+    case POLY_VEHICLES.courierScooter:
+      return {
+        charPath: POLY_CHARACTERS.deliveryMan,
+        scale: 0.94,
+        seatPos: [0, 0.94, -0.1],
+        leftGrip: [0.29, 1.11, 0.3],
+        rightGrip: [-0.29, 1.11, 0.3],
+        leftFoot: [0.17, 0.38, 0.14],
+        rightFoot: [-0.17, 0.38, 0.14],
+        torsoLean: 0.44,
+      };
+    case POLY_VEHICLES.superbike:
+      return {
+        charPath: POLY_CHARACTERS.gymMember,
+        scale: 0.96,
+        seatPos: [0, 0.97, -0.22],
+        leftGrip: [0.3, 0.94, 0.34],
+        rightGrip: [-0.3, 0.94, 0.34],
+        leftFoot: [0.22, 0.4, -0.18],
+        rightFoot: [-0.22, 0.4, -0.18],
+        torsoLean: 0.9,
+      };
+    case POLY_VEHICLES.chopper:
+      return {
+        charPath: POLY_CHARACTERS.constructionWorker,
+        scale: 0.96,
+        seatPos: [0, 0.9, -0.28],
+        leftGrip: [0.36, 1.18, 0.24],
+        rightGrip: [-0.36, 1.18, 0.24],
+        leftFoot: [0.24, 0.34, 0.22],
+        rightFoot: [-0.24, 0.34, 0.22],
+        torsoLean: 0.36,
+      };
+    case 'emak':
+      return {
+        charPath: POLY_CHARACTERS.suburbanMom,
+        scale: 0.94,
+        seatPos: [0, 0.96, -0.14],
+        leftGrip: [0.28, 1.02, 0.38],
+        rightGrip: [-0.28, 1.02, 0.38],
+        leftFoot: [0.16, 0.36, 0.14],
+        rightFoot: [-0.16, 0.36, 0.14],
+        torsoLean: 0.52,
+      };
+    case 'matic':
+      return {
+        charPath: idx % 2 === 0 ? POLY_CHARACTERS.studentF : POLY_CHARACTERS.maleTraveller,
+        scale: 0.94,
+        seatPos: [0, 0.96, -0.14],
+        leftGrip: [0.28, 1.02, 0.38],
+        rightGrip: [-0.28, 1.02, 0.38],
+        leftFoot: [0.16, 0.36, 0.14],
+        rightFoot: [-0.16, 0.36, 0.14],
+        torsoLean: 0.52,
+      };
+    case 'cfd_bike':
+      return {
+        charPath: idx % 2 === 0 ? POLY_CHARACTERS.jogger : POLY_CHARACTERS.gymMember,
+        scale: 0.96,
+        seatPos: [0, 1.02, -0.16],
+        leftGrip: [0.22, 0.96, 0.36],
+        rightGrip: [-0.22, 0.96, 0.36],
+        leftFoot: [0.15, 0.5, 0.04],
+        rightFoot: [-0.15, 0.34, -0.1],
+        torsoLean: 0.66,
+      };
+    default:
+      return null;
+  }
+}
+
+export function attachPolyVehicleDriver(parent: THREE.Object3D, variantOrPath: string): void {
+  // Skip hidden interior drivers inside cars whose GLB cabin windows are 100% opaque
+  if (
+    variantOrPath === POLY_VEHICLES.patrolCar ||
+    variantOrPath === POLY_VEHICLES.companyCar ||
+    variantOrPath === POLY_VEHICLES.passengerCar ||
+    variantOrPath === POLY_VEHICLES.carBody
+  ) {
+    return;
+  }
+  const twoWheelSpec = getPolyTwoWheelerRiderSpec(variantOrPath);
+  if (twoWheelSpec) {
+    attachPolyTwoWheelerRider(parent, twoWheelSpec);
+    return;
+  }
+  const spec =
+    variantOrPath.includes('/') || variantOrPath.endsWith('.glb')
+      ? getPolyDriverSpecForVehiclePath(variantOrPath)
+      : getPolyDriverSpecForVariant(variantOrPath as VehicleVariant, null);
+  attachSeatedPolyCharacter(parent, spec);
+}
+
+export function getPolyDriverSpecForVehiclePath(relPath: string): PolyDriverSpec {
+  switch (relPath) {
+    case POLY_VEHICLES.policeMoto:
+      return {
+        charPath: POLY_CHARACTERS.policeOfficer,
+        clip: 'drive_low',
+        pos: [0, 0.32, 0.18],
+        scale: 0.94,
+      };
+    case POLY_VEHICLES.patrolCar:
+      return {
+        charPath: POLY_CHARACTERS.policeOfficer,
+        clip: 'sit',
+        pos: [-0.36, 0.08, 0.28],
+        scale: 0.86,
+      };
+    case POLY_VEHICLES.courierScooter:
+      return {
+        charPath: POLY_CHARACTERS.deliveryMan,
+        clip: 'sit',
+        pos: [0, 0.33, 0.12],
+        scale: 0.92,
+      };
+    case POLY_VEHICLES.superbike:
+      return {
+        charPath: POLY_CHARACTERS.gymMember,
+        clip: 'sit',
+        pos: [0, 0.37, -0.02],
+        scale: 0.92,
+      };
+    case POLY_VEHICLES.chopper:
+      return {
+        charPath: POLY_CHARACTERS.constructionWorker,
+        clip: 'sit',
+        pos: [0, 0.28, -0.12],
+        scale: 0.94,
+      };
+    case POLY_VEHICLES.companyCar:
+      return {
+        charPath: POLY_CHARACTERS.maleTraveller,
+        clip: 'sit',
+        pos: [0.38, 0.06, 0.4],
+        scale: 0.85,
+      };
+    case POLY_VEHICLES.gtCar:
+      return {
+        charPath: POLY_CHARACTERS.arcadeTeen,
+        clip: 'drive_low',
+        pos: [0.35, -0.05, 0.06],
+        scale: 0.8,
+      };
+    case POLY_VEHICLES.passengerCar:
+      return {
+        charPath: POLY_CHARACTERS.suburbanMom,
+        clip: 'sit',
+        pos: [-0.36, 0.04, 0.28],
+        scale: 0.84,
+      };
+    case POLY_VEHICLES.carBody:
+    default:
+      return {
+        charPath: POLY_CHARACTERS.femaleTraveller,
+        clip: 'sit',
+        pos: [-0.36, 0.04, 0.22],
+        scale: 0.84,
+      };
+  }
+}
+
+export function getPolyDriverSpecForVariant(
+  variant: VehicleVariant,
+  relPath: string | null
+): PolyDriverSpec {
+  if (relPath) return getPolyDriverSpecForVehiclePath(relPath);
+  const idx = driverCycleToggle++;
+  switch (variant) {
+    case 'emak':
+      return {
+        charPath: POLY_CHARACTERS.suburbanMom,
+        clip: 'drive_low',
+        pos: [0, 0.33, 0.05],
+        scale: 0.92,
+      };
+    case 'matic':
+      return {
+        charPath: idx % 2 === 0 ? POLY_CHARACTERS.studentF : POLY_CHARACTERS.maleTraveller,
+        clip: 'drive_low',
+        pos: [0, 0.33, 0.05],
+        scale: 0.92,
+      };
+    case 'cfd_bike':
+      return {
+        charPath: idx % 2 === 0 ? POLY_CHARACTERS.jogger : POLY_CHARACTERS.gymMember,
+        clip: 'sit',
+        pos: [0, 0.3, -0.22],
+        scale: 0.9,
+      };
+    case 'angkot':
+      return {
+        charPath: POLY_CHARACTERS.maleTraveller,
+        clip: 'sit',
+        pos: [-0.38, 0.4, 1.38],
+        scale: 0.88,
+      };
+    case 'transpatriot':
+      return {
+        charPath: POLY_CHARACTERS.referee,
+        clip: 'sit',
+        pos: [-0.55, 0.85, 3.25],
+        scale: 0.95,
+      };
+    case 'truk':
+      return {
+        charPath: POLY_CHARACTERS.constructionWorker,
+        clip: 'sit',
+        pos: [-0.46, 0.65, 2.25],
+        scale: 0.9,
+      };
+    default:
+      return {
+        charPath: POLY_CHARACTERS.maleTraveller,
+        clip: 'drive_low',
+        pos: [0, 0.33, 0.05],
+        scale: 0.9,
+      };
+  }
+}
+
+function getPolyVehiclePath(variant: VehicleVariant): string | null {
+  switch (variant) {
+    case 'ojol':
+      return POLY_VEHICLES.courierScooter;
+    case 'mpv':
+      return mpvGlbToggle++ % 2 === 0 ? POLY_VEHICLES.passengerCar : POLY_VEHICLES.carBody;
+    case 'taxi':
+      return POLY_VEHICLES.companyCar;
+    case 'sportcar':
+      return POLY_VEHICLES.gtCar;
+    case 'patrol':
+      return POLY_VEHICLES.patrolCar;
+    case 'patwal':
+      return POLY_VEHICLES.policeMoto;
+    case 'superbike':
+      return POLY_VEHICLES.superbike;
+    case 'chopper':
+      return POLY_VEHICLES.chopper;
+    default:
+      return null;
+  }
+}
+
+export function attachPolyVehicleUpgrade(
+  variant: VehicleVariant,
+  grp: THREE.Group,
+  wheels: THREE.Object3D[],
+  shadowGeo: THREE.BufferGeometry,
+  shadowMat: THREE.MeshBasicMaterial,
+  overridePath?: string
+): void {
+  const relPath = overridePath ?? getPolyVehiclePath(variant);
+  if (!relPath) return;
+
+  const placeholderChildren = [...grp.children];
+  void loadPolyAsset(relPath)
+    .then((tpl) => {
+      for (const ch of placeholderChildren) {
+        grp.remove(ch);
+      }
+      const inst = instantiatePolyStatic(tpl, 1.0);
+      grp.add(inst.group);
+
+      const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+      shadow.position.y = 0.04;
+      grp.add(shadow);
+
+      if (inst.wheels.length > 0) {
+        wheels.length = 0;
+        wheels.push(...inst.wheels);
+      }
+
+      attachPolyVehicleDriver(grp, relPath);
+    })
+    .catch(() => {
+      // Keep procedural placeholder if GLB fails to load
+    });
 }
