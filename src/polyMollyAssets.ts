@@ -20,7 +20,13 @@ export interface PolyCharacterInstance {
 export const POLY_BUILDINGS = {
   apartment: 'buildings/apartment.glb',
   cornerApartment: 'buildings/corner-apartement.glb',
+  convenienceStore: 'buildings/convenience-store.glb',
+  factory: 'buildings/factory.glb',
   hospital: 'buildings/hospital.glb',
+  house: 'buildings/house.glb',
+  largeBuilding: 'buildings/large-building.glb',
+  reedMarketStall: 'buildings/reed-market-stall.glb',
+  streetKiosk: 'buildings/street-kiosk.glb',
   capeCod: 'buildings/cape-cod-house.glb',
   cottage: 'buildings/cottage.glb',
   craftsman: 'buildings/craftsman-house.glb',
@@ -54,6 +60,7 @@ export const POLY_TREES = {
 
 export const POLY_UTILITIES = {
   bikeRack: 'utilities/bike-rack.glb',
+  busShelter: 'utilities/bus-shelter.glb',
   carriage: 'utilities/carriage.glb',
   rock: 'utilities/rock.glb',
 } as const;
@@ -324,6 +331,30 @@ export interface PolyInstanceTransform {
   z: number;
   rotY: number;
   scale: number;
+  scaleX?: number;
+  scaleY?: number;
+  scaleZ?: number;
+}
+
+function buildStaticInstancedMesh(
+  geo: THREE.BufferGeometry,
+  material: THREE.Material | THREE.Material[],
+  transforms: PolyInstanceTransform[],
+  dummy: THREE.Object3D,
+  parent: THREE.Object3D
+): void {
+  const inst = new THREE.InstancedMesh(geo, material, transforms.length);
+  inst.frustumCulled = false;
+  for (let i = 0; i < transforms.length; i++) {
+    const t = transforms[i];
+    dummy.position.set(t.x, t.y, t.z);
+    dummy.rotation.set(0, t.rotY, 0);
+    dummy.scale.set(t.scaleX ?? t.scale, t.scaleY ?? t.scale, t.scaleZ ?? t.scale);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  parent.add(inst);
 }
 
 export function buildInstancedPolyModel(
@@ -341,22 +372,73 @@ export function buildInstancedPolyModel(
           meshes.push(obj);
         }
       });
+
       const dummy = new THREE.Object3D();
+      const singleMatBuckets = new Map<THREE.Material, THREE.Mesh[]>();
+      const multiMatMeshes: THREE.Mesh[] = [];
+
       for (const mesh of meshes) {
+        if (Array.isArray(mesh.material)) {
+          multiMatMeshes.push(mesh);
+        } else if (mesh.material) {
+          let list = singleMatBuckets.get(mesh.material);
+          if (!list) {
+            list = [];
+            singleMatBuckets.set(mesh.material, list);
+          }
+          list.push(mesh);
+        }
+      }
+
+      for (const [mat, group] of singleMatBuckets) {
+        if (group.length === 1) {
+          const geo = group[0].geometry.clone();
+          geo.applyMatrix4(group[0].matrixWorld);
+          buildStaticInstancedMesh(geo, mat, transforms, dummy, parent);
+          continue;
+        }
+
+        const bakedGeos = group.map((m) => {
+          const cloned = m.geometry.clone();
+          cloned.applyMatrix4(m.matrixWorld);
+          return cloned.index ? cloned.toNonIndexed() : cloned;
+        });
+
+        const allHaveUv = bakedGeos.every((g) => Boolean(g.getAttribute('uv')));
+        const normalizedGeos = bakedGeos.map((g) => {
+          for (const attr of Object.keys(g.attributes)) {
+            if (attr !== 'position' && attr !== 'normal' && !(allHaveUv && attr === 'uv')) {
+              g.deleteAttribute(attr);
+            }
+          }
+          if (!g.getAttribute('normal')) g.computeVertexNormals();
+          return g;
+        });
+
+        let merged: THREE.BufferGeometry | null = null;
+        try {
+          merged = mergeGeometries(normalizedGeos, false);
+        } catch {
+          merged = null;
+        }
+        for (const g of normalizedGeos) g.dispose();
+
+        if (merged) {
+          merged.computeBoundingSphere();
+          buildStaticInstancedMesh(merged, mat, transforms, dummy, parent);
+        } else {
+          for (const m of group) {
+            const geo = m.geometry.clone();
+            geo.applyMatrix4(m.matrixWorld);
+            buildStaticInstancedMesh(geo, mat, transforms, dummy, parent);
+          }
+        }
+      }
+
+      for (const mesh of multiMatMeshes) {
         const geo = mesh.geometry.clone();
         geo.applyMatrix4(mesh.matrixWorld);
-        const inst = new THREE.InstancedMesh(geo, mesh.material, transforms.length);
-        inst.frustumCulled = false;
-        for (let i = 0; i < transforms.length; i++) {
-          const t = transforms[i];
-          dummy.position.set(t.x, t.y, t.z);
-          dummy.rotation.set(0, t.rotY, 0);
-          dummy.scale.setScalar(t.scale);
-          dummy.updateMatrix();
-          inst.setMatrixAt(i, dummy.matrix);
-        }
-        inst.instanceMatrix.needsUpdate = true;
-        parent.add(inst);
+        buildStaticInstancedMesh(geo, mesh.material, transforms, dummy, parent);
       }
     })
     .catch(() => { });

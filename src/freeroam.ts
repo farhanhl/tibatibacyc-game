@@ -2723,7 +2723,8 @@ export class FreeRoamWorld {
       this.group.add(pole, ledBoard);
     }
 
-    // 7. WARUNG TENDA KULINER (Pecel Lele, Sate Madura + Asap, Gabus Pucung)
+    // 7. WARUNG TENDA KULINER (PolyMolly reed-market-stall.glb: Pecel Lele, Sate Madura + Asap, Gabus Pucung)
+    const warungStalls: PolyInstanceTransform[] = [];
     const buildWarungTenda = (
       title: string,
       sub: string,
@@ -2731,32 +2732,20 @@ export class FreeRoamWorld {
       x: number,
       z: number,
       rotY: number,
-      tarpHex: number,
       withSmoke = false
     ): void => {
+      warungStalls.push({ x, y: -0.32, z, rotY, scale: 1.65 });
       const grp = new THREE.Group();
-      grp.position.set(x, 0, z);
+      grp.position.set(x, -0.32, z);
       grp.rotation.y = rotY;
-      const tarpMat = new THREE.MeshStandardMaterial({ color: tarpHex, roughness: 0.72 });
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.14, 4.4), tarpMat);
-      canopy.position.set(0, 2.75, 0);
       const banner = new THREE.Mesh(
-        new THREE.PlaneGeometry(6.4, 1.25),
+        new THREE.PlaneGeometry(5.2, 1.05),
         new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, '#ffffff', '#b91c1c', '#1d4ed8') })
       );
-      banner.position.set(0, 2.15, 2.24);
-      const table = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.8, 0.9), woodMat);
-      table.position.set(0, 0.4, 0.4);
+      banner.position.set(0, 3.25, 2.05);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), warmBulbMat);
-      bulb.position.set(0, 2.48, 0);
-      grp.add(canopy, banner, table, bulb);
-      for (const px of [-3.1, 3.1]) {
-        for (const pz of [-2.0, 2.0]) {
-          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.75, 6), darkSteelMat);
-          p.position.set(px, 1.38, pz);
-          grp.add(p);
-        }
-      }
+      bulb.position.set(0, 2.85, 0.4);
+      grp.add(banner, bulb);
       if (withSmoke) {
         const grill = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.75, 0.6), darkSteelMat);
         grill.position.set(2.1, 0.38, 1.5);
@@ -2777,16 +2766,30 @@ export class FreeRoamWorld {
       const fz = Math.cos(rotY);
       this.interactShops.push({ name: title, item, x: x + fx * 4.2, z: z + fz * 4.2, radius: 11 });
     };
-    buildWarungTenda('PECEL LELE LAMONGAN', 'LELE · AYAM · SAMBAL TERASI', 'Pecel Lele Komplit', -24, 195, Math.PI * 0.5, 0x1d4ed8);
-    buildWarungTenda('SATE MADURA CAK MAT', 'SATE AYAM · LONTONG · BUMBU KACANG', 'Sate Ayam 10 Tusuk', 252, -18, -Math.PI * 0.5, 0xea580c, true);
-    buildWarungTenda('GABUS PUCUNG BEKASI', 'KULINER KHAS BETAWI BEKASI', 'Sayur Gabus Pucung', -24, -185, Math.PI * 0.5, 0xca8a04);
+    buildWarungTenda('PECEL LELE LAMONGAN', 'LELE · AYAM · SAMBAL TERASI', 'Pecel Lele Komplit', -24, 195, Math.PI * 0.5);
+    buildWarungTenda('SATE MADURA CAK MAT', 'SATE AYAM · LONTONG · BUMBU KACANG', 'Sate Ayam 10 Tusuk', 252, -18, -Math.PI * 0.5, true);
+    buildWarungTenda('GABUS PUCUNG BEKASI', 'KULINER KHAS BETAWI BEKASI', 'Sayur Gabus Pucung', -24, -185, Math.PI * 0.5);
+    buildInstancedPolyModel(POLY_BUILDINGS.reedMarketStall, warungStalls, this.group);
+
+    // 7b. HALTE TRANSPATRIOT BEKASI (PolyMolly bus-shelter.glb)
+    const busShelterSpecs: Array<[number, number, number]> = [
+      [-15, -55, Math.PI * 0.5],
+      [15, 55, -Math.PI * 0.5],
+      [-85, 274, Math.PI],
+      [85, -295, 0],
+    ];
+    const busShelters: PolyInstanceTransform[] = busShelterSpecs.map(([bx, bz, rotY]) => {
+      this.circles.push({ x: bx, z: bz, r: 2.2 });
+      return { x: bx, y: -0.32, z: bz, rotY, scale: 1.25 };
+    });
+    buildInstancedPolyModel(POLY_UTILITIES.busShelter, busShelters, this.group);
 
     // 8. MINIMARKET KEMBAR + TUKANG PARKIR (306, -126 & -105) facing West
     for (const [title, bg, acc, zPos] of [
       ['INDOMART BEKASI', '#1d4ed8', '#facc15', -126],
       ['ALFAMART BEKASI', '#dc2626', '#1d4ed8', -105],
     ] as const) {
-      this.buildShopBox(title, 'PARKIR GRATIS (KATANYA)', bg, '#ffffff', acc, 306, zPos, -Math.PI * 0.5, false);
+      this.buildShopBox(title, 'PARKIR GRATIS (KATANYA)', bg, '#ffffff', acc, 306, zPos, -Math.PI * 0.5, false, 'supermarket');
       void loadPolyAsset(POLY_CHARACTERS.constructionWorker)
         .then((tpl) => {
           const pk = instantiatePolyCharacter(tpl, 'wave', 0.98, 1.0);
@@ -3057,87 +3060,108 @@ export class FreeRoamWorld {
     x: number,
     z: number,
     rotY: number,
-    registerCoffee = true
+    registerCoffee = true,
+    kind: 'cafe' | 'supermarket' | 'kiosk' = 'cafe'
   ): void {
     const grp = new THREE.Group();
     grp.position.set(x, -0.35, z);
     grp.rotation.y = rotY;
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(11.0, 5.2, 7.6),
-      new THREE.MeshStandardMaterial({ color: 0xf3ebe0, roughness: 0.78 })
-    );
-    body.position.set(0, 2.6, 0);
-    const roof = new THREE.Mesh(
-      new THREE.BoxGeometry(11.4, 0.55, 8.0),
-      new THREE.MeshStandardMaterial({ color: bg, roughness: 0.55 })
-    );
-    roof.position.set(0, 5.35, 0);
-    const shopGlassMat = new THREE.MeshStandardMaterial({
-      color: 0x3b536b,
-      emissive: 0xffd7a3,
-      emissiveIntensity: 0.32,
-      roughness: 0.15,
-      metalness: 0.5,
-    });
-    this.shopGlassMats.push(shopGlassMat);
-    const glassWin = new THREE.Mesh(
-      new THREE.BoxGeometry(8.6, 2.6, 0.2),
-      shopGlassMat
-    );
-    glassWin.position.set(0, 1.85, 3.82);
-    const awning = new THREE.Mesh(
-      new THREE.BoxGeometry(10.4, 0.22, 2.4),
-      new THREE.MeshStandardMaterial({ color: acc, roughness: 0.6 })
-    );
-    awning.position.set(0, 3.45, 4.9);
-    awning.rotation.x = 0.14;
-    const patio = new THREE.Mesh(
-      new THREE.BoxGeometry(11.0, 0.54, 2.2),
-      new THREE.MeshStandardMaterial({ color: 0xb9b0a2, roughness: 0.88 })
-    );
-    patio.position.set(0, 0.27, 4.8);
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.8, 1.42),
-      new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, bg, fg, acc) })
-    );
-    sign.position.set(0, 4.35, 4.04);
-    grp.add(body, roof, glassWin, awning, patio, sign);
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.72 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 });
-    const tableTopGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.08, 10);
-    const tableLegGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.72, 6);
-    const stoolGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.44, 8);
-    for (const tx of [-2.4, 2.4]) {
-      const top = new THREE.Mesh(tableTopGeo, woodMat);
-      top.position.set(tx, 1.22, 5.05);
-      const leg = new THREE.Mesh(tableLegGeo, trimMat);
-      leg.position.set(tx, 0.84, 5.05);
-      grp.add(top, leg);
-      for (const sx of [-0.62, 0.62]) {
-        const stool = new THREE.Mesh(stoolGeo, woodMat);
-        stool.position.set(tx + sx, 0.74, 5.05);
-        grp.add(stool);
-      }
-    }
-
-    const potMat = new THREE.MeshStandardMaterial({ color: 0xb85c38, roughness: 0.8 });
-    const potGeo = new THREE.CylinderGeometry(0.32, 0.24, 0.5, 8);
-    for (const px of [-4.6, 4.6]) {
-      const pot = new THREE.Mesh(potGeo, potMat);
-      pot.position.set(px, 0.75, 4.8);
-      grp.add(pot);
-      void loadPolyAsset(POLY_TREES.bush)
+    if (kind === 'supermarket' || kind === 'kiosk') {
+      const isSuper = kind === 'supermarket';
+      const relPath = isSuper ? POLY_BUILDINGS.convenienceStore : POLY_BUILDINGS.streetKiosk;
+      const modelScale = isSuper ? 0.85 : 1.45;
+      void loadPolyAsset(relPath)
         .then((tpl) => {
-          const inst = instantiatePolyStatic(tpl, 0.55);
-          inst.group.position.set(px, 0.98, 4.8);
+          const inst = instantiatePolyStatic(tpl, modelScale);
+          inst.group.position.y = 0.03;
           grp.add(inst.group);
         })
         .catch(() => { });
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(isSuper ? 6.8 : 4.2, isSuper ? 1.5 : 1.05),
+        new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, bg, fg, acc) })
+      );
+      sign.position.set(0, isSuper ? 4.55 : 4.35, isSuper ? 3.65 : 1.95);
+      grp.add(sign);
+    } else {
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(11.0, 5.2, 7.6),
+        new THREE.MeshStandardMaterial({ color: 0xf3ebe0, roughness: 0.78 })
+      );
+      body.position.set(0, 2.6, 0);
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(11.4, 0.55, 8.0),
+        new THREE.MeshStandardMaterial({ color: bg, roughness: 0.55 })
+      );
+      roof.position.set(0, 5.35, 0);
+      const shopGlassMat = new THREE.MeshStandardMaterial({
+        color: 0x3b536b,
+        emissive: 0xffd7a3,
+        emissiveIntensity: 0.32,
+        roughness: 0.15,
+        metalness: 0.5,
+      });
+      this.shopGlassMats.push(shopGlassMat);
+      const glassWin = new THREE.Mesh(
+        new THREE.BoxGeometry(8.6, 2.6, 0.2),
+        shopGlassMat
+      );
+      glassWin.position.set(0, 1.85, 3.82);
+      const awning = new THREE.Mesh(
+        new THREE.BoxGeometry(10.4, 0.22, 2.4),
+        new THREE.MeshStandardMaterial({ color: acc, roughness: 0.6 })
+      );
+      awning.position.set(0, 3.45, 4.9);
+      awning.rotation.x = 0.14;
+      const patio = new THREE.Mesh(
+        new THREE.BoxGeometry(11.0, 0.54, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0xb9b0a2, roughness: 0.88 })
+      );
+      patio.position.set(0, 0.27, 4.8);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(7.8, 1.42),
+        new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, bg, fg, acc) })
+      );
+      sign.position.set(0, 4.35, 4.04);
+      grp.add(body, roof, glassWin, awning, patio, sign);
+
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.72 });
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 });
+      const tableTopGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.08, 10);
+      const tableLegGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.72, 6);
+      const stoolGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.44, 8);
+      for (const tx of [-2.4, 2.4]) {
+        const top = new THREE.Mesh(tableTopGeo, woodMat);
+        top.position.set(tx, 1.22, 5.05);
+        const leg = new THREE.Mesh(tableLegGeo, trimMat);
+        leg.position.set(tx, 0.84, 5.05);
+        grp.add(top, leg);
+        for (const sx of [-0.62, 0.62]) {
+          const stool = new THREE.Mesh(stoolGeo, woodMat);
+          stool.position.set(tx + sx, 0.74, 5.05);
+          grp.add(stool);
+        }
+      }
+
+      const potMat = new THREE.MeshStandardMaterial({ color: 0xb85c38, roughness: 0.8 });
+      const potGeo = new THREE.CylinderGeometry(0.32, 0.24, 0.5, 8);
+      for (const px of [-4.6, 4.6]) {
+        const pot = new THREE.Mesh(potGeo, potMat);
+        pot.position.set(px, 0.75, 4.8);
+        grp.add(pot);
+        void loadPolyAsset(POLY_TREES.bush)
+          .then((tpl) => {
+            const inst = instantiatePolyStatic(tpl, 0.55);
+            inst.group.position.set(px, 0.98, 4.8);
+            grp.add(inst.group);
+          })
+          .catch(() => { });
+      }
     }
 
     this.group.add(grp);
-    this.circles.push({ x, z, r: 7.5 });
+    this.circles.push({ x, z, r: kind === 'kiosk' ? 3.5 : 7.5 });
     const fx = Math.sin(rotY);
     const fz = Math.cos(rotY);
     this.shopFronts.push({ x, z, fx, fz });
@@ -3189,7 +3213,8 @@ export class FreeRoamWorld {
       -250,
       -210,
       -Math.PI * 0.5,
-      false
+      false,
+      'supermarket'
     );
     this.buildShopBox(
       'WARMINDO 24 JAM',
@@ -3200,7 +3225,8 @@ export class FreeRoamWorld {
       252,
       48,
       Math.PI * 0.5,
-      false
+      false,
+      'kiosk'
     );
     this.buildShopBox(
       'TAMBAL BAN',
@@ -3211,7 +3237,8 @@ export class FreeRoamWorld {
       30,
       80,
       -Math.PI * 0.5,
-      false
+      false,
+      'kiosk'
     );
 
     // PKL Gerobak (PolyMolly carriage.glb)
@@ -3327,6 +3354,7 @@ export class FreeRoamWorld {
     buildInstancedPolyModel(POLY_BUILDINGS.apartment, midAptTransforms, this.group);
 
     let rIdx = 0;
+    const kampungHouses: PolyInstanceTransform[] = [];
     const corridors: Array<{ axis: 'x' | 'z'; fixed: number; min: number; max: number }> = [
       { axis: 'x', fixed: 0, min: -255, max: 255 },
       { axis: 'x', fixed: -280, min: -255, max: 255 },
@@ -3353,6 +3381,19 @@ export class FreeRoamWorld {
           if (!isClearOfRukos(rx, rz, isGangHarapan ? 4.8 : 6.0)) continue;
 
           const yaw = cor.axis === 'x' ? (side > 0 ? Math.PI : 0) : side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+          if (isGangHarapan) {
+            kampungHouses.push({
+              x: rx,
+              y: -0.32,
+              z: rz,
+              rotY: yaw,
+              scale: 0.062 + rand() * 0.012,
+            });
+            placedRukos.push({ x: rx, z: rz, r: 5.5 });
+            this.aabbs.push({ minX: rx - 4.0, maxX: rx + 4.0, minZ: rz - 3.6, maxZ: rz + 3.6 });
+            continue;
+          }
+
           this.dummy.position.set(rx, h * 0.5 - 0.35, rz);
           this.dummy.rotation.set(0, yaw, 0);
           this.dummy.scale.set(w, h, d);
@@ -3385,26 +3426,11 @@ export class FreeRoamWorld {
     if (rukoInst.instanceColor) rukoInst.instanceColor.needsUpdate = true;
     if (roofInst.instanceColor) roofInst.instanceColor.needsUpdate = true;
     this.group.add(rukoInst, roofInst);
+    buildInstancedPolyModel(POLY_BUILDINGS.house, kampungHouses, this.group);
 
-    // 2. Textured Apartment & Office Skyline (Inner-Block Urban Towers with Grounded Podiums)
-    const bMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: makeGlassTowerTexture(),
-      roughness: 0.35,
-      metalness: 0.25,
-    });
-    const podiumMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0x3b475a, roughness: 0.6 });
-    const maxBldgs = 40;
-    const bInst = new THREE.InstancedMesh(rukoGeo, bMat, maxBldgs);
-    const podiumInst = new THREE.InstancedMesh(rukoGeo, podiumMat, maxBldgs);
-    const capInst = new THREE.InstancedMesh(rukoGeo, capMat, maxBldgs);
-    bInst.frustumCulled = false;
-    podiumInst.frustumCulled = false;
-    capInst.frustumCulled = false;
-
-    let bIdx = 0;
-    for (let i = 0; i < 40 && bIdx < maxBldgs; i++) {
+    // 2. Urban Office & Apartment Towers (PolyMolly large-building.glb)
+    const innerTowers: PolyInstanceTransform[] = [];
+    for (let i = 0; i < 40 && innerTowers.length < 40; i++) {
       const bx = -245 + (i % 7) * 82 + (rand() - 0.5) * 10;
       const bz = -245 + Math.floor(i / 7) * 96 + (rand() - 0.5) * 10;
       if (bx < -255 || bx > 255 || bz < -255 || bz > 235) continue;
@@ -3431,42 +3457,23 @@ export class FreeRoamWorld {
         }
       }
 
-      const podH = 5.5;
-      this.dummy.position.set(bx, podH * 0.5 - 0.35, bz);
-      this.dummy.rotation.set(0, towerYaw, 0);
-      this.dummy.scale.set(w * 1.12, podH, d * 1.12);
-      this.dummy.updateMatrix();
-      podiumInst.setMatrixAt(bIdx, this.dummy.matrix);
-
-      this.dummy.position.set(bx, h * 0.5 - 0.35, bz);
-      this.dummy.rotation.set(0, towerYaw, 0);
-      this.dummy.scale.set(w, h, d);
-      this.dummy.updateMatrix();
-      bInst.setMatrixAt(bIdx, this.dummy.matrix);
-
-      const capH = 2.5 + rand() * 3.5;
-      this.dummy.position.set(bx, h - 0.35 + capH * 0.5, bz);
-      this.dummy.scale.set(w * 0.65, capH, d * 0.65);
-      this.dummy.updateMatrix();
-      capInst.setMatrixAt(bIdx, this.dummy.matrix);
-
-      tint.set(bz < -120 ? '#dce8f2' : '#d2dce8');
-      bInst.setColorAt(bIdx, tint);
+      innerTowers.push({
+        x: bx,
+        y: -0.32,
+        z: bz,
+        rotY: towerYaw,
+        scale: 1,
+        scaleX: w / 1.24,
+        scaleY: h / 4.48,
+        scaleZ: d / 1.24,
+      });
       placedRukos.push({ x: bx, z: bz, r: Math.max(w, d) * 0.58 });
       const swapped = Math.abs(Math.sin(towerYaw)) > 0.5;
       const halfX = (swapped ? d : w) * 0.56;
       const halfZ = (swapped ? w : d) * 0.56;
       this.aabbs.push({ minX: bx - halfX, maxX: bx + halfX, minZ: bz - halfZ, maxZ: bz + halfZ });
-      bIdx++;
     }
-    bInst.count = bIdx;
-    podiumInst.count = bIdx;
-    capInst.count = bIdx;
-    bInst.instanceMatrix.needsUpdate = true;
-    podiumInst.instanceMatrix.needsUpdate = true;
-    capInst.instanceMatrix.needsUpdate = true;
-    if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
-    this.group.add(podiumInst, bInst, capInst);
+    buildInstancedPolyModel(POLY_BUILDINGS.largeBuilding, innerTowers, this.group);
 
     // 3. Lush Boulevard & Riverside Trees (PolyMolly instanced trees & palms)
     const maxTrees = 180;
@@ -4581,40 +4588,20 @@ export class FreeRoamWorld {
       }
     }
     if (whSpecs.length > 0) {
-      const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-      const whWallMat = new THREE.MeshStandardMaterial({ color: 0xdde2e8, roughness: 0.82 });
-      const whRoofGeo = new THREE.ConeGeometry(0.75, 0.35, 4);
-      whRoofGeo.rotateY(Math.PI * 0.25);
-      const whRoofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
-
-      const whInst = new THREE.InstancedMesh(boxGeo, whWallMat, whSpecs.length);
-      const whRoofInst = new THREE.InstancedMesh(whRoofGeo, whRoofMat, whSpecs.length);
-      whInst.frustumCulled = false;
-      whRoofInst.frustumCulled = false;
-      const tint = new THREE.Color();
-      whSpecs.forEach((ws, idx) => {
-        this.dummy.position.set(ws.x, ws.h * 0.5 - 0.35, ws.z);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(ws.w, ws.h, ws.d);
-        this.dummy.updateMatrix();
-        whInst.setMatrixAt(idx, this.dummy.matrix);
-
-        const rH = 3.2;
-        this.dummy.position.set(ws.x, ws.h - 0.35 + 0.35 * rH * 0.5, ws.z);
-        this.dummy.scale.set(ws.w * 1.06, rH, ws.d * 1.06);
-        this.dummy.updateMatrix();
-        whRoofInst.setMatrixAt(idx, this.dummy.matrix);
-
-        tint.set(ws.roofIdx === 0 ? '#5b748f' : '#a8553a');
-        whRoofInst.setColorAt(idx, tint);
-      });
-      whInst.instanceMatrix.needsUpdate = true;
-      whRoofInst.instanceMatrix.needsUpdate = true;
-      if (whRoofInst.instanceColor) whRoofInst.instanceColor.needsUpdate = true;
-      this.group.add(whInst, whRoofInst);
+      const factoryTransforms: PolyInstanceTransform[] = whSpecs.map((ws) => ({
+        x: ws.x,
+        y: -0.35,
+        z: ws.z,
+        rotY: ws.roofIdx === 0 ? 0 : Math.PI,
+        scale: 1,
+        scaleX: ws.w / 1.82,
+        scaleY: (ws.h + 2.5) / 1.69,
+        scaleZ: ws.d / 1.39,
+      }));
+      buildInstancedPolyModel(POLY_BUILDINGS.factory, factoryTransforms, this.group);
     }
 
-    // 3 Cohesive Stepped Backdrop CBD Skyline Clusters
+    // 3 Cohesive Stepped Backdrop CBD Skyline Clusters (PolyMolly large-building.glb)
     const cbdSpecs: Array<{ x: number; z: number; w: number; h: number; d: number }> = [];
     const addCbdPocket = (xMin: number, xMax: number, zMin: number, zMax: number): void => {
       const cx = (xMin + xMax) * 0.5;
@@ -4634,39 +4621,17 @@ export class FreeRoamWorld {
     addCbdPocket(505, 610, -110, 155);  // East Bekasi Commercial Backdrop
 
     if (cbdSpecs.length > 0) {
-      const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-      const bMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: makeGlassTowerTexture(),
-        roughness: 0.35,
-        metalness: 0.25,
-      });
-      const capMat = new THREE.MeshStandardMaterial({ color: 0x3b475a, roughness: 0.6 });
-      const bInst = new THREE.InstancedMesh(boxGeo, bMat, cbdSpecs.length);
-      const capInst = new THREE.InstancedMesh(boxGeo, capMat, cbdSpecs.length);
-      bInst.frustumCulled = false;
-      capInst.frustumCulled = false;
-      const tint = new THREE.Color();
-      cbdSpecs.forEach((cs, idx) => {
-        this.dummy.position.set(cs.x, cs.h * 0.5 - 0.35, cs.z);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(cs.w, cs.h, cs.d);
-        this.dummy.updateMatrix();
-        bInst.setMatrixAt(idx, this.dummy.matrix);
-
-        const capH = 3.0;
-        this.dummy.position.set(cs.x, cs.h - 0.35 + capH * 0.5, cs.z);
-        this.dummy.scale.set(cs.w * 0.65, capH, cs.d * 0.65);
-        this.dummy.updateMatrix();
-        capInst.setMatrixAt(idx, this.dummy.matrix);
-
-        tint.set(cs.z < 0 ? '#dce8f2' : '#d2dce8');
-        bInst.setColorAt(idx, tint);
-      });
-      bInst.instanceMatrix.needsUpdate = true;
-      capInst.instanceMatrix.needsUpdate = true;
-      if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
-      this.group.add(bInst, capInst);
+      const cbdTowers: PolyInstanceTransform[] = cbdSpecs.map((cs) => ({
+        x: cs.x,
+        y: -0.35,
+        z: cs.z,
+        rotY: 0,
+        scale: 1,
+        scaleX: cs.w / 1.24,
+        scaleY: cs.h / 4.48,
+        scaleZ: cs.d / 1.24,
+      }));
+      buildInstancedPolyModel(POLY_BUILDINGS.largeBuilding, cbdTowers, this.group);
     }
 
     // 5. Continuous Outer Greenbelt Treeline & Deep West Forest Backdrop

@@ -8,44 +8,13 @@ import {
   loadPolyAsset,
   POLY_BUILDINGS,
   POLY_TREES,
+  POLY_UTILITIES,
   PolyInstanceTransform,
 } from './polyMollyAssets';
 import { createCitySkyMaterial } from './shaders';
 import { createContactShadowMaterial } from './shadows';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { TrackSample } from './types';
-
-function createDaylightFacadeTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#bcc8d6';
-  ctx.fillRect(0, 0, 128, 256);
-
-  const cols = 8;
-  const rows = 16;
-  const cw = 128 / cols;
-  const rh = 256 / rows;
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const rnd = Math.sin(r * 19.3 + c * 7.7) * 43758.5453;
-      const frac = rnd - Math.floor(rnd);
-      if (frac > 0.65) ctx.fillStyle = '#7bb8e0';
-      else if (frac > 0.3) ctx.fillStyle = '#5389b5';
-      else ctx.fillStyle = '#3b6487';
-      ctx.fillRect(c * cw + 2, r * rh + 3, cw - 4, rh - 6);
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 function createRukoFacadeTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -235,23 +204,9 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     return seed / 4294967296;
   };
 
-  // 3. Sudirman & Flyover Office Towers (Daylight Glass)
-  const facadeTex = createDaylightFacadeTexture();
+  // 3. Sudirman & Flyover Office Towers (PolyMolly large-building.glb)
   const bldgGeo = new THREE.BoxGeometry(1, 1, 1);
-  const bldgMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: facadeTex,
-    roughness: 0.35,
-    metalness: 0.25,
-  });
-
-  const maxBuildings = 180;
-  const bldgInst = new THREE.InstancedMesh(bldgGeo, bldgMat, maxBuildings);
-  bldgInst.frustumCulled = false;
-
-  const roofCapMat = new THREE.MeshStandardMaterial({ color: 0x3b475a, roughness: 0.6 });
-  const roofCapInst = new THREE.InstancedMesh(bldgGeo, roofCapMat, maxBuildings);
-  roofCapInst.frustumCulled = false;
+  const raceTowers: PolyInstanceTransform[] = [];
 
   // Indonesian Ruko (shophouses with terracotta genteng roofs & Bekasi rolling-door facade on street faces)
   const maxRuko = 80;
@@ -271,7 +226,6 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   rukoInst.frustumCulled = false;
   roofInst.frustumCulled = false;
 
-  let bCount = 0;
   let rCount = 0;
 
   for (let i = 0; i < 160; i++) {
@@ -307,7 +261,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
         tint.set(rukoColors[rCount % rukoColors.length]);
         rukoInst.setColorAt(rCount, tint);
         rCount++;
-      } else if (bCount < maxBuildings) {
+      } else if (raceTowers.length < 180) {
         const w = 15 + rand() * 18;
         const d = 15 + rand() * 18;
         const h = 28 + rand() * 88;
@@ -317,31 +271,20 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
         if (!isClearOfRoad(bx, bz, ROAD_HALF_WIDTH + Math.max(w, d) * 0.65 + 5)) continue;
         if (!isClearOfShops(bx, bz, 9.0) || !track.isClearOfShortcuts(bx, bz, 9.0)) continue;
 
-        dummy.position.set(bx, h * 0.5 - 0.35, bz);
-        dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z), 0);
-        dummy.scale.set(w, h, d);
-        dummy.updateMatrix();
-        bldgInst.setMatrixAt(bCount, dummy.matrix);
-
-        const capH = 2.5 + rand() * 5.0;
-        dummy.position.set(bx, h - 0.35 + capH * 0.5, bz);
-        dummy.scale.set(w * 0.62, capH, d * 0.62);
-        dummy.updateMatrix();
-        roofCapInst.setMatrixAt(bCount, dummy.matrix);
-
-        tint.set(district.id === 0 ? '#dce8f2' : '#d2dce8');
-        tint.offsetHSL(0, 0, (rand() - 0.5) * 0.1);
-        bldgInst.setColorAt(bCount, tint);
-        bCount++;
+        raceTowers.push({
+          x: bx,
+          y: -0.35,
+          z: bz,
+          rotY: Math.atan2(sample.tangent.x, sample.tangent.z),
+          scale: 1,
+          scaleX: w / 1.24,
+          scaleY: h / 4.48,
+          scaleZ: d / 1.24,
+        });
       }
     }
   }
-  bldgInst.count = bCount;
-  bldgInst.instanceMatrix.needsUpdate = true;
-  if (bldgInst.instanceColor) bldgInst.instanceColor.needsUpdate = true;
-  roofCapInst.count = bCount;
-  roofCapInst.instanceMatrix.needsUpdate = true;
-  scene.add(bldgInst, roofCapInst);
+  buildInstancedPolyModel(POLY_BUILDINGS.largeBuilding, raceTowers, scene);
 
   rukoInst.count = rCount;
   roofInst.count = rCount;
@@ -619,18 +562,7 @@ function buildShortcutKampung(
 ): void {
   const maxHouses = 96;
   const maxTrees = 64;
-  const houseGeo = new THREE.BoxGeometry(1, 1, 1);
-  const roofGeo = new THREE.ConeGeometry(0.75, 0.45, 4);
-  roofGeo.rotateY(Math.PI * 0.25);
-
-  const houseMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
-
-  const houseInst = new THREE.InstancedMesh(houseGeo, houseMat, maxHouses);
-  const roofInst = new THREE.InstancedMesh(roofGeo, roofMat, maxHouses);
-  houseInst.frustumCulled = false;
-  roofInst.frustumCulled = false;
-
+  const kampungHouses: PolyInstanceTransform[] = [];
   const kampungTrees: PolyInstanceTransform[] = [];
   const kampungPalms: PolyInstanceTransform[] = [];
 
@@ -640,10 +572,6 @@ function buildShortcutKampung(
     return seed / 4294967296;
   };
 
-  const wallPalette = ['#f3e8d2', '#e7d3b7', '#d9e6d5', '#f2d5c4', '#dde6f0', '#efe3b8'];
-  const roofPalette = ['#b85335', '#9e442c', '#4b5d67', '#3a6b54'];
-  const dummy = new THREE.Object3D();
-  const tint = new THREE.Color();
   const worldUp = new THREE.Vector3(0, 1, 0);
   const pos = new THREE.Vector3();
   const tan = new THREE.Vector3();
@@ -682,33 +610,20 @@ function buildShortcutKampung(
         if (hIdx >= maxHouses) break;
         const hx = pos.x + right.x * offset;
         const hz = pos.z + right.z * offset;
-        const w = 5.4 + rand() * 3.0;
-        const d = 5.8 + rand() * 2.4;
-        const h = 3.4 + rand() * 2.0;
 
         if (!isClearOfRoad(hx, hz, ROAD_HALF_WIDTH + 9.0)) continue;
         if (!track.isClearOfShortcuts(hx, hz, 3.8)) continue;
         if (!isClearOfShops(hx, hz, 5.0)) continue;
         if (!isClearOfHouses(hx, hz, 4.2)) continue;
 
-        dummy.position.set(hx, h * 0.5 - 0.35, hz);
-        dummy.rotation.set(0, yaw + (rand() - 0.5) * 0.14, 0);
-        dummy.scale.set(w, h, d);
-        dummy.updateMatrix();
-        houseInst.setMatrixAt(hIdx, dummy.matrix);
-
-        const roofScaleY = 2.4 + rand() * 1.1;
-        dummy.position.set(hx, h - 0.35 + 0.45 * roofScaleY * 0.5, hz);
-        dummy.scale.set(w * 1.14, roofScaleY, d * 1.14);
-        dummy.updateMatrix();
-        roofInst.setMatrixAt(hIdx, dummy.matrix);
-
-        tint.set(wallPalette[(hIdx + i) % wallPalette.length]);
-        houseInst.setColorAt(hIdx, tint);
-        tint.set(roofPalette[(hIdx + Math.floor(rand() * 4)) % roofPalette.length]);
-        roofInst.setColorAt(hIdx, tint);
-
-        placedHouses.push({ x: hx, z: hz, r: Math.max(w, d) * 0.55 });
+        kampungHouses.push({
+          x: hx,
+          y: -0.35,
+          z: hz,
+          rotY: yaw + (rand() - 0.5) * 0.14,
+          scale: 0.056 + rand() * 0.014,
+        });
+        placedHouses.push({ x: hx, z: hz, r: 4.5 });
         hIdx++;
       }
 
@@ -737,14 +652,7 @@ function buildShortcutKampung(
     }
   }
 
-  houseInst.count = hIdx;
-  roofInst.count = hIdx;
-  houseInst.instanceMatrix.needsUpdate = true;
-  roofInst.instanceMatrix.needsUpdate = true;
-  if (houseInst.instanceColor) houseInst.instanceColor.needsUpdate = true;
-  if (roofInst.instanceColor) roofInst.instanceColor.needsUpdate = true;
-
-  scene.add(houseInst, roofInst);
+  buildInstancedPolyModel(POLY_BUILDINGS.house, kampungHouses, scene);
   buildInstancedPolyModel(POLY_TREES.tree, kampungTrees, scene);
   buildInstancedPolyModel(POLY_TREES.palm, kampungPalms, scene);
 }
@@ -897,11 +805,8 @@ function buildHalteShelters(
     up: new THREE.Vector3(),
     slope: 0,
   };
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x3b4454, roughness: 0.45, metalness: 0.4 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.5 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x88b4cc, transparent: true, opacity: 0.45 });
-  const benchMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.6 });
 
+  const halteTransforms: PolyInstanceTransform[] = [];
   const ratios = [0.065, 0.25, 0.75, 0.925];
   ratios.forEach((r) => {
     const s = r * track.length;
@@ -912,26 +817,15 @@ function buildHalteShelters(
     const hz = sample.pos.z + sample.right.z * (ROAD_HALF_WIDTH + 5.3);
     if (!isClearOfShops(hx, hz, 5.0) || !track.isClearOfShortcuts(hx, hz, 4.5)) return;
 
-    const grp = new THREE.Group();
-    grp.position.set(hx, -0.35, hz);
-    grp.lookAt(sample.pos.x, -0.35, sample.pos.z);
-
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.55, 2.3), benchMat);
-    pad.position.set(0, 0.27, 0);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.22, 2.2), roofMat);
-    roof.position.set(0, 3.35, 0);
-    const backGlass = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.4, 0.08), glassMat);
-    backGlass.position.set(0, 1.75, -0.85);
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.14, 0.55), benchMat);
-    bench.position.set(0, 0.95, -0.45);
-    for (const px of [-2.8, 2.8]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.9, 0.14), steelMat);
-      post.position.set(px, 1.9, -0.85);
-      grp.add(post);
-    }
-    grp.add(pad, roof, backGlass, bench);
-    scene.add(grp);
+    halteTransforms.push({
+      x: hx,
+      y: -0.35,
+      z: hz,
+      rotY: Math.atan2(sample.pos.x - hx, sample.pos.z - hz),
+      scale: 1.25,
+    });
   });
+  buildInstancedPolyModel(POLY_UTILITIES.busShelter, halteTransforms, scene);
 }
 
 function makeLandmarkSignMat(

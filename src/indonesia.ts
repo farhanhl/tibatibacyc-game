@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { ShopFootprint } from './coffeeshops';
-import { buildInstancedPolyModel, POLY_UTILITIES, PolyInstanceTransform } from './polyMollyAssets';
+import {
+  buildInstancedPolyModel,
+  instantiatePolyStatic,
+  loadPolyAsset,
+  POLY_BUILDINGS,
+  POLY_UTILITIES,
+  PolyInstanceTransform,
+} from './polyMollyAssets';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { TimeOfDay, TrackSample, WeatherMode } from './types';
 
@@ -100,13 +107,6 @@ export function buildIndonesianProps(
     }),
   };
 
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x3b536b,
-    emissive: 0xffe4b5,
-    emissiveIntensity: 0.25,
-    roughness: 0.2,
-    metalness: 0.4,
-  });
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.85 });
   const redTankMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.3 });
 
@@ -122,37 +122,33 @@ export function buildIndonesianProps(
     grp.position.set(sx, -0.35, sz);
     grp.lookAt(sample.pos.x, -0.35, sample.pos.z);
 
-    const wallColor =
-      ls.kind === 'mart' ? '#f8fafc' : ls.kind === 'warmindo' ? '#fef3c7' : '#d1d5db';
-    const trimColor =
-      ls.kind === 'mart' ? '#1d4ed8' : ls.kind === 'warmindo' ? '#15803d' : '#1f2937';
+    const isMart = ls.kind === 'mart';
+    const relPath = isMart ? POLY_BUILDINGS.convenienceStore : POLY_BUILDINGS.streetKiosk;
+    const modelScale = isMart ? 0.85 : 1.45;
+    void loadPolyAsset(relPath)
+      .then((tpl) => {
+        const inst = instantiatePolyStatic(tpl, modelScale);
+        grp.add(inst.group);
+      })
+      .catch(() => {});
 
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(10.2, 4.8, 7.0),
-      new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.78 })
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(isMart ? 6.8 : 4.2, isMart ? 1.5 : 1.05),
+      signMats[ls.kind]
     );
-    body.position.set(0, 2.4, 0);
-    const roof = new THREE.Mesh(
-      new THREE.BoxGeometry(10.6, 0.5, 7.4),
-      new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.55 })
-    );
-    roof.position.set(0, 4.95, 0);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 2.0), signMats[ls.kind]);
-    sign.position.set(0, 4.15, 3.62);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.4, 0.18), glassMat);
-    win.position.set(0, 1.5, 3.55);
-    grp.add(body, roof, sign, win);
+    sign.position.set(0, isMart ? 4.55 : 4.35, isMart ? 3.65 : 1.95);
+    grp.add(sign);
 
     if (ls.kind === 'tambal') {
       for (let t = 0; t < 3; t++) {
         const tire = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.11, 8, 14), tireMat);
         tire.rotation.x = Math.PI / 2;
-        tire.position.set(-3.4, 0.25 + t * 0.24, 4.4);
+        tire.position.set(-3.1, 0.25 + t * 0.24, 2.8);
         grp.add(tire);
       }
       const comp = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.85, 10), redTankMat);
       comp.rotation.z = Math.PI / 2;
-      comp.position.set(3.2, 0.45, 4.35);
+      comp.position.set(3.0, 0.45, 2.8);
       grp.add(comp);
     }
 
