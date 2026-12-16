@@ -432,6 +432,15 @@ function main(): void {
     onCycleCamera: cycleCamera,
     onToggleWeather: toggleWeather,
     onCycleTimeOfDay: cycleTimeOfDay,
+    onToggleSecretTurbo: () => {
+      if (phase === 'racing') {
+        if (gameMode === 'freeroam' && freeRoamSim) {
+          freeRoamSim.secretTurbo = !freeRoamSim.secretTurbo;
+        } else {
+          sim.secretTurbo = !sim.secretTurbo;
+        }
+      }
+    },
     onRestart: () => {
       if (phase === 'racing' || phase === 'paused' || phase === 'finished') {
         restartRace();

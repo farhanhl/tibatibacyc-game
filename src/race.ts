@@ -176,6 +176,7 @@ const FIXED_DT = 1 / 120;
 
 export class RaceSimulation {
   raceTime = 0;
+  secretTurbo = false;
   readonly stats: RaceStats = {
     distanceKm: 0,
     avgSpeedKmh: 0,
@@ -201,6 +202,7 @@ export class RaceSimulation {
 
   reset(playerBike: BikeType = 'roadbike'): void {
     this.raceTime = 0;
+    this.secretTurbo = false;
     this.lastPlayerRank = 6;
     this.lastPlayerLap = 1;
     this.lastDistrictId = 0;
@@ -342,10 +344,12 @@ export class RaceSimulation {
       if (r.isPlayer && !r.finished) {
         // Realistic Cycling Physics: Power / Drag / Grade / Rolling Resistance
         const wantsSprint = input.sprint && r.stamina > 0.03;
-        r.sprinting = wantsSprint;
-        r.coasting = !input.pedal && !wantsSprint && !input.brake && r.speed > 5.0;
+        r.sprinting = wantsSprint || this.secretTurbo;
+        r.coasting = !this.secretTurbo && !input.pedal && !wantsSprint && !input.brake && r.speed > 5.0;
 
-        if (wantsSprint) {
+        if (this.secretTurbo) {
+          r.stamina = 1.0;
+        } else if (wantsSprint) {
           r.stamina = Math.max(0, r.stamina - 0.27 * dt);
         } else {
           const regen = r.drafting ? 0.35 : r.coasting ? 0.16 : 0.11;
@@ -354,7 +358,7 @@ export class RaceSimulation {
 
         const curbLat = ROAD_HALF_WIDTH - 0.55;
         const onSidewalk = r.shortcutId < 0 && Math.abs(r.lat) > curbLat;
-        const topSpeed =
+        const baseTopSpeed =
           r.bikeType === 'roadbike'
             ? 29.6
             : r.bikeType === 'gravel'
@@ -362,6 +366,7 @@ export class RaceSimulation {
               : r.bikeType === 'fixie'
                 ? 28.2
                 : 27.6;
+        const topSpeed = this.secretTurbo ? 45.0 : baseTopSpeed;
         const powerMult =
           r.bikeType === 'fixie'
             ? 1.13
@@ -387,7 +392,14 @@ export class RaceSimulation {
                 ? 1.08
                 : 1.0;
 
-        const drivePower = (wantsSprint ? 156 : input.pedal ? 84 : 0) * powerMult;
+        const basePower = wantsSprint ? 156 : input.pedal ? 84 : 0;
+        const drivePower = this.secretTurbo
+          ? input.brake
+            ? 0
+            : input.pedal || input.sprint
+              ? 520
+              : 280
+          : basePower * powerMult;
         const driveForce = drivePower / Math.max(r.speed, 3.8);
         const cda = (r.drafting ? 0.0115 : 0.0175) * cdaMult;
         const dragForce = cda * r.speed * r.speed;

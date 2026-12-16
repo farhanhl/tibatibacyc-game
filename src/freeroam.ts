@@ -1967,7 +1967,7 @@ export class FreeRoamWorld {
       '#dc2626',
       -250,
       -210,
-      Math.PI * 0.5,
+      -Math.PI * 0.5,
       false
     );
     this.buildShopBox(
@@ -1978,7 +1978,7 @@ export class FreeRoamWorld {
       '#facc15',
       252,
       48,
-      -Math.PI * 0.5,
+      Math.PI * 0.5,
       false
     );
     this.buildShopBox(
@@ -2014,10 +2014,10 @@ export class FreeRoamWorld {
     const stoolGeo = new THREE.BoxGeometry(0.36, 0.44, 0.36);
 
     const pklCoords: Array<[number, number, number]> = [
-      [-180, 352, 0],
-      [-70, 352, 0],
-      [70, 352, 0],
-      [190, 352, 0],
+      [-180, 352, Math.PI],
+      [-70, 352, Math.PI],
+      [70, 352, Math.PI],
+      [190, 352, Math.PI],
       [18, -75, -Math.PI * 0.5],
       [-18, 170, Math.PI * 0.5],
     ];
@@ -2065,7 +2065,7 @@ export class FreeRoamWorld {
       roughness: 0.78,
     });
     const rukoSideMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-    const rukoMats = [rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoFrontMat, rukoFrontMat];
+    const rukoMats = [rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoFrontMat, rukoSideMat];
     const roofGeo = new THREE.ConeGeometry(0.75, 0.45, 4);
     roofGeo.rotateY(Math.PI * 0.25);
     const roofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
@@ -2139,7 +2139,9 @@ export class FreeRoamWorld {
           roofInst.setColorAt(rIdx, tint);
 
           placedRukos.push({ x: rx, z: rz, r: 6.2 });
-          this.aabbs.push({ minX: rx - w * 0.5, maxX: rx + w * 0.5, minZ: rz - d * 0.5, maxZ: rz + d * 0.5 });
+          const halfX = (cor.axis === 'z' ? d : w) * 0.5;
+          const halfZ = (cor.axis === 'z' ? w : d) * 0.5;
+          this.aabbs.push({ minX: rx - halfX, maxX: rx + halfX, minZ: rz - halfZ, maxZ: rz + halfZ });
           rIdx++;
         }
       }
@@ -2186,8 +2188,24 @@ export class FreeRoamWorld {
       const w = 16 + rand() * 16;
       const d = 16 + rand() * 16;
       const h = 28 + rand() * 72;
+      let bestDist = Infinity;
+      let towerYaw = 0;
+      for (const rx of [-280, 0, 280]) {
+        const dist = Math.abs(rx - bx);
+        if (dist < bestDist) {
+          bestDist = dist;
+          towerYaw = rx > bx ? Math.PI * 0.5 : -Math.PI * 0.5;
+        }
+      }
+      for (const rz of [-280, 0, 260, 342]) {
+        const dist = Math.abs(rz - bz);
+        if (dist < bestDist) {
+          bestDist = dist;
+          towerYaw = rz > bz ? 0 : Math.PI;
+        }
+      }
       this.dummy.position.set(bx, h * 0.5 - 0.35, bz);
-      this.dummy.rotation.set(0, rand() * Math.PI * 0.5, 0);
+      this.dummy.rotation.set(0, towerYaw, 0);
       this.dummy.scale.set(w, h, d);
       this.dummy.updateMatrix();
       bInst.setMatrixAt(bIdx, this.dummy.matrix);
@@ -2202,7 +2220,10 @@ export class FreeRoamWorld {
       bInst.setColorAt(bIdx, tint);
       placedRukos.push({ x: bx, z: bz, r: Math.max(w, d) * 0.55 });
       if (Math.abs(bx) < 375 && Math.abs(bz) < 355) {
-        this.aabbs.push({ minX: bx - w * 0.5, maxX: bx + w * 0.5, minZ: bz - d * 0.5, maxZ: bz + d * 0.5 });
+        const swapped = Math.abs(Math.sin(towerYaw)) > 0.5;
+        const halfX = (swapped ? d : w) * 0.5;
+        const halfZ = (swapped ? w : d) * 0.5;
+        this.aabbs.push({ minX: bx - halfX, maxX: bx + halfX, minZ: bz - halfZ, maxZ: bz + halfZ });
       }
       bIdx++;
     }
@@ -3061,7 +3082,7 @@ export class FreeRoamWorld {
 
     const rackSpecs: Array<{ name: string; x: number; z: number; rotY: number }> = [
       { name: 'Rak Sepeda Alun-Alun', x: -126, z: 146, rotY: Math.PI },
-      { name: 'Rak Sepeda Grand Galaxy', x: 262, z: 106, rotY: -Math.PI * 0.5 },
+      { name: 'Rak Sepeda Grand Galaxy', x: 262, z: 106, rotY: Math.PI * 0.5 },
       { name: 'Rak Sepeda Gravel Hutan Kota', x: -302, z: 12, rotY: Math.PI },
     ];
     for (const rk of rackSpecs) {
@@ -3098,7 +3119,7 @@ export class FreeRoamWorld {
     });
     const boardSpecs: Array<{ name: string; x: number; z: number; rotY: number }> = [
       { name: 'Pos Tantangan Alun-Alun', x: -140, z: 108, rotY: 0 },
-      { name: 'Pos Tantangan Tuku', x: 244, z: 120, rotY: -Math.PI * 0.5 },
+      { name: 'Pos Tantangan Tuku', x: 262, z: 128, rotY: Math.PI * 0.5 },
     ];
     for (const mb of boardSpecs) {
       const grp = new THREE.Group();
@@ -4100,6 +4121,7 @@ export class FreeRoamSimulation {
   activeMission: MiniMissionSpec | null = null;
   missionTimer = 0;
   missionProgress = 0;
+  secretTurbo = false;
 
   private speedSum = 0;
   private speedSamples = 0;
@@ -4230,6 +4252,7 @@ export class FreeRoamSimulation {
     this.activeMission = null;
     this.missionTimer = 0;
     this.missionProgress = 0;
+    this.secretTurbo = false;
     world?.resetSpots();
     this.stats = {
       distanceKm: 0,
@@ -4591,14 +4614,31 @@ export class FreeRoamSimulation {
         }
       }
 
-      r.sprinting = input.sprint && input.pedal && r.stamina > 0.05;
-      if (r.sprinting) {
-        r.stamina = Math.max(0, r.stamina - 0.08 * dt);
+      if (this.secretTurbo) {
+        r.stamina = 1.0;
+        r.sprinting = input.pedal;
       } else {
-        r.stamina = Math.min(1, r.stamina + 0.22 * dt);
+        r.sprinting = input.sprint && input.pedal && r.stamina > 0.05;
+        if (r.sprinting) {
+          r.stamina = Math.max(0, r.stamina - 0.08 * dt);
+        } else {
+          r.stamina = Math.min(1, r.stamina + 0.22 * dt);
+        }
       }
 
-      const targetSpeed = input.pedal ? (r.sprinting ? 7.0 : 3.8) : input.brake ? -2.2 : 0;
+      const targetSpeed = this.secretTurbo
+        ? input.pedal
+          ? 16.0
+          : input.brake
+            ? -3.0
+            : 0
+        : input.pedal
+          ? r.sprinting
+            ? 7.0
+            : 3.8
+          : input.brake
+            ? -2.2
+            : 0;
       r.speed += (targetSpeed - r.speed) * Math.min(1, 10 * dt);
       if (Math.abs(r.speed) < 0.05 && targetSpeed === 0) r.speed = 0;
       r.coasting = false;
@@ -4653,23 +4693,29 @@ export class FreeRoamSimulation {
         this.wheelieBonusTimer = 0;
       }
 
-      r.sprinting = input.sprint && input.pedal && r.stamina > 0.05;
-      if (r.sprinting) {
+      const wantsSprint = input.sprint && input.pedal && r.stamina > 0.05;
+      r.sprinting = wantsSprint || this.secretTurbo;
+      if (this.secretTurbo) {
+        r.stamina = 1.0;
+      } else if (wantsSprint) {
         r.stamina = Math.max(0, r.stamina - 0.22 * dt);
       } else {
         r.stamina = Math.min(1, r.stamina + 0.16 * dt);
       }
 
-      r.coasting = !input.pedal && !input.brake && r.speed > 1.0;
-      if (input.pedal) {
-        const accel = (r.sprinting ? 14.5 : 10.2) * bikeAccelMult;
-        r.speed += accel * dt;
-      } else if (input.brake) {
+      r.coasting = !this.secretTurbo && !input.pedal && !input.brake && r.speed > 1.0;
+      if (input.brake) {
         if (r.speed > 0.5) {
           r.speed = Math.max(0, r.speed - 22.0 * dt);
         } else {
           r.speed = Math.max(-3.5, r.speed - 7.5 * dt);
         }
+      } else if (this.secretTurbo) {
+        const accel = (input.pedal || input.sprint ? 34.0 : 18.0) * bikeAccelMult;
+        r.speed += accel * dt;
+      } else if (input.pedal) {
+        const accel = (r.sprinting ? 14.5 : 10.2) * bikeAccelMult;
+        r.speed += accel * dt;
       } else {
         r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), (1.35 + Math.abs(r.speed) * 0.09) * dt);
       }
@@ -4725,7 +4771,7 @@ export class FreeRoamSimulation {
         (r.boostTimer > 0 ? 4.5 : 0) +
         (this.coffeeBuffTimer > 0 ? 2.2 : 0) +
         (r.drafting ? 2.4 : 0);
-      const maxCap = (r.sprinting ? sprintMax : baseCruiseMax) + buffExtra;
+      const maxCap = this.secretTurbo ? 45.0 : (r.sprinting ? sprintMax : baseCruiseMax) + buffExtra;
       if (r.speed > maxCap) {
         r.speed = Math.max(maxCap, r.speed - 14.0 * dt);
       }

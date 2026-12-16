@@ -177,7 +177,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     roughness: 0.78,
   });
   const rukoSideMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-  const rukoBodyMats = [rukoFrontMat, rukoFrontMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat];
+  const rukoBodyMats = [rukoFrontMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat];
   const rukoRoofGeo = new THREE.ConeGeometry(0.75, 0.45, 4);
   rukoRoofGeo.rotateY(Math.PI * 0.25);
   const rukoRoofMat = new THREE.MeshStandardMaterial({ color: 0xb85335, roughness: 0.8 });
@@ -207,7 +207,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
         if (!isClearOfRoad(bx, bz, ROAD_HALF_WIDTH + 9.5)) continue;
         if (!isClearOfShops(bx, bz, 6.0) || !track.isClearOfShortcuts(bx, bz, 8.0)) continue;
 
-        const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
+        const yaw = Math.atan2(sample.tangent.x, sample.tangent.z) + (side > 0 ? 0 : Math.PI);
         dummy.position.set(bx, h * 0.5 - 0.35, bz);
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(w, h, d);
@@ -883,7 +883,7 @@ function buildRaceBekasiLandmarks(scene: THREE.Object3D): void {
   // 1. Summarecon Mall Bekasi (midground near Flyover)
   const smb = new THREE.Group();
   smb.position.set(250, -0.35, -145);
-  smb.rotation.y = -0.35;
+  smb.lookAt(395, -0.35, -235);
   const smbBody = new THREE.Mesh(
     new THREE.BoxGeometry(72, 22, 36),
     new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 })

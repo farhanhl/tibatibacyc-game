@@ -1,0 +1,1552 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { BikeType } from './types';
+
+export interface BikeRigSpec {
+  rearWheelPos: THREE.Vector3;
+  frontWheelLocalPos: THREE.Vector3;
+  crankPos: THREE.Vector3;
+  crankR: number;
+  pedalROffset: THREE.Vector3;
+  pedalLOffset: THREE.Vector3;
+  hipX: number;
+  hipY: number;
+  hipZ: number;
+  pelvisOffsetY: number;
+  torsoExtraTuck: number;
+  grips: [THREE.Vector3, THREE.Vector3];
+  blurRadius: number;
+}
+
+export interface BakedPart {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  isSpoke?: boolean;
+  isFixieFrame?: boolean;
+}
+
+export interface BikeModelTemplate {
+  spec: BikeRigSpec;
+  frameParts: BakedPart[];
+  forkParts: BakedPart[];
+  frontWheelParts: BakedPart[];
+  rearWheelParts: BakedPart[];
+  crankParts: BakedPart[];
+  pedalRParts: BakedPart[];
+  pedalLParts: BakedPart[];
+  jockeyUpperParts?: BakedPart[];
+  jockeyLowerParts?: BakedPart[];
+  jockeyUpperPos?: THREE.Vector3;
+  jockeyLowerPos?: THREE.Vector3;
+}
+
+export type AllBikeTemplates = Record<BikeType, BikeModelTemplate>;
+
+export interface BikeModelInstance {
+  spec: BikeRigSpec;
+  frameGroup: THREE.Group;
+  forkGroup: THREE.Group;
+  frontWheelGroup: THREE.Group;
+  rearWheelGroup: THREE.Group;
+  crankGroup: THREE.Group;
+  pedalRGroup: THREE.Group;
+  pedalLGroup: THREE.Group;
+  jockeyUpper: THREE.Group | null;
+  jockeyLower: THREE.Group | null;
+  spokeMeshes: THREE.Mesh[];
+}
+
+const FORK_PIVOT_WORLD = new THREE.Vector3(0, 0, 0.44);
+const ZERO_PIVOT = new THREE.Vector3(0, 0, 0);
+
+let cachedTemplates: AllBikeTemplates | null = null;
+let loadPromise: Promise<AllBikeTemplates> | null = null;
+
+export function getBikeTemplatesSync(): AllBikeTemplates | null {
+  return cachedTemplates;
+}
+
+export function loadBikeTemplates(): Promise<AllBikeTemplates> {
+  if (cachedTemplates) return Promise.resolve(cachedTemplates);
+  if (loadPromise) return loadPromise;
+
+  loadPromise = new Promise<AllBikeTemplates>((resolve, reject) => {
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./draco/gltf/');
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(dracoLoader);
+
+    gltfLoader.load(
+      './models/bike-model.glb',
+      (gltf) => {
+        try {
+          const tpls = buildAllBikeTemplates(gltf.scene);
+          cachedTemplates = tpls;
+          resolve(tpls);
+        } catch (err) {
+          reject(err);
+        } finally {
+          dracoLoader.dispose();
+        }
+      },
+      undefined,
+      (err) => {
+        dracoLoader.dispose();
+        loadPromise = null;
+        reject(err);
+      }
+    );
+  });
+
+  return loadPromise;
+}
+
+// Maps GLB (+X forward, +Y up, +Z right/drive-side) -> CyclistMesh (+Z forward, +Y up, -X right/drive-side)
+function makeGlbToBikeMatrix(sXY: number, sLat: number, yOff: number, zOff: number): THREE.Matrix4 {
+  return new THREE.Matrix4()
+    .makeTranslation(0, yOff, zOff)
+    .multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2))
+    .multiply(new THREE.Matrix4().makeScale(sXY, sXY, sLat));
+}
+
+function bakeGlbToPivot(
+  geo: THREE.BufferGeometry,
+  pivotBikeSpace: THREE.Vector3,
+  glbToBike: THREE.Matrix4
+): THREE.BufferGeometry {
+  const mat = new THREE.Matrix4()
+    .makeTranslation(-pivotBikeSpace.x, -pivotBikeSpace.y, -pivotBikeSpace.z)
+    .multiply(glbToBike);
+  geo.applyMatrix4(mat);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function bakeBikeSpaceToPivot(geo: THREE.BufferGeometry, pivotBikeSpace: THREE.Vector3): THREE.BufferGeometry {
+  if (pivotBikeSpace.lengthSq() > 0) {
+    geo.translate(-pivotBikeSpace.x, -pivotBikeSpace.y, -pivotBikeSpace.z);
+  }
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function createToothedDiscGeometry(
+  outerR: number,
+  innerR: number,
+  teeth: number,
+  thickness: number
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  const rootR = outerR * 0.90;
+  const step = (Math.PI * 2) / teeth;
+
+  for (let i = 0; i < teeth; i++) {
+    const a0 = i * step;
+    const a1 = a0 + step * 0.18;
+    const a2 = a0 + step * 0.34;
+    const a3 = a0 + step * 0.56;
+    const a4 = a0 + step * 0.72;
+    const x0 = Math.cos(a0) * rootR;
+    const y0 = Math.sin(a0) * rootR;
+    if (i === 0) shape.moveTo(x0, y0);
+    else shape.lineTo(x0, y0);
+    shape.lineTo(Math.cos(a1) * rootR, Math.sin(a1) * rootR);
+    shape.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+    shape.lineTo(Math.cos(a3) * outerR, Math.sin(a3) * outerR);
+    shape.lineTo(Math.cos(a4) * rootR, Math.sin(a4) * rootR);
+  }
+  shape.closePath();
+
+  if (innerR > 0.002) {
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, innerR, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+  }
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: false,
+    curveSegments: 2,
+  });
+  geo.translate(0, 0, -thickness * 0.5);
+  return geo;
+}
+
+function createTubePart(
+  pts: [number, number, number][],
+  radius: number,
+  tubularSegments = 18,
+  radialSegments = 6
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  return new THREE.TubeGeometry(curve, tubularSegments, radius, radialSegments, false);
+}
+
+function createCylBetween(
+  p1: [number, number, number],
+  p2: [number, number, number],
+  rTop: number,
+  rBottom = rTop,
+  radialSegments = 8
+): THREE.BufferGeometry {
+  const a = new THREE.Vector3(...p1);
+  const b = new THREE.Vector3(...p2);
+  const len = Math.max(a.distanceTo(b), 1e-4);
+  const geo = new THREE.CylinderGeometry(rTop, rBottom, len, radialSegments);
+  const dir = b.clone().sub(a).normalize();
+  const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  const mat = new THREE.Matrix4().compose(a.clone().lerp(b, 0.5), quat, new THREE.Vector3(1, 1, 1));
+  geo.applyMatrix4(mat);
+  return geo;
+}
+
+function splitFrameAndFork(
+  frameWorldGeo: THREE.BufferGeometry
+): { mainFrameGeo: THREE.BufferGeometry; forkGeo: THREE.BufferGeometry } {
+  const pos = frameWorldGeo.getAttribute('position');
+  const norm = frameWorldGeo.getAttribute('normal');
+  const idx = frameWorldGeo.getIndex();
+
+  const frameIndices: number[] = [];
+  const forkIndices: number[] = [];
+
+  const triCount = idx ? idx.count / 3 : pos.count / 3;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+
+    const cx = (pos.getX(i0) + pos.getX(i1) + pos.getX(i2)) / 3;
+    const cy = (pos.getY(i0) + pos.getY(i1) + pos.getY(i2)) / 3;
+
+    const isFork = cy < 1.88 && cx > 1.05 + (1.88 - cy) * 0.15;
+    if (isFork) {
+      forkIndices.push(i0, i1, i2);
+    } else {
+      frameIndices.push(i0, i1, i2);
+    }
+  }
+
+  const makeSubGeo = (indices: number[]): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', pos.clone());
+    if (norm) g.setAttribute('normal', norm.clone());
+    g.setIndex(indices);
+    if (!norm) g.computeVertexNormals();
+    return g;
+  };
+
+  return {
+    mainFrameGeo: makeSubGeo(frameIndices),
+    forkGeo: makeSubGeo(forkIndices),
+  };
+}
+
+interface Palette {
+  frameSilver: THREE.Material;
+  metalSilver: THREE.Material;
+  darkMetal: THREE.Material;
+  rubber: THREE.Material;
+  orangeAccent: THREE.Material;
+  gsDark: THREE.Material;
+  gsChrome: THREE.Material;
+  gsCable: THREE.Material;
+  gsPulley: THREE.Material;
+  fixiePlayerFrame: THREE.Material;
+  fixieNpcFrame: THREE.Material;
+  fixieWhiteRim: THREE.Material;
+  fixieCarbonBlade: THREE.Material;
+  fixieStrap: THREE.Material;
+  seliTeal: THREE.Material;
+  seliGumWall: THREE.Material;
+  seliBrass: THREE.Material;
+  gravelOlive: THREE.Material;
+  gravelTerracotta: THREE.Material;
+  gravelSlateRim: THREE.Material;
+  gravelTanWall: THREE.Material;
+  gravelLeather: THREE.Material;
+  gravelBag: THREE.Material;
+}
+
+function createPalette(): Palette {
+  return {
+    frameSilver: new THREE.MeshStandardMaterial({ color: 0xd7d8d9, metalness: 0.55, roughness: 0.28 }),
+    metalSilver: new THREE.MeshStandardMaterial({ color: 0xdbe2ea, metalness: 0.62, roughness: 0.25 }),
+    darkMetal: new THREE.MeshStandardMaterial({ color: 0x22262e, metalness: 0.45, roughness: 0.36 }),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x181b22, metalness: 0.08, roughness: 0.82 }),
+    orangeAccent: new THREE.MeshStandardMaterial({ color: 0xff8c00, metalness: 0.2, roughness: 0.32 }),
+    gsDark: new THREE.MeshStandardMaterial({ color: 0x1e232c, metalness: 0.48, roughness: 0.34 }),
+    gsChrome: new THREE.MeshStandardMaterial({ color: 0xdbe4ee, metalness: 0.65, roughness: 0.22 }),
+    gsCable: new THREE.MeshStandardMaterial({ color: 0x383e4a, metalness: 0.35, roughness: 0.45 }),
+    gsPulley: new THREE.MeshStandardMaterial({ color: 0x151820, metalness: 0.25, roughness: 0.55 }),
+    fixiePlayerFrame: new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.52, roughness: 0.26 }),
+    fixieNpcFrame: new THREE.MeshStandardMaterial({ color: 0x06b6d4, metalness: 0.52, roughness: 0.26 }),
+    fixieWhiteRim: new THREE.MeshStandardMaterial({ color: 0xf4f6f9, metalness: 0.22, roughness: 0.26 }),
+    fixieCarbonBlade: new THREE.MeshStandardMaterial({ color: 0x1b2029, metalness: 0.42, roughness: 0.32 }),
+    fixieStrap: new THREE.MeshStandardMaterial({ color: 0x262a33, metalness: 0.1, roughness: 0.85 }),
+    seliTeal: new THREE.MeshStandardMaterial({ color: 0x0f766e, metalness: 0.38, roughness: 0.34 }),
+    seliGumWall: new THREE.MeshStandardMaterial({ color: 0xd4a373, metalness: 0.05, roughness: 0.7 }),
+    seliBrass: new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.6, roughness: 0.25 }),
+    gravelOlive: new THREE.MeshStandardMaterial({ color: 0x4a6b4e, metalness: 0.28, roughness: 0.45 }),
+    gravelTerracotta: new THREE.MeshStandardMaterial({ color: 0xd96b38, metalness: 0.25, roughness: 0.42 }),
+    gravelSlateRim: new THREE.MeshStandardMaterial({ color: 0x2d3748, metalness: 0.52, roughness: 0.35 }),
+    gravelTanWall: new THREE.MeshStandardMaterial({ color: 0xc89b6e, metalness: 0.05, roughness: 0.72 }),
+    gravelLeather: new THREE.MeshStandardMaterial({ color: 0x3b2a20, metalness: 0.08, roughness: 0.68 }),
+    gravelBag: new THREE.MeshStandardMaterial({ color: 0x1f2630, metalness: 0.1, roughness: 0.78 }),
+  };
+}
+
+let activeFixiePlayerMat: THREE.Material;
+let activeFixieNpcMat: THREE.Material;
+
+function buildAllBikeTemplates(scene: THREE.Object3D): AllBikeTemplates {
+  scene.updateMatrixWorld(true);
+  const pal = createPalette();
+  activeFixiePlayerMat = pal.fixiePlayerFrame;
+  activeFixieNpcMat = pal.fixieNpcFrame;
+
+  const rawMeshes = new Map<string, THREE.BufferGeometry>();
+  scene.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    if (child.name.startsWith('BoxFace')) return;
+    const g = child.geometry.clone();
+    g.applyMatrix4(child.matrixWorld);
+    rawMeshes.set(child.name, g);
+  });
+
+  const frameRaw = rawMeshes.get('Frame');
+  if (!frameRaw) throw new Error('GLB missing Frame mesh');
+  const { mainFrameGeo: rawMainFrame, forkGeo: rawFork } = splitFrameAndFork(frameRaw);
+
+  return {
+    roadbike: buildRoadbike(rawMeshes, rawMainFrame, rawFork, pal),
+    fixie: buildFixie(rawMeshes, rawMainFrame, rawFork, pal),
+    seli: buildSeli(rawMeshes, pal),
+    gravel: buildGravel(rawMeshes, rawMainFrame, rawFork, pal),
+  };
+}
+
+// ============================================================================
+// 1. ROADBIKE (Aero 2x11-Speed Groupset + Rim Brakes)
+// ============================================================================
+function buildRoadbike(
+  rawMeshes: Map<string, THREE.BufferGeometry>,
+  rawMainFrame: THREE.BufferGeometry,
+  rawFork: THREE.BufferGeometry,
+  pal: Palette
+): BikeModelTemplate {
+  const glbToBike = makeGlbToBikeMatrix(0.46, 0.36, -0.04, -0.01);
+  const rearWheelPos = new THREE.Vector3(0, 0.366, -0.666);
+  const frontWheelLocalPos = new THREE.Vector3(0, 0.366, 0.252);
+  const frontWheelWorld = new THREE.Vector3(0, 0.366, 0.692);
+  const crankPos = new THREE.Vector3(0, 0.369, -0.058);
+  const pedalROffset = new THREE.Vector3(-0.188, 0.1646, 0);
+  const pedalLOffset = new THREE.Vector3(0.176, -0.1634, 0);
+  const pedalRWorld = crankPos.clone().add(pedalROffset);
+  const pedalLWorld = crankPos.clone().add(pedalLOffset);
+
+  const spec: BikeRigSpec = {
+    rearWheelPos,
+    frontWheelLocalPos,
+    crankPos,
+    crankR: 0.164,
+    pedalROffset,
+    pedalLOffset,
+    hipX: 0.155,
+    hipY: 1.08,
+    hipZ: -0.21,
+    pelvisOffsetY: 0.02,
+    torsoExtraTuck: 0.18,
+    grips: [new THREE.Vector3(-0.23, 1.07, 0.10), new THREE.Vector3(0.23, 1.07, 0.10)],
+    blurRadius: 0.35,
+  };
+
+  const frameParts: BakedPart[] = [
+    { geometry: bakeGlbToPivot(rawMainFrame.clone(), ZERO_PIVOT, glbToBike), material: pal.frameSilver },
+  ];
+  const forkParts: BakedPart[] = [
+    { geometry: bakeGlbToPivot(rawFork.clone(), FORK_PIVOT_WORLD, glbToBike), material: pal.frameSilver },
+  ];
+  const frontWheelParts: BakedPart[] = [];
+  const rearWheelParts: BakedPart[] = [];
+  const crankParts: BakedPart[] = [];
+  const pedalRParts: BakedPart[] = [];
+  const pedalLParts: BakedPart[] = [];
+
+  const matFor = (name: string): THREE.Material => {
+    switch (name) {
+      case 'RimF':
+      case 'RimB':
+      case 'SpokesF':
+      case 'SpokesB':
+      case 'CrankArm':
+        return pal.metalSilver;
+      case 'RimInnerF':
+      case 'RimInnerB':
+      case 'BrakeCableF':
+      case 'BrakeCableB':
+      case 'BrakeDetailF':
+      case 'BrakeDetailB':
+        return pal.orangeAccent;
+      case 'TireF':
+      case 'TireB':
+      case 'CockpitHandlebar':
+      case 'Seat':
+      case 'PedalL':
+      case 'PedalR':
+      case 'PedalGripL':
+      case 'PedalGripR':
+        return pal.rubber;
+      default:
+        return pal.darkMetal;
+    }
+  };
+
+  for (const [name, raw] of rawMeshes) {
+    if (name === 'Frame' || name === 'Cassette') continue;
+    const g = raw.clone();
+    const mat = matFor(name);
+    if (
+      name === 'CockpitStem' ||
+      name === 'CockpitHandlebar' ||
+      name === 'BrakeF' ||
+      name === 'BrakePadsF' ||
+      name === 'BrakeDetailF' ||
+      name === 'BrakeCableF' ||
+      name === 'FasteningF'
+    ) {
+      forkParts.push({ geometry: bakeGlbToPivot(g, FORK_PIVOT_WORLD, glbToBike), material: mat });
+    } else if (name === 'TireF' || name === 'RimF' || name === 'RimInnerF' || name === 'SpokesF' || name === 'HubF') {
+      frontWheelParts.push({
+        geometry: bakeGlbToPivot(g, frontWheelWorld, glbToBike),
+        material: mat,
+        isSpoke: name === 'SpokesF',
+      });
+    } else if (name === 'TireB' || name === 'RimB' || name === 'RimInnerB' || name === 'SpokesB' || name === 'HubB') {
+      rearWheelParts.push({
+        geometry: bakeGlbToPivot(g, rearWheelPos, glbToBike),
+        material: mat,
+        isSpoke: name === 'SpokesB',
+      });
+    } else if (name === 'CrankArm' || name === 'ChainringsCover') {
+      crankParts.push({ geometry: bakeGlbToPivot(g, crankPos, glbToBike), material: mat });
+    } else if (name === 'PedalR' || name === 'PedalGripR') {
+      pedalRParts.push({ geometry: bakeGlbToPivot(g, pedalRWorld, glbToBike), material: mat });
+    } else if (name === 'PedalL' || name === 'PedalGripL') {
+      pedalLParts.push({ geometry: bakeGlbToPivot(g, pedalLWorld, glbToBike), material: mat });
+    } else {
+      frameParts.push({ geometry: bakeGlbToPivot(g, ZERO_PIVOT, glbToBike), material: mat });
+    }
+  }
+
+  // 11-Speed Rear Cassette
+  const hubX = -1.425;
+  const hubY = 0.882;
+  const cogRadii = [0.23, 0.214, 0.198, 0.183, 0.168, 0.154, 0.140, 0.127, 0.114, 0.101, 0.088];
+  const cogTeeth = [34, 30, 27, 24, 21, 19, 17, 15, 13, 12, 11];
+  for (let i = 0; i < cogRadii.length; i++) {
+    const z = 0.110 + i * 0.0096;
+    const cog = createToothedDiscGeometry(cogRadii[i], Math.max(0.042, cogRadii[i] * 0.56), cogTeeth[i], 0.005);
+    cog.translate(hubX, hubY, z);
+    rearWheelParts.push({ geometry: bakeGlbToPivot(cog, rearWheelPos, glbToBike), material: pal.gsChrome });
+    if (i < cogRadii.length - 1) {
+      const spacer = new THREE.CylinderGeometry(0.056, 0.056, 0.005, 10);
+      spacer.rotateX(Math.PI / 2);
+      spacer.translate(hubX, hubY, z + 0.0048);
+      rearWheelParts.push({ geometry: bakeGlbToPivot(spacer, rearWheelPos, glbToBike), material: pal.gsDark });
+    }
+  }
+  const lockring = new THREE.CylinderGeometry(0.064, 0.064, 0.009, 14);
+  lockring.rotateX(Math.PI / 2);
+  lockring.translate(hubX, hubY, 0.214);
+  rearWheelParts.push({ geometry: bakeGlbToPivot(lockring, rearWheelPos, glbToBike), material: pal.gsDark });
+
+  // 2x Double Chainring + 4-Arm Spider
+  const bbX = -0.104;
+  const bbY = 0.890;
+  const bigRing = createToothedDiscGeometry(0.278, 0.215, 52, 0.009);
+  bigRing.translate(bbX, bbY, 0.172);
+  const bigRingTeeth = createToothedDiscGeometry(0.281, 0.264, 52, 0.006);
+  bigRingTeeth.translate(bbX, bbY, 0.172);
+  const smallRing = createToothedDiscGeometry(0.202, 0.156, 36, 0.008);
+  smallRing.translate(bbX, bbY, 0.128);
+  crankParts.push(
+    { geometry: bakeGlbToPivot(bigRing, crankPos, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(bigRingTeeth, crankPos, glbToBike), material: pal.gsChrome },
+    { geometry: bakeGlbToPivot(smallRing, crankPos, glbToBike), material: pal.gsChrome }
+  );
+  for (const ang of [0.25, 1.82, 3.39, 4.96]) {
+    const arm = new THREE.BoxGeometry(0.22, 0.056, 0.016);
+    arm.translate(0.11, 0, 0);
+    arm.rotateZ(ang);
+    arm.translate(bbX, bbY, 0.194);
+    const bolt = new THREE.CylinderGeometry(0.016, 0.016, 0.022, 8);
+    bolt.rotateX(Math.PI / 2);
+    bolt.translate(bbX + Math.cos(ang) * 0.205, bbY + Math.sin(ang) * 0.205, 0.190);
+    crankParts.push(
+      { geometry: bakeGlbToPivot(arm, crankPos, glbToBike), material: pal.gsDark },
+      { geometry: bakeGlbToPivot(bolt, crankPos, glbToBike), material: pal.gsChrome }
+    );
+  }
+  const bbCap = new THREE.CylinderGeometry(0.058, 0.058, 0.024, 14);
+  bbCap.rotateX(Math.PI / 2);
+  bbCap.translate(bbX, bbY, 0.205);
+  crankParts.push({ geometry: bakeGlbToPivot(bbCap, crankPos, glbToBike), material: pal.gsDark });
+
+  // Front Derailleur
+  const fdClamp = new THREE.CylinderGeometry(0.068, 0.068, 0.045, 12);
+  fdClamp.translate(-0.165, 1.26, 0.01);
+  const fdBody = createCylBetween([-0.155, 1.26, 0.05], [-0.13, 1.24, 0.13], 0.034, 0.034, 8);
+  const fdAccent = new THREE.BoxGeometry(0.075, 0.048, 0.024);
+  fdAccent.translate(-0.13, 1.24, 0.145);
+  const fdOuterPlate = new THREE.BoxGeometry(0.21, 0.072, 0.010);
+  fdOuterPlate.rotateZ(-0.10);
+  fdOuterPlate.translate(-0.105, 1.175, 0.184);
+  const fdInnerPlate = new THREE.BoxGeometry(0.19, 0.066, 0.010);
+  fdInnerPlate.rotateZ(-0.10);
+  fdInnerPlate.translate(-0.105, 1.175, 0.122);
+  const fdBridge = new THREE.BoxGeometry(0.016, 0.064, 0.072);
+  fdBridge.translate(-0.008, 1.165, 0.153);
+  frameParts.push(
+    { geometry: bakeGlbToPivot(fdClamp, ZERO_PIVOT, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(fdBody, ZERO_PIVOT, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(fdAccent, ZERO_PIVOT, glbToBike), material: pal.gsChrome },
+    { geometry: bakeGlbToPivot(fdOuterPlate, ZERO_PIVOT, glbToBike), material: pal.gsChrome },
+    { geometry: bakeGlbToPivot(fdInnerPlate, ZERO_PIVOT, glbToBike), material: pal.gsChrome },
+    { geometry: bakeGlbToPivot(fdBridge, ZERO_PIVOT, glbToBike), material: pal.gsDark }
+  );
+
+  // Rear Derailleur + Shift Cable + Lower Chain Bridge + Jockey Pulleys
+  const { upperPos, lowerPos, upperParts, lowerParts } = addRearDerailleurAssembly(
+    frameParts,
+    pal,
+    glbToBike,
+    false
+  );
+
+  // STI Dual-Control Brifters & Cockpit Shift Cables
+  for (const side of [-1, 1]) {
+    const zHood = side * 0.645;
+    const hood = new THREE.BoxGeometry(0.145, 0.095, 0.068);
+    hood.rotateZ(-0.22);
+    hood.translate(1.49, 2.34, zHood);
+    const hoodHorn = new THREE.CylinderGeometry(0.032, 0.042, 0.085, 8);
+    hoodHorn.rotateZ(-0.35);
+    hoodHorn.translate(1.53, 2.39, zHood);
+    const blade = new THREE.BoxGeometry(0.032, 0.165, 0.024);
+    blade.rotateZ(-0.18);
+    blade.translate(1.545, 2.24, zHood);
+    const paddle = new THREE.BoxGeometry(0.024, 0.105, 0.018);
+    paddle.rotateZ(-0.22);
+    paddle.translate(1.525, 2.25, zHood - side * 0.018);
+    const shiftCable = createTubePart(
+      [
+        [1.44, 2.31, side * 0.58],
+        [1.30, 2.28, side * 0.40],
+        [1.16, 2.18, side * 0.22],
+        [1.06, 2.04, side * 0.08],
+      ],
+      0.011,
+      14,
+      6
+    );
+    forkParts.push(
+      { geometry: bakeGlbToPivot(hood, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+      { geometry: bakeGlbToPivot(hoodHorn, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+      { geometry: bakeGlbToPivot(blade, FORK_PIVOT_WORLD, glbToBike), material: pal.gsChrome },
+      { geometry: bakeGlbToPivot(paddle, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+      { geometry: bakeGlbToPivot(shiftCable, FORK_PIVOT_WORLD, glbToBike), material: pal.gsCable }
+    );
+  }
+
+  return {
+    spec,
+    frameParts,
+    forkParts,
+    frontWheelParts,
+    rearWheelParts,
+    crankParts,
+    pedalRParts,
+    pedalLParts,
+    jockeyUpperParts: upperParts,
+    jockeyLowerParts: lowerParts,
+    jockeyUpperPos: upperPos,
+    jockeyLowerPos: lowerPos,
+  };
+}
+
+function addRearDerailleurAssembly(
+  frameParts: BakedPart[],
+  pal: Palette,
+  glbToBike: THREE.Matrix4,
+  longCage: boolean
+): {
+  upperPos: THREE.Vector3;
+  lowerPos: THREE.Vector3;
+  upperParts: BakedPart[];
+  lowerParts: BakedPart[];
+} {
+  const lowerX = longCage ? -1.29 : -1.33;
+  const lowerY = longCage ? 0.38 : 0.47;
+
+  const rdHanger = createCylBetween([-1.425, 0.882, 0.235], [-1.455, 0.77, 0.245], 0.026, 0.024, 8);
+  const rdMountBolt = new THREE.CylinderGeometry(0.022, 0.022, 0.028, 10);
+  rdMountBolt.rotateX(Math.PI / 2);
+  rdMountBolt.translate(-1.455, 0.77, 0.252);
+  const rdBody = createCylBetween([-1.455, 0.77, 0.245], [-1.485, 0.66, 0.205], longCage ? 0.046 : 0.040, 0.036, 8);
+  const rdFaceplate = new THREE.BoxGeometry(0.072, 0.088, 0.016);
+  rdFaceplate.rotateZ(0.28);
+  rdFaceplate.translate(-1.475, 0.715, 0.238);
+  const rdBarrel = new THREE.CylinderGeometry(0.016, 0.016, 0.055, 8);
+  rdBarrel.rotateZ(Math.PI * 0.42);
+  rdBarrel.translate(-1.535, 0.74, 0.235);
+  const rdCageOuter = createCylBetween([-1.46, 0.64, 0.205], [lowerX, lowerY, 0.205], 0.024, 0.022, 8);
+  const rdCageInner = createCylBetween([-1.46, 0.64, 0.145], [lowerX, lowerY, 0.145], 0.022, 0.020, 8);
+  frameParts.push(
+    { geometry: bakeGlbToPivot(rdHanger, ZERO_PIVOT, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(rdMountBolt, ZERO_PIVOT, glbToBike), material: pal.gsChrome },
+    { geometry: bakeGlbToPivot(rdBody, ZERO_PIVOT, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(rdFaceplate, ZERO_PIVOT, glbToBike), material: pal.gsChrome },
+    { geometry: bakeGlbToPivot(rdBarrel, ZERO_PIVOT, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(rdCageOuter, ZERO_PIVOT, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(rdCageInner, ZERO_PIVOT, glbToBike), material: pal.gsDark }
+  );
+
+  const rearShiftCable = createTubePart(
+    [
+      [-1.54, 0.74, 0.235],
+      [-1.59, 0.83, 0.235],
+      [-1.45, 0.90, 0.215],
+      [-1.15, 0.89, 0.165],
+      [-0.65, 0.87, 0.12],
+      [-0.22, 0.86, 0.09],
+    ],
+    0.011,
+    18,
+    6
+  );
+  frameParts.push({ geometry: bakeGlbToPivot(rearShiftCable, ZERO_PIVOT, glbToBike), material: pal.gsCable });
+
+  const rdChainTension = createTubePart(
+    [
+      [-1.10, 0.67, 0.175],
+      [-1.22, 0.52, 0.175],
+      [lowerX, lowerY - 0.04, 0.175],
+      [-1.39, 0.51, 0.175],
+      [-1.46, 0.64, 0.175],
+      [-1.425, 0.72, 0.175],
+    ],
+    0.016,
+    16,
+    6
+  );
+  frameParts.push({ geometry: bakeGlbToPivot(rdChainTension, ZERO_PIVOT, glbToBike), material: pal.darkMetal });
+
+  const upperPos = new THREE.Vector3(-1.46, 0.64, 0.175).applyMatrix4(glbToBike);
+  const lowerPos = new THREE.Vector3(lowerX, lowerY, 0.175).applyMatrix4(glbToBike);
+
+  const upperPulleyGeo = createToothedDiscGeometry(longCage ? 0.072 : 0.066, 0.018, 12, 0.014);
+  upperPulleyGeo.translate(-1.46, 0.64, 0.175);
+  const upperBoltGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.065, 8);
+  upperBoltGeo.rotateX(Math.PI / 2);
+  upperBoltGeo.translate(-1.46, 0.64, 0.175);
+
+  const lowerPulleyGeo = createToothedDiscGeometry(longCage ? 0.084 : 0.076, 0.020, 14, 0.014);
+  lowerPulleyGeo.translate(lowerX, lowerY, 0.175);
+  const lowerBoltGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.065, 8);
+  lowerBoltGeo.rotateX(Math.PI / 2);
+  lowerBoltGeo.translate(lowerX, lowerY, 0.175);
+
+  return {
+    upperPos,
+    lowerPos,
+    upperParts: [
+      { geometry: bakeGlbToPivot(upperPulleyGeo, upperPos, glbToBike), material: pal.gsPulley },
+      { geometry: bakeGlbToPivot(upperBoltGeo, upperPos, glbToBike), material: pal.gsChrome },
+    ],
+    lowerParts: [
+      { geometry: bakeGlbToPivot(lowerPulleyGeo, lowerPos, glbToBike), material: pal.gsPulley },
+      { geometry: bakeGlbToPivot(lowerBoltGeo, lowerPos, glbToBike), material: pal.gsChrome },
+    ],
+  };
+}
+
+// ============================================================================
+// 2. FIXIE (Brakeless Track / Deep-Dish 80mm Aero + 3-Blade Tri-Spoke + Bullhorn)
+// ============================================================================
+function buildFixie(
+  rawMeshes: Map<string, THREE.BufferGeometry>,
+  rawMainFrame: THREE.BufferGeometry,
+  rawFork: THREE.BufferGeometry,
+  pal: Palette
+): BikeModelTemplate {
+  const glbToBike = makeGlbToBikeMatrix(0.46, 0.36, -0.04, -0.01);
+  const rearWheelPos = new THREE.Vector3(0, 0.366, -0.666);
+  const frontWheelLocalPos = new THREE.Vector3(0, 0.366, 0.252);
+  const frontWheelWorld = new THREE.Vector3(0, 0.366, 0.692);
+  const crankPos = new THREE.Vector3(0, 0.369, -0.058);
+  const pedalROffset = new THREE.Vector3(-0.188, 0.1646, 0);
+  const pedalLOffset = new THREE.Vector3(0.176, -0.1634, 0);
+  const pedalRWorld = crankPos.clone().add(pedalROffset);
+  const pedalLWorld = crankPos.clone().add(pedalLOffset);
+
+  const spec: BikeRigSpec = {
+    rearWheelPos,
+    frontWheelLocalPos,
+    crankPos,
+    crankR: 0.164,
+    pedalROffset,
+    pedalLOffset,
+    hipX: 0.155,
+    hipY: 1.08,
+    hipZ: -0.21,
+    pelvisOffsetY: 0.02,
+    torsoExtraTuck: 0.18,
+    grips: [new THREE.Vector3(-0.22, 1.08, 0.10), new THREE.Vector3(0.22, 1.08, 0.10)],
+    blurRadius: 0.32,
+  };
+
+  const frameParts: BakedPart[] = [
+    {
+      geometry: bakeGlbToPivot(rawMainFrame.clone(), ZERO_PIVOT, glbToBike),
+      material: pal.fixiePlayerFrame,
+      isFixieFrame: true,
+    },
+  ];
+  const forkParts: BakedPart[] = [
+    {
+      geometry: bakeGlbToPivot(rawFork.clone(), FORK_PIVOT_WORLD, glbToBike),
+      material: pal.fixiePlayerFrame,
+      isFixieFrame: true,
+    },
+  ];
+  const frontWheelParts: BakedPart[] = [];
+  const rearWheelParts: BakedPart[] = [];
+  const crankParts: BakedPart[] = [];
+  const pedalRParts: BakedPart[] = [];
+  const pedalLParts: BakedPart[] = [];
+
+  const skip = new Set([
+    'Frame',
+    'BrakeF',
+    'BrakeB',
+    'BrakePadsF',
+    'BrakePadsB',
+    'BrakeDetailF',
+    'BrakeDetailB',
+    'BrakeCableF',
+    'BrakeCableB',
+    'CockpitStem',
+    'CockpitHandlebar',
+    'RimInnerF',
+    'RimInnerB',
+    'SpokesF',
+    'SpokesB',
+  ]);
+
+  for (const [name, raw] of rawMeshes) {
+    if (skip.has(name)) continue;
+    const g = raw.clone();
+    const isDark = name === 'Chain1' || name === 'Chain2' || name === 'ChainringsCover' || name === 'HubF' || name === 'HubB' || name === 'FasteningF' || name === 'FasteningB' || name === 'RimF' || name === 'RimB';
+    const mat =
+      name === 'CrankArm' || name === 'Cassette'
+        ? pal.gsChrome
+        : isDark
+          ? pal.darkMetal
+          : pal.rubber;
+
+    if (name === 'FasteningF') {
+      forkParts.push({ geometry: bakeGlbToPivot(g, FORK_PIVOT_WORLD, glbToBike), material: mat });
+    } else if (name === 'TireF' || name === 'HubF' || name === 'RimF') {
+      frontWheelParts.push({ geometry: bakeGlbToPivot(g, frontWheelWorld, glbToBike), material: mat });
+    } else if (name === 'TireB' || name === 'HubB' || name === 'Cassette' || name === 'RimB') {
+      rearWheelParts.push({ geometry: bakeGlbToPivot(g, rearWheelPos, glbToBike), material: mat });
+    } else if (name === 'CrankArm' || name === 'ChainringsCover') {
+      crankParts.push({ geometry: bakeGlbToPivot(g, crankPos, glbToBike), material: mat });
+    } else if (name === 'PedalR' || name === 'PedalGripR') {
+      pedalRParts.push({ geometry: bakeGlbToPivot(g, pedalRWorld, glbToBike), material: mat });
+    } else if (name === 'PedalL' || name === 'PedalGripL') {
+      pedalLParts.push({ geometry: bakeGlbToPivot(g, pedalLWorld, glbToBike), material: mat });
+    } else {
+      frameParts.push({ geometry: bakeGlbToPivot(g, ZERO_PIVOT, glbToBike), material: mat });
+    }
+  }
+
+  // Deep-dish 80mm White Aero Rims + Carbon 3-Spoke Front & Bladed Rear Spokes
+  const addDeepDishWheel = (parts: BakedPart[], cx: number, cy: number, pivot: THREE.Vector3, isFront: boolean): void => {
+    const rimShape = new THREE.Shape();
+    rimShape.absarc(0, 0, 0.818, 0, Math.PI * 2, false);
+    const rimHole = new THREE.Path();
+    rimHole.absarc(0, 0, 0.615, 0, Math.PI * 2, true);
+    rimShape.holes.push(rimHole);
+    const deepRim = new THREE.ExtrudeGeometry(rimShape, {
+      depth: 0.134,
+      bevelEnabled: false,
+      curveSegments: 28,
+    });
+    deepRim.translate(cx, cy, 0.005 - 0.134 * 0.5);
+    parts.push({ geometry: bakeGlbToPivot(deepRim, pivot, glbToBike), material: pal.fixieWhiteRim });
+
+    if (isFront) {
+      for (let b = 0; b < 3; b++) {
+        const blade = new THREE.BoxGeometry(0.145, 0.66, 0.045);
+        blade.translate(0, 0.33, 0);
+        blade.rotateZ((b * Math.PI * 2) / 3);
+        blade.translate(cx, cy, 0.005);
+        parts.push({ geometry: bakeGlbToPivot(blade, pivot, glbToBike), material: pal.fixieCarbonBlade });
+      }
+    } else {
+      for (let s = 0; s < 6; s++) {
+        const spoke = new THREE.BoxGeometry(0.022, 1.32, 0.018);
+        spoke.rotateZ((s * Math.PI) / 6);
+        spoke.translate(cx, cy, 0.005);
+        parts.push({ geometry: bakeGlbToPivot(spoke, pivot, glbToBike), material: pal.metalSilver, isSpoke: true });
+      }
+      const lockring = new THREE.CylinderGeometry(0.068, 0.068, 0.014, 12);
+      lockring.rotateX(Math.PI / 2);
+      lockring.translate(-1.405, 0.882, 0.195);
+      parts.push({ geometry: bakeGlbToPivot(lockring, pivot, glbToBike), material: pal.gsDark });
+    }
+  };
+  addDeepDishWheel(frontWheelParts, 1.529, 0.88, frontWheelWorld, true);
+  addDeepDishWheel(rearWheelParts, -1.423, 0.88, rearWheelPos, false);
+
+  // Track Ahead Stem + Pursuit Bullhorn Handlebar
+  const spacers = new THREE.CylinderGeometry(0.052, 0.052, 0.09, 10);
+  spacers.rotateZ(0.28);
+  spacers.translate(1.045, 2.34, 0.005);
+  const stem = createCylBetween([1.03, 2.38, 0.005], [1.24, 2.43, 0.005], 0.046, 0.046, 10);
+  const clamp = new THREE.CylinderGeometry(0.052, 0.052, 0.13, 10);
+  clamp.rotateX(Math.PI / 2);
+  clamp.translate(1.24, 2.43, 0.005);
+  forkParts.push(
+    { geometry: bakeGlbToPivot(spacers, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(stem, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(clamp, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark }
+  );
+
+  for (const side of [-1, 1]) {
+    const bullhorn = createTubePart(
+      [
+        [1.24, 2.43, 0.005],
+        [1.24, 2.43, side * 0.44],
+        [1.27, 2.42, side * 0.59],
+        [1.46, 2.41, side * 0.61],
+        [1.56, 2.47, side * 0.61],
+      ],
+      0.036,
+      16,
+      8
+    );
+    const gripSleeve = createTubePart(
+      [
+        [1.36, 2.41, side * 0.605],
+        [1.48, 2.42, side * 0.61],
+        [1.56, 2.47, side * 0.61],
+      ],
+      0.043,
+      8,
+      8
+    );
+    const barEnd = new THREE.CylinderGeometry(0.045, 0.045, 0.025, 8);
+    barEnd.rotateZ(-0.45);
+    barEnd.translate(1.57, 2.48, side * 0.61);
+    forkParts.push(
+      { geometry: bakeGlbToPivot(bullhorn, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+      { geometry: bakeGlbToPivot(gripSleeve, FORK_PIVOT_WORLD, glbToBike), material: pal.rubber },
+      { geometry: bakeGlbToPivot(barEnd, FORK_PIVOT_WORLD, glbToBike), material: pal.gsChrome }
+    );
+  }
+
+  // Solid Track Aero 49T Chainring
+  const bbX = -0.104;
+  const bbY = 0.890;
+  const trackRing = createToothedDiscGeometry(0.270, 0.085, 49, 0.011);
+  trackRing.translate(bbX, bbY, 0.168);
+  crankParts.push({ geometry: bakeGlbToPivot(trackRing, crankPos, glbToBike), material: pal.gsDark });
+  for (let b = 0; b < 5; b++) {
+    const ang = (b * Math.PI * 2) / 5;
+    const bolt = new THREE.CylinderGeometry(0.018, 0.018, 0.024, 8);
+    bolt.rotateX(Math.PI / 2);
+    bolt.translate(bbX + Math.cos(ang) * 0.175, bbY + Math.sin(ang) * 0.175, 0.172);
+    crankParts.push({ geometry: bakeGlbToPivot(bolt, crankPos, glbToBike), material: pal.gsChrome });
+  }
+
+  // Fixed-Gear Canvas Foot-Retention Straps on Pedals
+  const addFootStrap = (parts: BakedPart[], px: number, py: number, pz: number, pivot: THREE.Vector3): void => {
+    const strapArch = new THREE.BoxGeometry(0.18, 0.095, 0.23);
+    strapArch.translate(px, py + 0.045, pz);
+    const buckle = new THREE.BoxGeometry(0.06, 0.022, 0.24);
+    buckle.translate(px, py + 0.092, pz);
+    parts.push(
+      { geometry: bakeGlbToPivot(strapArch, pivot, glbToBike), material: pal.fixieStrap },
+      { geometry: bakeGlbToPivot(buckle, pivot, glbToBike), material: pal.gsChrome }
+    );
+  };
+  addFootStrap(pedalRParts, -0.104, 1.247, 0.522, pedalRWorld);
+  addFootStrap(pedalLParts, -0.104, 0.534, -0.490, pedalLWorld);
+
+  return {
+    spec,
+    frameParts,
+    forkParts,
+    frontWheelParts,
+    rearWheelParts,
+    crankParts,
+    pedalRParts,
+    pedalLParts,
+  };
+}
+
+// ============================================================================
+// 3. SELI (Realistic 20" Folding Bike: CNC Hinge, Mudguards, Rack, 9-Speed)
+// ============================================================================
+function buildSeli(rawMeshes: Map<string, THREE.BufferGeometry>, pal: Palette): BikeModelTemplate {
+  const rearWheelPos = new THREE.Vector3(0, 0.27, -0.65);
+  const frontWheelLocalPos = new THREE.Vector3(0, 0.27, 0.23);
+  const crankPos = new THREE.Vector3(0, 0.355, -0.058);
+  const pedalROffset = new THREE.Vector3(-0.176, 0.160, 0);
+  const pedalLOffset = new THREE.Vector3(0.173, -0.159, 0);
+
+  const spec: BikeRigSpec = {
+    rearWheelPos,
+    frontWheelLocalPos,
+    crankPos,
+    crankR: 0.160,
+    pedalROffset,
+    pedalLOffset,
+    hipX: 0.150,
+    hipY: 1.03,
+    hipZ: -0.21,
+    pelvisOffsetY: 0.02,
+    torsoExtraTuck: 0.04,
+    grips: [new THREE.Vector3(-0.24, 1.10, 0.05), new THREE.Vector3(0.24, 1.10, 0.05)],
+    blurRadius: 0.22,
+  };
+
+  const frameParts: BakedPart[] = [];
+  const forkParts: BakedPart[] = [];
+  const frontWheelParts: BakedPart[] = [];
+  const rearWheelParts: BakedPart[] = [];
+  const crankParts: BakedPart[] = [];
+  const pedalRParts: BakedPart[] = [];
+  const pedalLParts: BakedPart[] = [];
+
+  // Reuse GLB 20" wheels (0.65x roadbike)
+  const wheelMat = new THREE.Matrix4()
+    .makeRotationY(-Math.PI / 2)
+    .multiply(new THREE.Matrix4().makeScale(0.299, 0.299, 0.26));
+
+  const addScaledGlbWheelPart = (
+    name: string,
+    cx: number,
+    cy: number,
+    cz: number,
+    target: BakedPart[],
+    mat: THREE.Material,
+    isSpoke = false
+  ): void => {
+    const raw = rawMeshes.get(name);
+    if (!raw) return;
+    const g = raw.clone();
+    g.translate(-cx, -cy, -cz);
+    g.applyMatrix4(wheelMat);
+    g.computeBoundingSphere();
+    target.push({ geometry: g, material: mat, isSpoke });
+  };
+
+  for (const [nm, m, spk] of [
+    ['TireF', pal.rubber, false],
+    ['RimF', pal.metalSilver, false],
+    ['RimInnerF', pal.seliGumWall, false],
+    ['SpokesF', pal.metalSilver, true],
+    ['HubF', pal.darkMetal, false],
+  ] as [string, THREE.Material, boolean][]) {
+    addScaledGlbWheelPart(nm, 1.529, 0.88, 0.005, frontWheelParts, m, spk);
+  }
+  for (const [nm, m, spk] of [
+    ['TireB', pal.rubber, false],
+    ['RimB', pal.metalSilver, false],
+    ['RimInnerB', pal.seliGumWall, false],
+    ['SpokesB', pal.metalSilver, true],
+    ['HubB', pal.darkMetal, false],
+  ] as [string, THREE.Material, boolean][]) {
+    addScaledGlbWheelPart(nm, -1.423, 0.88, 0.005, rearWheelParts, m, spk);
+  }
+
+  // Reuse GLB Seat
+  const rawSeat = rawMeshes.get('Seat');
+  if (rawSeat) {
+    const sg = rawSeat.clone();
+    sg.translate(0.406, -2.381, 0);
+    sg.applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2).multiply(new THREE.Matrix4().makeScale(0.44, 0.44, 0.35)));
+    sg.translate(0, 0.99, -0.22);
+    sg.computeBoundingSphere();
+    frameParts.push({ geometry: sg, material: pal.rubber });
+  }
+
+  // Reuse GLB CrankArm, ChainringsCover, PedalL/R
+  const crankScale = new THREE.Matrix4().makeRotationY(-Math.PI / 2).multiply(new THREE.Matrix4().makeScale(0.448, 0.448, 0.345));
+  for (const [nm, mat] of [['CrankArm', pal.metalSilver], ['ChainringsCover', pal.darkMetal]] as [string, THREE.Material][]) {
+    const raw = rawMeshes.get(nm);
+    if (!raw) continue;
+    const g = raw.clone();
+    g.translate(0.104, -0.890, -0.013);
+    g.applyMatrix4(crankScale);
+    g.computeBoundingSphere();
+    crankParts.push({ geometry: g, material: mat });
+  }
+  for (const [nm, off, target] of [
+    ['PedalR', pedalROffset, pedalRParts],
+    ['PedalGripR', pedalROffset, pedalRParts],
+    ['PedalL', pedalLOffset, pedalLParts],
+    ['PedalGripL', pedalLOffset, pedalLParts],
+  ] as [string, THREE.Vector3, BakedPart[]][]) {
+    const raw = rawMeshes.get(nm);
+    if (!raw) continue;
+    const g = raw.clone();
+    g.translate(0.104, -0.890, -0.013);
+    g.applyMatrix4(crankScale);
+    bakeBikeSpaceToPivot(g, off);
+    target.push({ geometry: g, material: pal.rubber });
+  }
+
+  // Reuse GLB BrakeF & BrakeB at 20" wheel crowns
+  const brakeScale = new THREE.Matrix4().makeRotationY(-Math.PI / 2).multiply(new THREE.Matrix4().makeScale(0.36, 0.36, 0.30));
+  const rawBrakeF = rawMeshes.get('BrakeF');
+  if (rawBrakeF) {
+    const bf = rawBrakeF.clone();
+    bf.translate(-1.31, -1.70, 0);
+    bf.applyMatrix4(brakeScale);
+    bf.translate(0, 0.52, 0.20);
+    forkParts.push({ geometry: bakeBikeSpaceToPivot(bf, ZERO_PIVOT), material: pal.darkMetal });
+  }
+  const rawBrakeB = rawMeshes.get('BrakeB');
+  if (rawBrakeB) {
+    const bb = rawBrakeB.clone();
+    bb.translate(0.88, -1.66, 0);
+    bb.applyMatrix4(brakeScale);
+    bb.translate(0, 0.47, -0.57);
+    frameParts.push({ geometry: bakeBikeSpaceToPivot(bb, ZERO_PIVOT), material: pal.darkMetal });
+  }
+
+  // Sculpted Folding Main Beam + CNC Folding Hinge + Rear Triangle + Seatpost
+  const mainBeam = createTubePart(
+    [
+      [0, 0.36, -0.06],
+      [0, 0.44, 0.08],
+      [0, 0.50, 0.24],
+      [0, 0.58, 0.43],
+    ],
+    0.042,
+    14,
+    10
+  );
+  const hingeBlock = new THREE.BoxGeometry(0.095, 0.095, 0.09);
+  hingeBlock.translate(0, 0.48, 0.18);
+  const hingeLever = new THREE.BoxGeometry(0.025, 0.085, 0.025);
+  hingeLever.rotateZ(-0.2);
+  hingeLever.translate(0.055, 0.50, 0.18);
+  const headTube = createCylBetween([0, 0.48, 0.45], [0, 0.65, 0.41], 0.034, 0.034, 10);
+  const seatTube = createCylBetween([0, 0.355, -0.058], [0, 0.66, -0.14], 0.032, 0.032, 10);
+  const seatCollar = new THREE.CylinderGeometry(0.038, 0.038, 0.032, 10);
+  seatCollar.rotateX(0.25);
+  seatCollar.translate(0, 0.66, -0.14);
+  const seatpost = createCylBetween([0, 0.65, -0.14], [0, 0.98, -0.22], 0.024, 0.024, 10);
+
+  frameParts.push(
+    { geometry: mainBeam, material: pal.seliTeal },
+    { geometry: hingeBlock, material: pal.metalSilver },
+    { geometry: hingeLever, material: pal.darkMetal },
+    { geometry: headTube, material: pal.seliTeal },
+    { geometry: seatTube, material: pal.seliTeal },
+    { geometry: seatCollar, material: pal.darkMetal },
+    { geometry: seatpost, material: pal.metalSilver }
+  );
+
+  // Paired Chainstays & Seatstays
+  for (const s of [-1, 1]) {
+    const cs = createCylBetween([s * 0.058, 0.27, -0.65], [s * 0.036, 0.355, -0.058], 0.018, 0.022, 8);
+    const ss = createCylBetween([s * 0.058, 0.27, -0.65], [s * 0.024, 0.56, -0.12], 0.015, 0.017, 8);
+    frameParts.push({ geometry: cs, material: pal.seliTeal }, { geometry: ss, material: pal.seliTeal });
+  }
+
+  // Mudguards & Tubular Rear Cargo Rack + EZ-Roller Wheels
+  const rearFender = new THREE.TorusGeometry(0.282, 0.016, 6, 22, Math.PI * 0.82);
+  rearFender.rotateY(Math.PI / 2);
+  rearFender.rotateX(-0.08);
+  rearFender.scale(1.65, 1, 1);
+  rearFender.translate(0, 0.27, -0.65);
+  const frontFender = new THREE.TorusGeometry(0.282, 0.016, 6, 22, Math.PI * 0.72);
+  frontFender.rotateY(Math.PI / 2);
+  frontFender.rotateX(-0.18);
+  frontFender.scale(1.65, 1, 1);
+  frontFender.translate(0, 0.27, 0.23);
+  frameParts.push({ geometry: rearFender, material: pal.darkMetal });
+  forkParts.push({ geometry: frontFender, material: pal.darkMetal });
+
+  for (const s of [-1, 1]) {
+    const rackTop = createCylBetween([s * 0.065, 0.57, -0.82], [s * 0.065, 0.57, -0.38], 0.012, 0.012, 6);
+    const rackStay = createCylBetween([s * 0.065, 0.57, -0.78], [s * 0.060, 0.28, -0.65], 0.010, 0.010, 6);
+    const ezWheel = new THREE.CylinderGeometry(0.028, 0.028, 0.016, 10);
+    ezWheel.rotateZ(Math.PI / 2);
+    ezWheel.translate(s * 0.078, 0.56, -0.80);
+    frameParts.push(
+      { geometry: rackTop, material: pal.metalSilver },
+      { geometry: rackStay, material: pal.metalSilver },
+      { geometry: ezWheel, material: pal.rubber }
+    );
+  }
+  const rackCross1 = createCylBetween([-0.065, 0.57, -0.82], [0.065, 0.57, -0.82], 0.012, 0.012, 6);
+  const rackCross2 = createCylBetween([-0.065, 0.57, -0.42], [0.065, 0.57, -0.42], 0.012, 0.012, 6);
+  frameParts.push({ geometry: rackCross1, material: pal.metalSilver }, { geometry: rackCross2, material: pal.metalSilver });
+
+  // 20" Fork Blades + Tall Folding Handlepost + Commuter Bar + Brake Levers + Shifter + Bell
+  for (const s of [-1, 1]) {
+    const blade = createCylBetween([s * 0.055, 0.27, 0.23], [s * 0.026, 0.53, 0.03], 0.018, 0.022, 8);
+    forkParts.push({ geometry: blade, material: pal.seliTeal });
+  }
+  const handlepost = createCylBetween([0, 0.55, 0.01], [0, 1.09, 0.04], 0.024, 0.026, 10);
+  const stemHinge = new THREE.BoxGeometry(0.072, 0.065, 0.072);
+  stemHinge.translate(0, 0.67, 0.018);
+  const riserBar = createTubePart(
+    [
+      [-0.27, 1.10, 0.05],
+      [-0.12, 1.09, 0.04],
+      [0, 1.09, 0.04],
+      [0.12, 1.09, 0.04],
+      [0.27, 1.10, 0.05],
+    ],
+    0.018,
+    12,
+    8
+  );
+  const bell = new THREE.SphereGeometry(0.024, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6);
+  bell.translate(-0.14, 1.12, 0.04);
+  const triggerShifter = new THREE.BoxGeometry(0.032, 0.028, 0.038);
+  triggerShifter.translate(-0.17, 1.08, 0.06);
+  forkParts.push(
+    { geometry: handlepost, material: pal.metalSilver },
+    { geometry: stemHinge, material: pal.darkMetal },
+    { geometry: riserBar, material: pal.darkMetal },
+    { geometry: bell, material: pal.seliBrass },
+    { geometry: triggerShifter, material: pal.gsDark }
+  );
+  for (const s of [-1, 1]) {
+    const grip = new THREE.CylinderGeometry(0.023, 0.023, 0.11, 8);
+    grip.rotateZ(Math.PI / 2);
+    grip.translate(s * 0.22, 1.10, 0.05);
+    const lever = new THREE.BoxGeometry(0.075, 0.014, 0.026);
+    lever.rotateY(s * 0.25);
+    lever.translate(s * 0.17, 1.085, 0.085);
+    const cable = createTubePart(
+      [
+        [s * 0.14, 1.08, 0.08],
+        [s * 0.06, 0.95, 0.07],
+        [s * 0.03, 0.68, 0.05],
+      ],
+      0.006,
+      8,
+      6
+    );
+    forkParts.push(
+      { geometry: grip, material: pal.rubber },
+      { geometry: lever, material: pal.metalSilver },
+      { geometry: cable, material: pal.gsCable }
+    );
+  }
+
+  // Seli Compact 9-Speed Drivetrain (53T Chainring + Chainguard + 9s Cassette + Short-Cage RD + Chain)
+  const seliRing = createToothedDiscGeometry(0.118, 0.088, 53, 0.005);
+  seliRing.rotateY(Math.PI / 2);
+  seliRing.translate(-0.062, 0, 0);
+  const chainguard = new THREE.CylinderGeometry(0.125, 0.125, 0.004, 20, 1, true);
+  chainguard.rotateZ(Math.PI / 2);
+  chainguard.translate(-0.070, 0, 0);
+  crankParts.push({ geometry: seliRing, material: pal.gsDark }, { geometry: chainguard, material: pal.metalSilver });
+
+  for (let i = 0; i < 9; i++) {
+    const cogR = 0.068 - i * 0.0042;
+    const cog = createToothedDiscGeometry(cogR, Math.max(0.020, cogR * 0.55), 32 - i * 2, 0.003);
+    cog.rotateY(Math.PI / 2);
+    cog.translate(-0.044 - i * 0.004, 0, 0);
+    rearWheelParts.push({ geometry: cog, material: pal.gsChrome });
+  }
+
+  // Short-Cage RD & Chain
+  const seliUpperPos = new THREE.Vector3(-0.064, 0.19, -0.665);
+  const seliLowerPos = new THREE.Vector3(-0.064, 0.125, -0.625);
+  const rdBody = createCylBetween([-0.076, 0.27, -0.65], [-0.072, 0.20, -0.67], 0.015, 0.014, 8);
+  const rdCage = createCylBetween([-0.074, 0.19, -0.665], [-0.074, 0.125, -0.625], 0.011, 0.010, 6);
+  const chainUpper = createTubePart(
+    [
+      [-0.064, 0.47, -0.058],
+      [-0.064, 0.32, -0.65],
+    ],
+    0.007,
+    6,
+    5
+  );
+  const chainLower = createTubePart(
+    [
+      [-0.064, 0.24, -0.058],
+      [-0.064, 0.12, -0.625],
+      [-0.064, 0.19, -0.665],
+      [-0.064, 0.23, -0.65],
+    ],
+    0.007,
+    10,
+    5
+  );
+  frameParts.push(
+    { geometry: rdBody, material: pal.gsDark },
+    { geometry: rdCage, material: pal.gsDark },
+    { geometry: chainUpper, material: pal.darkMetal },
+    { geometry: chainLower, material: pal.darkMetal }
+  );
+
+  const uPulley = createToothedDiscGeometry(0.024, 0.007, 11, 0.006);
+  uPulley.rotateY(Math.PI / 2);
+  const lPulley = createToothedDiscGeometry(0.026, 0.007, 12, 0.006);
+  lPulley.rotateY(Math.PI / 2);
+
+  return {
+    spec,
+    frameParts,
+    forkParts,
+    frontWheelParts,
+    rearWheelParts,
+    crankParts,
+    pedalRParts,
+    pedalLParts,
+    jockeyUpperParts: [{ geometry: uPulley, material: pal.gsPulley }],
+    jockeyLowerParts: [{ geometry: lPulley, material: pal.gsPulley }],
+    jockeyUpperPos: seliUpperPos,
+    jockeyLowerPos: seliLowerPos,
+  };
+}
+
+// ============================================================================
+// 4. GRAVEL (1x12 Mullet + Hydraulic Disc Brakes + Tanwall + Flared Bar + Bags)
+// ============================================================================
+function buildGravel(
+  rawMeshes: Map<string, THREE.BufferGeometry>,
+  rawMainFrame: THREE.BufferGeometry,
+  rawFork: THREE.BufferGeometry,
+  pal: Palette
+): BikeModelTemplate {
+  const glbToBike = makeGlbToBikeMatrix(0.465, 0.40, -0.035, -0.01);
+  const rearWheelPos = new THREE.Vector3(0, 0.375, -0.673);
+  const frontWheelLocalPos = new THREE.Vector3(0, 0.375, 0.260);
+  const frontWheelWorld = new THREE.Vector3(0, 0.375, 0.700);
+  const crankPos = new THREE.Vector3(0, 0.379, -0.058);
+  const pedalROffset = new THREE.Vector3(-0.209, 0.1664, 0);
+  const pedalLOffset = new THREE.Vector3(0.196, -0.1652, 0);
+  const pedalRWorld = crankPos.clone().add(pedalROffset);
+  const pedalLWorld = crankPos.clone().add(pedalLOffset);
+
+  const spec: BikeRigSpec = {
+    rearWheelPos,
+    frontWheelLocalPos,
+    crankPos,
+    crankR: 0.166,
+    pedalROffset,
+    pedalLOffset,
+    hipX: 0.165,
+    hipY: 1.09,
+    hipZ: -0.21,
+    pelvisOffsetY: 0.02,
+    torsoExtraTuck: 0.15,
+    grips: [new THREE.Vector3(-0.26, 1.08, 0.09), new THREE.Vector3(0.26, 1.08, 0.09)],
+    blurRadius: 0.36,
+  };
+
+  const frameParts: BakedPart[] = [
+    { geometry: bakeGlbToPivot(rawMainFrame.clone(), ZERO_PIVOT, glbToBike), material: pal.gravelOlive },
+  ];
+  const forkParts: BakedPart[] = [
+    { geometry: bakeGlbToPivot(rawFork.clone(), FORK_PIVOT_WORLD, glbToBike), material: pal.gravelTerracotta },
+  ];
+  const frontWheelParts: BakedPart[] = [];
+  const rearWheelParts: BakedPart[] = [];
+  const crankParts: BakedPart[] = [];
+  const pedalRParts: BakedPart[] = [];
+  const pedalLParts: BakedPart[] = [];
+
+  const skip = new Set([
+    'Frame',
+    'BrakeF',
+    'BrakeB',
+    'BrakePadsF',
+    'BrakePadsB',
+    'BrakeDetailF',
+    'BrakeDetailB',
+    'BrakeCableF',
+    'BrakeCableB',
+    'Cassette',
+    'CockpitStem',
+    'CockpitHandlebar',
+  ]);
+
+  const widenWheelRing = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    g.translate(0, 0, -0.005);
+    g.scale(1, 1, 1.15);
+    g.translate(0, 0, 0.005);
+    return g;
+  };
+
+  for (const [name, raw] of rawMeshes) {
+    if (skip.has(name)) continue;
+    const g = raw.clone();
+    if (name === 'TireF' || name === 'RimF' || name === 'RimInnerF') {
+      const mat =
+        name === 'TireF'
+          ? pal.rubber
+          : name === 'RimF'
+            ? pal.gravelTanWall
+            : pal.gravelSlateRim;
+      frontWheelParts.push({ geometry: bakeGlbToPivot(widenWheelRing(g), frontWheelWorld, glbToBike), material: mat });
+    } else if (name === 'TireB' || name === 'RimB' || name === 'RimInnerB') {
+      const mat =
+        name === 'TireB'
+          ? pal.rubber
+          : name === 'RimB'
+            ? pal.gravelTanWall
+            : pal.gravelSlateRim;
+      rearWheelParts.push({ geometry: bakeGlbToPivot(widenWheelRing(g), rearWheelPos, glbToBike), material: mat });
+    } else if (name === 'SpokesF' || name === 'HubF') {
+      const mat = name === 'SpokesF' ? pal.gravelSlateRim : pal.darkMetal;
+      frontWheelParts.push({
+        geometry: bakeGlbToPivot(g, frontWheelWorld, glbToBike),
+        material: mat,
+        isSpoke: name === 'SpokesF',
+      });
+    } else if (name === 'SpokesB' || name === 'HubB') {
+      const mat = name === 'SpokesB' ? pal.gravelSlateRim : pal.darkMetal;
+      rearWheelParts.push({
+        geometry: bakeGlbToPivot(g, rearWheelPos, glbToBike),
+        material: mat,
+        isSpoke: name === 'SpokesB',
+      });
+    } else if (name === 'FasteningF') {
+      forkParts.push({ geometry: bakeGlbToPivot(g, FORK_PIVOT_WORLD, glbToBike), material: pal.darkMetal });
+    } else if (name === 'CrankArm' || name === 'ChainringsCover') {
+      crankParts.push({
+        geometry: bakeGlbToPivot(g, crankPos, glbToBike),
+        material: name === 'CrankArm' ? pal.gsDark : pal.darkMetal,
+      });
+    } else if (name === 'PedalR' || name === 'PedalGripR') {
+      pedalRParts.push({ geometry: bakeGlbToPivot(g, pedalRWorld, glbToBike), material: pal.rubber });
+    } else if (name === 'PedalL' || name === 'PedalGripL') {
+      pedalLParts.push({ geometry: bakeGlbToPivot(g, pedalLWorld, glbToBike), material: pal.rubber });
+    } else {
+      const mat = name === 'Seat' ? pal.gravelLeather : pal.darkMetal;
+      frameParts.push({ geometry: bakeGlbToPivot(g, ZERO_PIVOT, glbToBike), material: mat });
+    }
+  }
+
+  // 160mm Hydraulic Disc Rotors (left/non-drive side z = -0.175 in GLB)
+  const addGravelWheelExtras = (parts: BakedPart[], cx: number, cy: number, pivot: THREE.Vector3): void => {
+    const rotor = createToothedDiscGeometry(0.228, 0.135, 24, 0.010);
+    rotor.translate(cx, cy, -0.175);
+    const rotorSpider = new THREE.CylinderGeometry(0.145, 0.145, 0.012, 6);
+    rotorSpider.rotateX(Math.PI / 2);
+    rotorSpider.translate(cx, cy, -0.175);
+    parts.push(
+      { geometry: bakeGlbToPivot(rotor, pivot, glbToBike), material: pal.gsChrome },
+      { geometry: bakeGlbToPivot(rotorSpider, pivot, glbToBike), material: pal.gsDark }
+    );
+  };
+  addGravelWheelExtras(frontWheelParts, 1.529, 0.88, frontWheelWorld);
+  addGravelWheelExtras(rearWheelParts, -1.423, 0.88, rearWheelPos);
+
+  // Flat-Mount Hydraulic Disc Brake Calipers
+  const frontCaliper = new THREE.BoxGeometry(0.13, 0.16, 0.07);
+  frontCaliper.rotateZ(0.3);
+  frontCaliper.translate(1.37, 1.07, -0.175);
+  forkParts.push({ geometry: bakeGlbToPivot(frontCaliper, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark });
+
+  const rearCaliper = new THREE.BoxGeometry(0.14, 0.11, 0.07);
+  rearCaliper.translate(-1.26, 0.99, -0.175);
+  frameParts.push({ geometry: bakeGlbToPivot(rearCaliper, ZERO_PIVOT, glbToBike), material: pal.gsDark });
+
+  // 1x12 Wide-Range Climbing Cassette (10-50T)
+  const hubX = -1.425;
+  const hubY = 0.882;
+  const gCogs = [0.285, 0.255, 0.230, 0.208, 0.188, 0.170, 0.153, 0.137, 0.122, 0.109, 0.097, 0.085];
+  const gTeeth = [50, 42, 36, 32, 28, 24, 21, 18, 16, 14, 12, 10];
+  for (let i = 0; i < gCogs.length; i++) {
+    const z = 0.105 + i * 0.0088;
+    const cog = createToothedDiscGeometry(gCogs[i], Math.max(0.040, gCogs[i] * 0.56), gTeeth[i], 0.005);
+    cog.translate(hubX, hubY, z);
+    rearWheelParts.push({
+      geometry: bakeGlbToPivot(cog, rearWheelPos, glbToBike),
+      material: i === 0 ? pal.gsDark : pal.gsChrome,
+    });
+  }
+  const gLock = new THREE.CylinderGeometry(0.062, 0.062, 0.009, 12);
+  gLock.rotateX(Math.PI / 2);
+  gLock.translate(hubX, hubY, 0.212);
+  rearWheelParts.push({ geometry: bakeGlbToPivot(gLock, rearWheelPos, glbToBike), material: pal.gravelTerracotta });
+
+  // 1x 42T Narrow-Wide Chainring + 4-Arm Spider
+  const bbX = -0.104;
+  const bbY = 0.890;
+  const ring1x = createToothedDiscGeometry(0.242, 0.178, 42, 0.010);
+  ring1x.translate(bbX, bbY, 0.165);
+  crankParts.push({ geometry: bakeGlbToPivot(ring1x, crankPos, glbToBike), material: pal.gsDark });
+  for (const ang of [0.25, 1.82, 3.39, 4.96]) {
+    const arm = new THREE.BoxGeometry(0.19, 0.056, 0.016);
+    arm.translate(0.095, 0, 0);
+    arm.rotateZ(ang);
+    arm.translate(bbX, bbY, 0.188);
+    crankParts.push({ geometry: bakeGlbToPivot(arm, crankPos, glbToBike), material: pal.gsDark });
+  }
+
+  // Long-Cage Clutch RD
+  const { upperPos, lowerPos, upperParts, lowerParts } = addRearDerailleurAssembly(
+    frameParts,
+    pal,
+    glbToBike,
+    true
+  );
+
+  // Flared 18deg Gravel Dropbar + Stem + GRX Hoods + Handlebar Roll Bag
+  const gStem = createCylBetween([1.03, 2.38, 0.005], [1.24, 2.43, 0.005], 0.048, 0.048, 10);
+  forkParts.push({ geometry: bakeGlbToPivot(gStem, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark });
+
+  for (const side of [-1, 1]) {
+    const flaredBar = createTubePart(
+      [
+        [1.24, 2.43, 0.005],
+        [1.25, 2.42, side * 0.56],
+        [1.46, 2.38, side * 0.65],
+        [1.54, 2.22, side * 0.72],
+        [1.46, 2.04, side * 0.76],
+        [1.22, 2.02, side * 0.78],
+      ],
+      0.038,
+      20,
+      8
+    );
+    const hood = new THREE.BoxGeometry(0.15, 0.10, 0.072);
+    hood.rotateZ(-0.22);
+    hood.translate(1.48, 2.38, side * 0.65);
+    const blade = new THREE.BoxGeometry(0.034, 0.17, 0.026);
+    blade.rotateZ(-0.18);
+    blade.translate(1.54, 2.27, side * 0.68);
+    const hose = createTubePart(
+      [
+        [1.43, 2.34, side * 0.58],
+        [1.28, 2.30, side * 0.38],
+        [1.14, 2.18, side * 0.20],
+        [1.06, 2.04, side * 0.08],
+      ],
+      0.012,
+      12,
+      6
+    );
+    forkParts.push(
+      { geometry: bakeGlbToPivot(flaredBar, FORK_PIVOT_WORLD, glbToBike), material: pal.rubber },
+      { geometry: bakeGlbToPivot(hood, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+      { geometry: bakeGlbToPivot(blade, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+      { geometry: bakeGlbToPivot(hose, FORK_PIVOT_WORLD, glbToBike), material: pal.gsCable }
+    );
+  }
+
+  const rollBag = new THREE.CylinderGeometry(0.165, 0.165, 0.92, 12);
+  rollBag.rotateX(Math.PI / 2);
+  rollBag.translate(1.42, 2.22, 0.005);
+  forkParts.push({ geometry: bakeGlbToPivot(rollBag, FORK_PIVOT_WORLD, glbToBike), material: pal.gravelBag });
+
+  // Bikepacking Half-Frame Triangle Bag + Terracotta Bidon + Saddle Bag
+  const frameBag = new THREE.BoxGeometry(0.96, 0.36, 0.14);
+  frameBag.rotateZ(0.08);
+  frameBag.translate(0.24, 1.94, 0.005);
+  const bidon = new THREE.CylinderGeometry(0.082, 0.076, 0.38, 10);
+  bidon.rotateZ(-0.72);
+  bidon.translate(0.32, 1.44, 0.005);
+  const saddleBag = new THREE.BoxGeometry(0.36, 0.16, 0.22);
+  saddleBag.rotateZ(0.22);
+  saddleBag.translate(-0.78, 2.18, 0.005);
+  frameParts.push(
+    { geometry: bakeGlbToPivot(frameBag, ZERO_PIVOT, glbToBike), material: pal.gravelBag },
+    { geometry: bakeGlbToPivot(bidon, ZERO_PIVOT, glbToBike), material: pal.gravelTerracotta },
+    { geometry: bakeGlbToPivot(saddleBag, ZERO_PIVOT, glbToBike), material: pal.gravelBag }
+  );
+
+  return {
+    spec,
+    frameParts,
+    forkParts,
+    frontWheelParts,
+    rearWheelParts,
+    crankParts,
+    pedalRParts,
+    pedalLParts,
+    jockeyUpperParts: upperParts,
+    jockeyLowerParts: lowerParts,
+    jockeyUpperPos: upperPos,
+    jockeyLowerPos: lowerPos,
+  };
+}
+
+function buildGroupFromParts(
+  parts: BakedPart[],
+  isPlayer: boolean,
+  spokesOut?: THREE.Mesh[]
+): THREE.Group {
+  const g = new THREE.Group();
+  for (const p of parts) {
+    const mat = p.isFixieFrame ? (isPlayer ? activeFixiePlayerMat : activeFixieNpcMat) : p.material;
+    const mesh = new THREE.Mesh(p.geometry, mat);
+    if (p.isSpoke && spokesOut) {
+      spokesOut.push(mesh);
+    }
+    g.add(mesh);
+  }
+  return g;
+}
+
+export function instantiateBikeModel(
+  template: BikeModelTemplate,
+  isPlayer: boolean
+): BikeModelInstance {
+  const spokeMeshes: THREE.Mesh[] = [];
+  const frameGroup = buildGroupFromParts(template.frameParts, isPlayer);
+  const forkGroup = buildGroupFromParts(template.forkParts, isPlayer);
+  const frontWheelGroup = buildGroupFromParts(template.frontWheelParts, isPlayer, spokeMeshes);
+  const rearWheelGroup = buildGroupFromParts(template.rearWheelParts, isPlayer, spokeMeshes);
+  const crankGroup = buildGroupFromParts(template.crankParts, isPlayer);
+  const pedalRGroup = buildGroupFromParts(template.pedalRParts, isPlayer);
+  const pedalLGroup = buildGroupFromParts(template.pedalLParts, isPlayer);
+
+  pedalRGroup.position.copy(template.spec.pedalROffset);
+  pedalLGroup.position.copy(template.spec.pedalLOffset);
+  crankGroup.add(pedalRGroup, pedalLGroup);
+
+  let jockeyUpper: THREE.Group | null = null;
+  let jockeyLower: THREE.Group | null = null;
+  if (template.jockeyUpperParts && template.jockeyLowerParts && template.jockeyUpperPos && template.jockeyLowerPos) {
+    jockeyUpper = buildGroupFromParts(template.jockeyUpperParts, isPlayer);
+    jockeyLower = buildGroupFromParts(template.jockeyLowerParts, isPlayer);
+    jockeyUpper.position.copy(template.jockeyUpperPos);
+    jockeyLower.position.copy(template.jockeyLowerPos);
+    frameGroup.add(jockeyUpper, jockeyLower);
+  }
+
+  return {
+    spec: template.spec,
+    frameGroup,
+    forkGroup,
+    frontWheelGroup,
+    rearWheelGroup,
+    crankGroup,
+    pedalRGroup,
+    pedalLGroup,
+    jockeyUpper,
+    jockeyLower,
+    spokeMeshes,
+  };
+}

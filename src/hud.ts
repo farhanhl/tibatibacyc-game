@@ -368,28 +368,28 @@ export class HudController {
       { desc: string; speed: number; accel: number; hop: number; agile: number }
     > = {
       roadbike: {
-        desc: 'Ringan & aerodinamis. Top speed tertinggi di trek lurus Jl. Ahmad Yani & turunan Flyover.',
+        desc: 'Aero roadbike full groupset 2×11-speed & rim brake. Top speed tertinggi di trek lurus Jl. Ahmad Yani & turunan Flyover.',
         speed: 96,
         accel: 78,
         hop: 72,
         agile: 75,
       },
       fixie: {
-        desc: 'Fixed-gear responsif dengan velg deep-dish. Tahan Rem (S) + Belok (A/D) untuk SKID!',
+        desc: 'Fixed-gear brakeless 3-spoke & velg 80mm, stang bullhorn & foot strap. Tahan Rem (S) + Belok (A/D) untuk SKID!',
         speed: 86,
         accel: 95,
         hop: 76,
         agile: 88,
       },
       seli: {
-        desc: 'Roda 20" lipat super lincah di Jalan Tikus dengan lompatan Bunnyhop paling tinggi!',
+        desc: 'Sepeda lipat 20" engsel CNC, drivetrain 9-speed, fender & rak belakang. Paling lincah & Bunnyhop tertinggi!',
         speed: 80,
         accel: 88,
         hop: 98,
         agile: 98,
       },
       gravel: {
-        desc: 'Ban 700×45c knobby + bikepacking bag. Paling ngebut di trek tanah, lumpur & sungai Hutan Kota!',
+        desc: 'Ban 700×45c tanwall, groupset 1×12 mullet, rem cakram hidrolik & tas bikepacking. Raja trek Hutan Kota!',
         speed: 89,
         accel: 88,
         hop: 86,

@@ -6,6 +6,7 @@ export interface InputActions {
   onCycleCamera: () => void;
   onToggleWeather: () => void;
   onCycleTimeOfDay: () => void;
+  onToggleSecretTurbo: () => void;
   onRestart: () => void;
   onStartFromKey: () => void;
   onToggleDismount: () => void;
@@ -56,6 +57,10 @@ export class InputController {
       }
       if (e.code === 'KeyE' && !e.repeat) {
         actions.onInteract();
+      }
+      if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-') {
+        if (!e.repeat) actions.onToggleSecretTurbo();
+        return;
       }
       if (e.code === 'KeyR') {
         if (!e.repeat) actions.onRestart();
