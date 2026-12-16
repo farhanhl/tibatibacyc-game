@@ -1162,6 +1162,36 @@ function buildRaceOutskirts(
     buildInstancedPolyModel(houseModels[b], houseBuckets[b], scene);
   }
 
+  // 1b. Urban Corridor Apartments & Corner Apartments along Race Circuit
+  const midApts: PolyInstanceTransform[] = [];
+  const cornerApts: PolyInstanceTransform[] = [];
+  const aptRatios = [0.05, 0.11, 0.18, 0.26, 0.62, 0.70, 0.78, 0.86, 0.94];
+  const sample = {
+    pos: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    slope: 0,
+  };
+  aptRatios.forEach((ratio, idx) => {
+    track.sampleTrack(ratio * track.length, sample);
+    if (sample.pos.y > 1.0) return;
+    const side = idx % 2 === 0 ? -1 : 1;
+    const ax = sample.pos.x + sample.right.x * side * (ROAD_HALF_WIDTH + 13.5);
+    const az = sample.pos.z + sample.right.z * side * (ROAD_HALF_WIDTH + 13.5);
+    if (Math.abs(az + 150) < 16) return;
+    if (!isClearOfRoad(ax, az, ROAD_HALF_WIDTH + 10.5)) return;
+    if (!isClearOfShops(ax, az, 9.0) || !track.isClearOfShortcuts(ax, az, 10.0)) return;
+    const rotY = Math.atan2(sample.pos.x - ax, sample.pos.z - az);
+    if (idx % 3 === 0) {
+      cornerApts.push({ x: ax, y: -0.35, z: az, rotY, scale: 1.55 });
+    } else {
+      midApts.push({ x: ax, y: -0.35, z: az, rotY, scale: 1.55 });
+    }
+  });
+  buildInstancedPolyModel(POLY_BUILDINGS.apartment, midApts, scene);
+  buildInstancedPolyModel(POLY_BUILDINGS.cornerApartment, cornerApts, scene);
+
   // 2. Perimeter greenbelt treeline (450-620m from circuit center)
   for (let i = 0; i < 150; i++) {
     const ang = (i / 150) * Math.PI * 2 + (rand() - 0.5) * 0.06;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ShopFootprint } from './coffeeshops';
+import { buildInstancedPolyModel, POLY_UTILITIES, PolyInstanceTransform } from './polyMollyAssets';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { TimeOfDay, TrackSample, WeatherMode } from './types';
 
@@ -159,19 +160,12 @@ export function buildIndonesianProps(
     localFootprints.push({ x: sx, z: sz, radius: 12.5 });
   }
 
-  // 2. PKL Gerobak + Tenda Biru/Oranye + Payung Pelangi + Kursi Plastik Merah
+  // 2. PKL Gerobak (PolyMolly carriage.glb)
   const pklRatios = [0.03, 0.135, 0.19, 0.275, 0.675, 0.75, 0.82, 0.90, 0.97];
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.82 });
-  const blueTarpMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.72 });
-  const orangeTarpMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.72 });
-  const redChairMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65 });
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
 
-  const umbrellaColors = ['#ef4444', '#facc15', '#22c55e', '#3b82f6'];
-  const umbrellaMats = umbrellaColors.map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65, side: THREE.DoubleSide })
-  );
-
+  const pklCarriages: PolyInstanceTransform[] = [];
   pklRatios.forEach((r, idx) => {
     track.sampleTrack(r * track.length, sample);
     if (sample.pos.y > 0.9) return;
@@ -180,59 +174,15 @@ export function buildIndonesianProps(
     const pz = sample.pos.z + sample.right.z * side * (ROAD_HALF_WIDTH + 4.3);
     if (!isClearOfShops(px, pz, 2.5) || !isClearOfShortcuts(px, pz, 3.0)) return;
 
-    const stall = new THREE.Group();
-    stall.position.set(px, -0.35, pz);
-    stall.lookAt(sample.pos.x, -0.35, sample.pos.z);
-
-    // Gerobak body + glass case + all 4 wheels
-    const cart = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.95, 0.88), woodMat);
-    cart.position.set(0, 0.72, 0);
-    const caseGlass = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 0.68), glassMat);
-    caseGlass.position.set(-0.2, 1.42, 0);
-    for (const wx of [-0.65, 0.65]) {
-      for (const wz of [-0.44, 0.44]) {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 10), tireMat);
-        w.rotation.x = Math.PI / 2;
-        w.position.set(wx, 0.24, wz);
-        stall.add(w);
-      }
-    }
-
-    // Tenda Terpal Biru / Oranye overhead + all 4 corner poles
-    const tarp = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 0.08, 2.2),
-      idx % 2 === 0 ? blueTarpMat : orangeTarpMat
-    );
-    tarp.position.set(0.2, 2.35, -0.2);
-    tarp.rotation.x = -0.1;
-    for (const tx of [-1.25, 1.55]) {
-      const poleBack = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.26, 6), steelMat);
-      poleBack.position.set(tx, 1.13, -1.1);
-      const poleFront = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.45, 6), steelMat);
-      poleFront.position.set(tx, 1.22, 0.75);
-      stall.add(poleBack, poleFront);
-    }
-
-    // Payung Pelangi beside stall
-    const umbPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.2, 6), steelMat);
-    umbPole.position.set(1.5, 1.1, 0.3);
-    const umbCone = new THREE.Mesh(
-      new THREE.ConeGeometry(1.05, 0.42, 8),
-      umbrellaMats[idx % umbrellaMats.length]
-    );
-    umbCone.position.set(1.5, 2.2, 0.3);
-    stall.add(umbPole, umbCone);
-
-    // 2 Kursi Plastik Merah
-    for (const cx of [1.1, 1.8]) {
-      const chair = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.36), redChairMat);
-      chair.position.set(cx, 0.22, 0.45);
-      stall.add(chair);
-    }
-
-    stall.add(cart, caseGlass, tarp);
-    scene.add(stall);
+    pklCarriages.push({
+      x: px,
+      y: -0.35,
+      z: pz,
+      rotY: Math.atan2(sample.pos.x - px, sample.pos.z - pz) + Math.PI * 0.5,
+      scale: 0.96,
+    });
   });
+  buildInstancedPolyModel(POLY_UTILITIES.carriage, pklCarriages, scene);
 
   // 3. Starling (Sepeda Kopi Keliling) along curb edge
   const starlingRatios = [0.055, 0.23, 0.71, 0.875];

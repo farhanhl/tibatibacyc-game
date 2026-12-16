@@ -2826,35 +2826,37 @@ export class FreeRoamWorld {
       this.group.add(grp);
     }
 
-    // 10. PEDAGANG STARLING & GEROBAK BAKSO / NASI GORENG
+    // 10. PEDAGANG STARLING & GEROBAK BAKSO / NASI GORENG (PolyMolly carriage.glb)
+    const gerobakCarriages: PolyInstanceTransform[] = [];
     const addGerobak = (
       title: string,
       item: string,
       x: number,
       z: number,
-      cartMat: THREE.MeshStandardMaterial
+      rotY: number
     ): void => {
+      gerobakCarriages.push({ x, y: 0.04, z, rotY, scale: 0.92 });
       const grp = new THREE.Group();
-      grp.position.set(x, 0, z);
-      const box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.15, 0.85), cartMat);
-      box.position.y = 0.72;
+      grp.position.set(x, 0.04, z);
+      grp.rotation.y = rotY;
       const top = new THREE.Mesh(
         new THREE.PlaneGeometry(1.4, 0.42),
         new THREE.MeshBasicMaterial({ map: makeSignTexture(title, 'TEKAN [E] BELI', '#111827', '#ffffff', '#facc15') })
       );
-      top.position.set(0, 1.55, 0.45);
+      top.position.set(0, 2.85, 0.45);
       const topB = top.clone();
       topB.rotation.y = Math.PI;
       topB.position.z = -0.45;
-      grp.add(box, top, topB);
+      grp.add(top, topB);
       this.group.add(grp);
       this.circles.push({ x, z, r: 1.4 });
       this.interactShops.push({ name: title, item, x, z, radius: 9.5 });
     };
-    addGerobak('STARLING BEKASI', 'Kopi Sachet Es', -124, 122, greenMat);
-    addGerobak('STARLING KALIMALANG', 'Es Teh Manis', -24, 274, blueMat);
-    addGerobak('BAKSO SOLO MAS JOKO', 'Bakso Urat Komplit', -158, 122, woodMat);
-    addGerobak('NASGOR TEK-TEK', 'Nasi Goreng Gila', 24, 155, redMat);
+    addGerobak('STARLING BEKASI', 'Kopi Sachet Es', -124, 122, 0);
+    addGerobak('STARLING KALIMALANG', 'Es Teh Manis', -24, 274, 0);
+    addGerobak('BAKSO SOLO MAS JOKO', 'Bakso Urat Komplit', -158, 122, 0);
+    addGerobak('NASGOR TEK-TEK', 'Nasi Goreng Gila', 24, 155, Math.PI * 0.5);
+    buildInstancedPolyModel(POLY_UTILITIES.carriage, gerobakCarriages, this.group);
 
     // 11. PAK OGAH DI U-TURN
     for (const [px, pz] of [
@@ -3212,26 +3214,7 @@ export class FreeRoamWorld {
       false
     );
 
-    // PKL Gerobak + Tenda Biru/Oranye + 4 Poles + Wheels + Glass Case + Stools
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.82 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.85 });
-    const chairMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65 });
-    const pklGlassMat = new THREE.MeshStandardMaterial({
-      color: 0x3b536b,
-      emissive: 0xffe4b5,
-      emissiveIntensity: 0.25,
-      roughness: 0.2,
-    });
-    const tarpMats = [
-      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.72 }),
-      new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.72 }),
-    ];
-    const poleGeo = new THREE.CylinderGeometry(0.035, 0.035, 2.4, 6);
-    const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.08, 10);
-    wheelGeo.rotateX(Math.PI / 2);
-    const stoolGeo = new THREE.BoxGeometry(0.36, 0.44, 0.36);
-
+    // PKL Gerobak (PolyMolly carriage.glb)
     const pklCoords: Array<[number, number, number]> = [
       [-180, 352, Math.PI],
       [-70, 352, Math.PI],
@@ -3240,39 +3223,11 @@ export class FreeRoamWorld {
       [18, -75, -Math.PI * 0.5],
       [-18, 170, Math.PI * 0.5],
     ];
-    pklCoords.forEach(([px, pz, rotY], idx) => {
-      const pkl = new THREE.Group();
-      pkl.position.set(px, -0.35, pz);
-      pkl.rotation.y = rotY;
-      const cart = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.95, 0.9), woodMat);
-      cart.position.set(0, 0.72, 0);
-      const glassCase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 0.68), pklGlassMat);
-      glassCase.position.set(-0.2, 1.42, 0);
-      const tarp = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 2.2), tarpMats[idx % 2]);
-      tarp.position.set(0.1, 2.4, 0);
-      pkl.add(cart, glassCase, tarp);
-      for (const tx of [-1.35, 1.55]) {
-        for (const tz of [-0.95, 0.95]) {
-          const pole = new THREE.Mesh(poleGeo, steelMat);
-          pole.position.set(tx, 1.2, tz);
-          pkl.add(pole);
-        }
-      }
-      for (const wx of [-0.65, 0.65]) {
-        for (const wz of [-0.44, 0.44]) {
-          const w = new THREE.Mesh(wheelGeo, tireMat);
-          w.position.set(wx, 0.24, wz);
-          pkl.add(w);
-        }
-      }
-      for (const cx of [1.1, 1.7]) {
-        const stool = new THREE.Mesh(stoolGeo, chairMat);
-        stool.position.set(cx, 0.22, 0.55);
-        pkl.add(stool);
-      }
-      this.group.add(pkl);
+    const pklCarriages: PolyInstanceTransform[] = pklCoords.map(([px, pz, rotY]) => {
       this.circles.push({ x: px, z: pz, r: 2.0 });
+      return { x: px, y: -0.32, z: pz, rotY: rotY + Math.PI * 0.5, scale: 0.96 };
     });
+    buildInstancedPolyModel(POLY_UTILITIES.carriage, pklCarriages, this.group);
   }
 
   private buildDenseBekasiStreetscape(): void {
@@ -3312,6 +3267,64 @@ export class FreeRoamWorld {
       }
       return true;
     };
+
+    // 0a. Corner Apartments at Street Intersections (corner-apartement.glb)
+    const cornerAptSpecs: Array<[number, number, number]> = [
+      // Center intersection (0, 0)
+      [-22.5, -22.5, 0],
+      [22.5, -22.5, -Math.PI * 0.5],
+      [22.5, 22.5, Math.PI],
+      // East intersection (280, 0)
+      [302.5, -22.5, -Math.PI * 0.5],
+      [257.5, 22.5, Math.PI * 0.5],
+      [302.5, 22.5, Math.PI],
+      // NE intersection (280, -280)
+      [257.5, -302.5, 0],
+      [302.5, -302.5, -Math.PI * 0.5],
+      [257.5, -257.5, Math.PI * 0.5],
+      [302.5, -257.5, Math.PI],
+      // NW intersection (-280, -280)
+      [-302.5, -302.5, 0],
+      [-257.5, -302.5, -Math.PI * 0.5],
+      [-257.5, -257.5, Math.PI],
+      // West intersection (-280, 0)
+      [-257.5, -22.5, -Math.PI * 0.5],
+    ];
+    const cornerAptTransforms: PolyInstanceTransform[] = [];
+    for (const [ax, az, rotY] of cornerAptSpecs) {
+      if (!this.isClearOfLayout(ax, az, 6.0)) continue;
+      cornerAptTransforms.push({ x: ax, y: -0.32, z: az, rotY, scale: 1.55 });
+      placedRukos.push({ x: ax, z: az, r: 9.5 });
+      this.circles.push({ x: ax, z: az, r: 8.5 });
+      this.aabbs.push({ minX: ax - 8.2, maxX: ax + 8.2, minZ: az - 8.2, maxZ: az + 8.2 });
+    }
+    buildInstancedPolyModel(POLY_BUILDINGS.cornerApartment, cornerAptTransforms, this.group);
+
+    // 0b. Mid-Block Urban Apartments along Main Boulevards (apartment.glb)
+    const midAptCorridors: Array<{ axis: 'x' | 'z'; fixed: number; pts: number[] }> = [
+      { axis: 'x', fixed: 0, pts: [-185, -105, -45, 45, 105, 185] },
+      { axis: 'x', fixed: -280, pts: [-200, -100, 185] },
+      { axis: 'z', fixed: 0, pts: [-175, -65, 65, 175] },
+      { axis: 'z', fixed: 280, pts: [-175, -65, 65, 175] },
+      { axis: 'z', fixed: -280, pts: [-175, -65, 65, 175] },
+    ];
+    const midAptTransforms: PolyInstanceTransform[] = [];
+    for (const cor of midAptCorridors) {
+      for (const p of cor.pts) {
+        if (midAptTransforms.length >= 24) break;
+        const side = (Math.abs(p) + midAptTransforms.length) % 2 === 0 ? -1 : 1;
+        const ax = cor.axis === 'x' ? p : cor.fixed + side * 22.5;
+        const az = cor.axis === 'z' ? p : cor.fixed + side * 22.5;
+        if (Math.abs(az + 212) < 12 || Math.abs(az - 234) < 12) continue;
+        if (!this.isClearOfLayout(ax, az, 7.5)) continue;
+        if (!isClearOfRukos(ax, az, 9.5)) continue;
+        const rotY = cor.axis === 'x' ? (side > 0 ? Math.PI : 0) : side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+        midAptTransforms.push({ x: ax, y: -0.32, z: az, rotY, scale: 1.55 });
+        placedRukos.push({ x: ax, z: az, r: 9.0 });
+        this.aabbs.push({ minX: ax - 7.5, maxX: ax + 7.5, minZ: az - 7.5, maxZ: az + 7.5 });
+      }
+    }
+    buildInstancedPolyModel(POLY_BUILDINGS.apartment, midAptTransforms, this.group);
 
     let rIdx = 0;
     const corridors: Array<{ axis: 'x' | 'z'; fixed: number; min: number; max: number }> = [

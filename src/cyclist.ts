@@ -960,7 +960,7 @@ export class CyclistMesh {
         if (this.polyRiderGroup) {
           this.leanGroup.remove(this.polyRiderGroup);
         }
-        const scale = 1.02 * (1.76 / Math.max(1.4, tpl.size.y));
+        const scale = 1.10 * (1.76 / Math.max(1.4, tpl.size.y));
         const inst = instantiatePolyCharacter(tpl, 'tpose', scale, 1.0);
         inst.mixer.stopAllAction();
 
@@ -1247,6 +1247,10 @@ export class CyclistMesh {
       if (racer.celebrating) {
         if (!this.polyCelebrating) {
           this.polyCelebrating = true;
+          if (this.polyRig.leftUpLeg) this.polyRig.leftUpLeg.scale.set(1, 1, 1);
+          if (this.polyRig.rightUpLeg) this.polyRig.rightUpLeg.scale.set(1, 1, 1);
+          if (this.polyRig.leftArm) this.polyRig.leftArm.scale.set(1, 1, 1);
+          if (this.polyRig.rightArm) this.polyRig.rightArm.scale.set(1, 1, 1);
           this.polyRiderInst.play('wave', 1.15);
         }
         this.polyRiderInst.mixer.update(dt);
@@ -1263,16 +1267,20 @@ export class CyclistMesh {
         const pivot = this.frontForkPivot.position;
         const gR = this.grips[0]; // -X right grip
         const gL = this.grips[1]; // +X left grip
+        const gRz = gR.z - 0.035;
+        const gLz = gL.z - 0.035;
+        const gRy = gR.y + 0.015;
+        const gLy = gL.y + 0.015;
 
         _ikGripR.set(
-          gR.x * cosY + gR.z * sinY + pivot.x,
-          gR.y + pivot.y,
-          -gR.x * sinY + gR.z * cosY + pivot.z
+          gR.x * cosY + gRz * sinY + pivot.x,
+          gRy + pivot.y,
+          -gR.x * sinY + gRz * cosY + pivot.z
         );
         _ikGripL.set(
-          gL.x * cosY + gL.z * sinY + pivot.x,
-          gL.y + pivot.y,
-          -gL.x * sinY + gL.z * cosY + pivot.z
+          gL.x * cosY + gLz * sinY + pivot.x,
+          gLy + pivot.y,
+          -gL.x * sinY + gLz * cosY + pivot.z
         );
 
         const phaseR = this.activeGlb ? phase + Math.PI : phase;
@@ -1281,17 +1289,17 @@ export class CyclistMesh {
 
         _ikFootR.set(
           -footX,
-          crankY + crankR * Math.cos(phaseR) + 0.045,
-          crankZ + crankR * Math.sin(phaseR) - 0.025
+          crankY + crankR * Math.cos(phaseR) + 0.095,
+          crankZ + crankR * Math.sin(phaseR) - 0.02
         );
         _ikFootL.set(
           footX,
-          crankY + crankR * Math.cos(phaseL) + 0.045,
-          crankZ + crankR * Math.sin(phaseL) - 0.025
+          crankY + crankR * Math.cos(phaseL) + 0.095,
+          crankZ + crankR * Math.sin(phaseL) - 0.02
         );
 
-        _ikSeat.set(sway, hipY - 0.03, hipZ + 0.06);
-        const baseLean = this.currentBikeType === 'seli' ? 0.68 : 0.92;
+        _ikSeat.set(sway, hipY + 0.19, hipZ + 0.07 + stand * 0.04);
+        const baseLean = this.currentBikeType === 'seli' ? 0.72 : 1.02;
         const torsoLean = baseLean + (racer.sprinting || racer.boostTimer > 0 ? 0.12 : 0);
 
         posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
@@ -1305,6 +1313,8 @@ export class CyclistMesh {
           steerYaw: racer.steerAngle,
           headYaw: lookYaw,
           headRoll: levelRoll,
+          legStretch: 1.18,
+          armStretch: 1.12,
         });
       }
     }

@@ -18,6 +18,8 @@ export interface PolyCharacterInstance {
 }
 
 export const POLY_BUILDINGS = {
+  apartment: 'buildings/apartment.glb',
+  cornerApartment: 'buildings/corner-apartement.glb',
   hospital: 'buildings/hospital.glb',
   capeCod: 'buildings/cape-cod-house.glb',
   cottage: 'buildings/cottage.glb',
@@ -52,6 +54,7 @@ export const POLY_TREES = {
 
 export const POLY_UTILITIES = {
   bikeRack: 'utilities/bike-rack.glb',
+  carriage: 'utilities/carriage.glb',
   rock: 'utilities/rock.glb',
 } as const;
 
@@ -86,14 +89,14 @@ export const ALL_CYCLIST_IDS = [
 ] as const;
 
 export const CYCLIST_CATALOG = [
-  { id: 'cyclist-1', name: 'Raka', tag: 'Pria 1', relPath: 'cyclists/cyclist-1.glb' },
-  { id: 'cyclist-2', name: 'Bima', tag: 'Pria 2', relPath: 'cyclists/cyclist-2.glb' },
-  { id: 'cyclist-3', name: 'Dimas', tag: 'Pria 3', relPath: 'cyclists/cyclist-3.glb' },
-  { id: 'cyclist-4', name: 'Fajar', tag: 'Pria 4', relPath: 'cyclists/cyclist-4.glb' },
-  { id: 'cyclist-female-1', name: 'Nadia', tag: 'Wanita 1', relPath: 'cyclists/cyclist-female-1.glb' },
-  { id: 'cyclist-female-2', name: 'Sinta', tag: 'Wanita 2', relPath: 'cyclists/cyclist-female-2.glb' },
-  { id: 'cyclist-female-3', name: 'Clara', tag: 'Wanita 3', relPath: 'cyclists/cyclist-female-3.glb' },
-  { id: 'cyclist-female-4', name: 'Putri', tag: 'Wanita 4', relPath: 'cyclists/cyclist-female-4.glb' },
+  { id: 'cyclist-1', name: 'Raka', relPath: 'cyclists/cyclist-1.glb' },
+  { id: 'cyclist-2', name: 'Bima', relPath: 'cyclists/cyclist-2.glb' },
+  { id: 'cyclist-3', name: 'Dimas', relPath: 'cyclists/cyclist-3.glb' },
+  { id: 'cyclist-4', name: 'Fajar', relPath: 'cyclists/cyclist-4.glb' },
+  { id: 'cyclist-female-1', name: 'Nadia', relPath: 'cyclists/cyclist-female-1.glb' },
+  { id: 'cyclist-female-2', name: 'Sinta', relPath: 'cyclists/cyclist-female-2.glb' },
+  { id: 'cyclist-female-3', name: 'Clara', relPath: 'cyclists/cyclist-female-3.glb' },
+  { id: 'cyclist-female-4', name: 'Putri', relPath: 'cyclists/cyclist-female-4.glb' },
 ] as const;
 
 export const POLY_VEHICLES = {
@@ -356,7 +359,7 @@ export function buildInstancedPolyModel(
         parent.add(inst);
       }
     })
-    .catch(() => {});
+    .catch(() => { });
 }
 
 export interface PolyDriverSpec {
@@ -379,7 +382,7 @@ export function attachSeatedPolyCharacter(
       char.mixer.update(0.25);
       parent.add(char.group);
     })
-    .catch(() => {});
+    .catch(() => { });
 }
 
 export interface PolyMixamoRig {
@@ -506,6 +509,8 @@ export interface TwoWheelerPoseInput {
   steerYaw?: number;
   headYaw?: number;
   headRoll?: number;
+  legStretch?: number;
+  armStretch?: number;
 }
 
 const _ikRoot = new THREE.Vector3();
@@ -593,7 +598,11 @@ function solveChain2Bone(
 
   upperBone.matrixWorld.decompose(_ikPosTmp, _ikQUpper, _ikScaleTmp);
   _ikQUpperInv.copy(_ikQUpper).invert();
-  _ikLocalDir.copy(_ikLDir).applyQuaternion(_ikQUpperInv).normalize();
+  _ikLocalDir.copy(_ikLDir).applyQuaternion(_ikQUpperInv);
+  _ikLocalDir.x /= Math.max(0.1, upperBone.scale.x);
+  _ikLocalDir.y /= Math.max(0.1, upperBone.scale.y);
+  _ikLocalDir.z /= Math.max(0.1, upperBone.scale.z);
+  _ikLocalDir.normalize();
   lowerBone.quaternion.setFromUnitVectors(restDir, _ikLocalDir);
 
   lowerBone.updateMatrix();
@@ -623,6 +632,8 @@ export function posePolyRiderOnTwoWheeler(
   const hipsPitch = 0.18 + pose.torsoLean * 0.35;
   const totalPitch = 0.18 + pose.torsoLean;
   const protract = THREE.MathUtils.clamp(0.18 + pose.torsoLean * 0.16, 0.18, 0.36);
+  const legS = pose.legStretch ?? 1;
+  const armS = pose.armStretch ?? 1;
 
   if (rig.hips) {
     rig.hips.position.copy(rig.restHipsPos);
@@ -635,6 +646,10 @@ export function posePolyRiderOnTwoWheeler(
   if (rig.head) rig.head.rotation.set(-totalPitch * 0.54, headYaw * 0.6, pose.headRoll ?? 0);
   if (rig.leftShoulder) rig.leftShoulder.rotation.set(0, -protract, 0);
   if (rig.rightShoulder) rig.rightShoulder.rotation.set(0, protract, 0);
+  if (rig.leftUpLeg) rig.leftUpLeg.scale.set(1, legS, 1);
+  if (rig.rightUpLeg) rig.rightUpLeg.scale.set(1, legS, 1);
+  if (rig.leftArm) rig.leftArm.scale.set(armS, 1, 1);
+  if (rig.rightArm) rig.rightArm.scale.set(armS, 1, 1);
 
   syncLocalMatrices(riderGroup, true);
 
@@ -644,8 +659,8 @@ export function posePolyRiderOnTwoWheeler(
     rig.leftHand,
     pose.leftGrip,
     REST_ARM_L,
-    rig.upperArmLen * scale,
-    rig.foreArmLen * scale,
+    rig.upperArmLen * scale * armS,
+    rig.foreArmLen * scale * armS,
     POLE_ARM_L,
     false
   );
@@ -655,8 +670,8 @@ export function posePolyRiderOnTwoWheeler(
     rig.rightHand,
     pose.rightGrip,
     REST_ARM_R,
-    rig.upperArmLen * scale,
-    rig.foreArmLen * scale,
+    rig.upperArmLen * scale * armS,
+    rig.foreArmLen * scale * armS,
     POLE_ARM_R,
     false
   );
@@ -666,8 +681,8 @@ export function posePolyRiderOnTwoWheeler(
     rig.leftFoot,
     pose.leftFoot,
     REST_LEG,
-    rig.thighLen * scale,
-    rig.shinLen * scale,
+    rig.thighLen * scale * legS,
+    rig.shinLen * scale * legS,
     POLE_LEG_L,
     true
   );
@@ -677,8 +692,8 @@ export function posePolyRiderOnTwoWheeler(
     rig.rightFoot,
     pose.rightFoot,
     REST_LEG,
-    rig.thighLen * scale,
-    rig.shinLen * scale,
+    rig.thighLen * scale * legS,
+    rig.shinLen * scale * legS,
     POLE_LEG_R,
     true
   );
@@ -715,5 +730,5 @@ export function attachPolyTwoWheelerRider(
         torsoLean: spec.torsoLean,
       });
     })
-    .catch(() => {});
+    .catch(() => { });
 }
