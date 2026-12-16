@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { fetchCachedArrayBuffer } from './assetCache';
 
 export interface PolyAssetTemplate {
   scene: THREE.Group;
@@ -122,86 +123,93 @@ export function loadPolyAsset(relPath: string): Promise<PolyAssetTemplate> {
   if (existing) return existing;
 
   const url = `./assets/object/${relPath}`;
-  const promise = new Promise<PolyAssetTemplate>((resolve, reject) => {
-    loader.load(
-      url,
-      (gltf) => {
-        const root = gltf.scene;
-        let isSkinned = false;
-        const skinnedMeshes: THREE.SkinnedMesh[] = [];
+  const promise = fetchCachedArrayBuffer(url)
+    .then(
+      (buffer) =>
+        new Promise<PolyAssetTemplate>((resolve, reject) => {
+          loader.parse(
+            buffer,
+            '',
+            (gltf) => {
+              const root = gltf.scene;
+              let isSkinned = false;
+              const skinnedMeshes: THREE.SkinnedMesh[] = [];
 
-        root.traverse((obj) => {
-          if (obj instanceof THREE.SkinnedMesh) {
-            isSkinned = true;
-            if (obj.visible) skinnedMeshes.push(obj);
-          }
-          if (obj instanceof THREE.Mesh) {
-            if (/^col_/i.test(obj.name)) {
-              obj.visible = false;
-            }
-            if (Array.isArray(obj.material)) {
-              obj.material.forEach(normalizeMaterialForNoEnvMap);
-            } else if (obj.material) {
-              normalizeMaterialForNoEnvMap(obj.material);
-            }
-          }
-        });
+              root.traverse((obj) => {
+                if (obj instanceof THREE.SkinnedMesh) {
+                  isSkinned = true;
+                  if (obj.visible) skinnedMeshes.push(obj);
+                }
+                if (obj instanceof THREE.Mesh) {
+                  if (/^col_/i.test(obj.name)) {
+                    obj.visible = false;
+                  }
+                  if (Array.isArray(obj.material)) {
+                    obj.material.forEach(normalizeMaterialForNoEnvMap);
+                  } else if (obj.material) {
+                    normalizeMaterialForNoEnvMap(obj.material);
+                  }
+                }
+              });
 
-        // Collapse multi-part SkinnedMeshes (20 draw calls -> 1 draw call per character)
-        if (skinnedMeshes.length > 1) {
-          try {
-            const base = skinnedMeshes[0];
-            const baseMat = base.material;
-            const baseSkel = base.skeleton;
-            const allCompatible =
-              !Array.isArray(baseMat) &&
-              skinnedMeshes.every((sm) => sm.material === baseMat && sm.skeleton === baseSkel);
-            if (allCompatible) {
-              const geos = skinnedMeshes.map((sm) => sm.geometry.clone());
-              const merged = mergeGeometries(geos, false);
-              for (const g of geos) g.dispose();
-              if (merged) {
-                merged.computeBoundingSphere();
-                base.geometry = merged;
-                for (let i = 1; i < skinnedMeshes.length; i++) {
-                  skinnedMeshes[i].removeFromParent();
+              // Collapse multi-part SkinnedMeshes (20 draw calls -> 1 draw call per character)
+              if (skinnedMeshes.length > 1) {
+                try {
+                  const base = skinnedMeshes[0];
+                  const baseMat = base.material;
+                  const baseSkel = base.skeleton;
+                  const allCompatible =
+                    !Array.isArray(baseMat) &&
+                    skinnedMeshes.every((sm) => sm.material === baseMat && sm.skeleton === baseSkel);
+                  if (allCompatible) {
+                    const geos = skinnedMeshes.map((sm) => sm.geometry.clone());
+                    const merged = mergeGeometries(geos, false);
+                    for (const g of geos) g.dispose();
+                    if (merged) {
+                      merged.computeBoundingSphere();
+                      base.geometry = merged;
+                      for (let i = 1; i < skinnedMeshes.length; i++) {
+                        skinnedMeshes[i].removeFromParent();
+                      }
+                    }
+                  }
+                } catch {
+                  // Keep unmerged sub-meshes on unexpected attribute mismatch
                 }
               }
+
+              const wrapper = new THREE.Group();
+              wrapper.add(root);
+
+              const box = new THREE.Box3().setFromObject(root);
+              const size = new THREE.Vector3();
+              box.getSize(size);
+
+              if (!isSkinned && isFinite(box.min.y)) {
+                const center = new THREE.Vector3();
+                box.getCenter(center);
+                root.position.x -= center.x;
+                root.position.z -= center.z;
+                root.position.y -= box.min.y;
+              }
+
+              resolve({
+                scene: wrapper,
+                animations: gltf.animations || [],
+                size,
+                isSkinned,
+              });
+            },
+            (err) => {
+              reject(err);
             }
-          } catch {
-            // Keep unmerged sub-meshes on unexpected attribute mismatch
-          }
-        }
-
-        const wrapper = new THREE.Group();
-        wrapper.add(root);
-
-        const box = new THREE.Box3().setFromObject(root);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-
-        if (!isSkinned && isFinite(box.min.y)) {
-          const center = new THREE.Vector3();
-          box.getCenter(center);
-          root.position.x -= center.x;
-          root.position.z -= center.z;
-          root.position.y -= box.min.y;
-        }
-
-        resolve({
-          scene: wrapper,
-          animations: gltf.animations || [],
-          size,
-          isSkinned,
-        });
-      },
-      undefined,
-      (err) => {
-        templateCache.delete(relPath);
-        reject(err);
-      }
-    );
-  });
+          );
+        })
+    )
+    .catch((err) => {
+      templateCache.delete(relPath);
+      throw err;
+    });
 
   templateCache.set(relPath, promise);
   return promise;

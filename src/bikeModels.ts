@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { BikeType } from './types';
+import { fetchCachedArrayBuffer } from './assetCache';
 
 export interface BikeRigSpec {
   rearWheelPos: THREE.Vector3;
@@ -71,34 +72,42 @@ export function loadBikeTemplates(): Promise<AllBikeTemplates> {
   if (cachedTemplates) return Promise.resolve(cachedTemplates);
   if (loadPromise) return loadPromise;
 
-  loadPromise = new Promise<AllBikeTemplates>((resolve, reject) => {
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('./draco/gltf/');
-    const gltfLoader = new GLTFLoader();
-    gltfLoader.setDRACOLoader(dracoLoader);
+  loadPromise = fetchCachedArrayBuffer('./models/bike-model.glb')
+    .then(
+      (buffer) =>
+        new Promise<AllBikeTemplates>((resolve, reject) => {
+          const dracoLoader = new DRACOLoader();
+          dracoLoader.setDecoderPath('./draco/gltf/');
+          const gltfLoader = new GLTFLoader();
+          gltfLoader.setDRACOLoader(dracoLoader);
 
-    gltfLoader.load(
-      './models/bike-model.glb',
-      (gltf) => {
-        try {
-          const tpls = buildAllBikeTemplates(gltf.scene);
-          cachedTemplates = tpls;
-          resolve(tpls);
-        } catch (err) {
-          loadPromise = null;
-          reject(err);
-        } finally {
-          dracoLoader.dispose();
-        }
-      },
-      undefined,
-      (err) => {
-        dracoLoader.dispose();
-        loadPromise = null;
-        reject(err);
-      }
-    );
-  });
+          gltfLoader.parse(
+            buffer,
+            './models/',
+            (gltf) => {
+              try {
+                const tpls = buildAllBikeTemplates(gltf.scene);
+                cachedTemplates = tpls;
+                resolve(tpls);
+              } catch (err) {
+                loadPromise = null;
+                reject(err);
+              } finally {
+                dracoLoader.dispose();
+              }
+            },
+            (err) => {
+              dracoLoader.dispose();
+              loadPromise = null;
+              reject(err);
+            }
+          );
+        })
+    )
+    .catch((err) => {
+      loadPromise = null;
+      throw err;
+    });
 
   return loadPromise;
 }
