@@ -7,12 +7,17 @@ export class ProceduralAudio {
   private windGain: GainNode | null = null;
   private draftGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
+  private lrtGain: GainNode | null = null;
+  private waterGain: GainNode | null = null;
+  private gravelGain: GainNode | null = null;
   private anomalyBuffer: AudioBuffer | null = null;
   private anomalyFallback: HTMLAudioElement | null = null;
   private muted = false;
   private initialized = false;
   private ratchetTimer = 0;
   private birdTimer = 2.5;
+  private kampungTimer = 2.0;
+  private forestBirdTimer = 1.8;
   private skidSoundTimer = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -104,6 +109,39 @@ export class ProceduralAudio {
     rGain.connect(master);
     this.rainGain = rGain;
 
+    // Subtle LRT train pass rumble & Kalimalang water murmur
+    const lrtFilter = ctx.createBiquadFilter();
+    lrtFilter.type = 'lowpass';
+    lrtFilter.frequency.value = 115;
+    const lrtG = ctx.createGain();
+    lrtG.gain.value = 0.0001;
+    src.connect(lrtFilter);
+    lrtFilter.connect(lrtG);
+    lrtG.connect(master);
+    this.lrtGain = lrtG;
+
+    const wtrFilter = ctx.createBiquadFilter();
+    wtrFilter.type = 'bandpass';
+    wtrFilter.frequency.value = 680;
+    wtrFilter.Q.value = 0.8;
+    const wtrG = ctx.createGain();
+    wtrG.gain.value = 0.0001;
+    src.connect(wtrFilter);
+    wtrFilter.connect(wtrG);
+    wtrG.connect(master);
+    this.waterGain = wtrG;
+
+    const grvFilter = ctx.createBiquadFilter();
+    grvFilter.type = 'bandpass';
+    grvFilter.frequency.value = 480;
+    grvFilter.Q.value = 0.7;
+    const grvG = ctx.createGain();
+    grvG.gain.value = 0.0001;
+    src.connect(grvFilter);
+    grvFilter.connect(grvG);
+    grvG.connect(master);
+    this.gravelGain = grvG;
+
     // Preload oeoeoeoe.ogg for Pesepeda Anomali
     this.anomalyFallback = new Audio('./assets/oeoeoeoe.ogg');
     this.anomalyFallback.preload = 'auto';
@@ -163,6 +201,108 @@ export class ProceduralAudio {
         this.tone(1850, 'triangle', 0.014, 0.025);
       }
     }
+  }
+
+  updateFreeRoamAmbience(
+    nearLrt: boolean,
+    nearWater: boolean,
+    inKampung: boolean,
+    inForest: boolean,
+    onGravelSpeed: number,
+    dt: number,
+    active: boolean
+  ): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.lrtGain) {
+      this.lrtGain.gain.setTargetAtTime(active && nearLrt ? 0.055 : 0.0001, now, 0.25);
+    }
+    if (this.waterGain) {
+      this.waterGain.gain.setTargetAtTime(active && nearWater ? 0.024 : 0.0001, now, 0.25);
+    }
+    if (this.gravelGain) {
+      const targetGrv =
+        active && onGravelSpeed > 1.2
+          ? 0.015 + Math.min(1, onGravelSpeed / 18) * 0.06
+          : 0.0001;
+      this.gravelGain.gain.setTargetAtTime(targetGrv, now, 0.12);
+    }
+    if (active && !this.muted && inKampung) {
+      this.kampungTimer -= dt;
+      if (this.kampungTimer <= 0) {
+        this.kampungTimer = 5.5 + Math.random() * 4.5;
+        this.playKampungChirp();
+      }
+    }
+    if (active && !this.muted && inForest) {
+      this.forestBirdTimer -= dt;
+      if (this.forestBirdTimer <= 0) {
+        this.forestBirdTimer = 2.0 + Math.random() * 2.4;
+        this.playForestBird();
+      }
+    }
+  }
+
+  private playForestBird(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const base = 2400 + Math.random() * 900;
+    for (let k = 0; k < 3; k++) {
+      const start = now + k * 0.11;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(base + k * 220, start);
+      osc.frequency.exponentialRampToValueAtTime(base + 820, start + 0.07);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(0.026, start + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.095);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.11);
+    }
+  }
+
+  private playKampungChirp(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const notes = [880, 1175, 1320, 990];
+    notes.forEach((f, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const start = now + idx * 0.095;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, start);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(0.028, start + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.09);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.1);
+    });
+  }
+
+  playSegmentStart(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(587.33, 'triangle', 0.12, 0.14);
+    setTimeout(() => this.tone(880, 'triangle', 0.12, 0.18), 80);
+  }
+
+  playMedal(gold: boolean): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const notes = gold ? [587.33, 739.99, 880, 1174.66] : [440, 554.37, 659.25];
+    notes.forEach((n, idx) => {
+      setTimeout(() => this.tone(n, 'sine', 0.14, 0.45), idx * 85);
+    });
+  }
+
+  playInteract(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(523.25, 'sine', 0.11, 0.14);
+    setTimeout(() => this.tone(783.99, 'sine', 0.11, 0.18), 65);
   }
 
   private playBirdChirp(): void {

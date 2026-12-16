@@ -5,8 +5,11 @@ export interface InputActions {
   onToggleMute: () => void;
   onCycleCamera: () => void;
   onToggleWeather: () => void;
+  onCycleTimeOfDay: () => void;
   onRestart: () => void;
   onStartFromKey: () => void;
+  onToggleDismount: () => void;
+  onInteract: () => void;
 }
 
 export class InputController {
@@ -39,9 +42,20 @@ export class InputController {
         if (!e.repeat) actions.onToggleWeather();
         return;
       }
+      if (e.code === 'KeyN') {
+        if (!e.repeat) actions.onCycleTimeOfDay();
+        return;
+      }
       if (e.code === 'KeyB') {
         if (!e.repeat) this.pendingBell = true;
         return;
+      }
+      if (e.code === 'KeyF') {
+        if (!e.repeat) actions.onToggleDismount();
+        return;
+      }
+      if (e.code === 'KeyE' && !e.repeat) {
+        actions.onInteract();
       }
       if (e.code === 'KeyR') {
         if (!e.repeat) actions.onRestart();
@@ -93,6 +107,22 @@ export class InputController {
       bellBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         this.pendingBell = true;
+      });
+    }
+
+    const dismountBtn = document.getElementById('touch-dismount');
+    if (dismountBtn) {
+      dismountBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        actions.onToggleDismount();
+      });
+    }
+
+    const interactBtn = document.getElementById('touch-interact');
+    if (interactBtn) {
+      interactBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        actions.onInteract();
       });
     }
   }

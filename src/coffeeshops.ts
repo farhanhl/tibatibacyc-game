@@ -85,7 +85,7 @@ function createShopSignTexture(palette: BrandPalette): THREE.CanvasTexture {
   return tex;
 }
 
-export function buildCoffeeShops(scene: THREE.Scene, track: CityTrack): ShopFootprint[] {
+export function buildCoffeeShops(scene: THREE.Object3D, track: CityTrack): ShopFootprint[] {
   const footprints: ShopFootprint[] = [];
   const sample: TrackSample = {
     pos: new THREE.Vector3(),

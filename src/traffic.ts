@@ -2,14 +2,7 @@ import * as THREE from 'three';
 import { createContactShadowMaterial } from './shadows';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { TrackSample, TrafficVehicle } from './types';
-
-interface VehicleVisual {
-  group: THREE.Group;
-  wheels: THREE.Object3D[];
-  blinkers?: THREE.Mesh[];
-  blinkerL?: THREE.Mesh;
-  blinkerR?: THREE.Mesh;
-}
+import { buildVehicleMesh, VehicleVisual } from './vehicles';
 
 interface PedestrianSlot {
   s: number;
@@ -24,7 +17,7 @@ interface PedestrianSlot {
   torsoColor: string;
 }
 
-const PED_COUNT = 64;
+const PED_COUNT = 96;
 
 export class CityLife {
   readonly vehicles: TrafficVehicle[] = [];
@@ -51,7 +44,7 @@ export class CityLife {
   private readonly tmpLook = new THREE.Vector3();
   private readonly dummy = new THREE.Object3D();
 
-  constructor(scene: THREE.Scene, track: CityTrack) {
+  constructor(scene: THREE.Object3D, track: CityTrack) {
     this.dummy.rotation.order = 'YXZ';
     this.buildVehicles(scene, track);
 
@@ -149,23 +142,7 @@ export class CityLife {
     }
   }
 
-  private buildVehicles(scene: THREE.Scene, track: CityTrack): void {
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x171a21, roughness: 0.85 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x263547, roughness: 0.15, metalness: 0.6 });
-    const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfff8d6 });
-    const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xff2b3a });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd4a081, roughness: 0.65 });
-
-    const motoWheelGeo = new THREE.TorusGeometry(0.28, 0.065, 8, 16);
-    motoWheelGeo.rotateY(Math.PI / 2);
-    const carWheelGeo = new THREE.TorusGeometry(0.36, 0.11, 8, 16);
-    carWheelGeo.rotateY(Math.PI / 2);
-    const motoShadowGeo = new THREE.PlaneGeometry(1.15, 2.15);
-    motoShadowGeo.rotateX(-Math.PI / 2);
-    const carShadowGeo = new THREE.PlaneGeometry(2.35, 4.85);
-    carShadowGeo.rotateX(-Math.PI / 2);
-    const vehicleShadowMat = createContactShadowMaterial(0.46);
-
+  private buildVehicles(scene: THREE.Object3D, track: CityTrack): void {
     // 14 Motorbikes (including Ojol with delivery box!) + 10 Cars (MPV, Taxi, Angkot Ngetem) + 4 CFD Casual Cyclists
     const totalVehicles = 28;
     const carColors = ['#e6eaf0', '#9aa5b4', '#1d4ed8', '#06b6d4', '#2b323d'];
@@ -201,7 +178,7 @@ export class CityLife {
           color = '#1d4ed8';
         } else if (cIdx % 4 === 2) {
           variant = 'angkot';
-          color = '#0ea5e9';
+          color = '#cc4422'; // Authentic Bekasi KOASI merah bata
           ngetem = true;
           lat = -3.1; // Angkot pulls near left lane when ngetem!
         } else {
@@ -237,180 +214,9 @@ export class CityLife {
       };
       this.vehicles.push(vehicle);
 
-      const grp = new THREE.Group();
-      const wheels: THREE.Object3D[] = [];
-      const blinkers: THREE.Mesh[] = [];
-      let blinkerL: THREE.Mesh | undefined;
-      let blinkerR: THREE.Mesh | undefined;
-      const bodyMat = new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.35,
-        metalness: 0.3,
-      });
-
-      if (isCfdBike) {
-        // Casual CFD Cyclist with upright posture & front basket
-        const fWheel = new THREE.Mesh(motoWheelGeo, tireMat);
-        fWheel.position.set(0, 0.3, 0.56);
-        const rWheel = new THREE.Mesh(motoWheelGeo, tireMat);
-        rWheel.position.set(0, 0.3, -0.56);
-        wheels.push(fWheel, rWheel);
-
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.98), bodyMat);
-        frame.position.set(0, 0.62, 0);
-        const basket = new THREE.Mesh(
-          new THREE.BoxGeometry(0.34, 0.24, 0.28),
-          new THREE.MeshStandardMaterial({ color: 0xb47b44, roughness: 0.85 })
-        );
-        basket.position.set(0, 0.94, 0.48);
-
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.52, 0.24), bodyMat);
-        torso.position.set(0, 1.24, -0.05);
-        torso.rotation.x = 0.14;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), skinMat);
-        head.position.set(0, 1.62, 0.02);
-        const helmet = new THREE.Mesh(
-          new THREE.SphereGeometry(0.175, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6),
-          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 })
-        );
-        helmet.position.set(0, 1.64, 0.02);
-        grp.add(fWheel, rWheel, frame, basket, torso, head, helmet);
-        const mShadow = new THREE.Mesh(motoShadowGeo, vehicleShadowMat);
-        mShadow.position.y = 0.055;
-        grp.add(mShadow);
-      } else if (isMoto) {
-        // Scooter / Motor Matic + Rider
-        const fWheel = new THREE.Mesh(motoWheelGeo, tireMat);
-        fWheel.position.set(0, 0.28, 0.62);
-        const rWheel = new THREE.Mesh(motoWheelGeo, tireMat);
-        rWheel.position.set(0, 0.28, -0.62);
-        wheels.push(fWheel, rWheel);
-
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 1.45), bodyMat);
-        body.position.set(0, 0.58, 0);
-
-        const shield = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.56, 0.24), bodyMat);
-        shield.position.set(0, 0.84, 0.52);
-
-        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.08), headLightMat);
-        hl.position.set(0, 0.88, 0.65);
-        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.06), tailLightMat);
-        tl.position.set(0, 0.68, -0.74);
-
-        // Rider with jacket (green ojol, pastel hijab emak-emak, or casual) + helmet
-        const jacketMat = new THREE.MeshStandardMaterial({
-          color: variant === 'ojol' ? '#00aa5b' : variant === 'emak' ? '#f472b6' : '#334155',
-          roughness: 0.65,
-        });
-        const helmetMat = new THREE.MeshStandardMaterial({
-          color: variant === 'ojol' ? '#00aa5b' : variant === 'emak' ? '#fbcfe8' : '#f8fafc',
-          roughness: 0.25,
-        });
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.55, 0.26), jacketMat);
-        torso.position.set(0, 1.18, -0.05);
-        torso.rotation.x = 0.25;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), skinMat);
-        head.position.set(0, 1.56, 0.06);
-        const helmet = new THREE.Mesh(
-          new THREE.SphereGeometry(0.195, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65),
-          helmetMat
-        );
-        helmet.position.set(0, 1.58, 0.06);
-
-        grp.add(fWheel, rWheel, body, shield, hl, tl, torso, head, helmet);
-
-        if (variant === 'emak') {
-          const seinMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-          blinkerL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.08), seinMat);
-          blinkerL.position.set(-0.22, 0.66, -0.74);
-          blinkerL.visible = false;
-          blinkerR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.08), seinMat);
-          blinkerR.position.set(0.22, 0.66, -0.74);
-          blinkerR.visible = false;
-          grp.add(blinkerL, blinkerR);
-        }
-
-        if (variant === 'ojol') {
-          const delivBox = new THREE.Mesh(
-            new THREE.BoxGeometry(0.44, 0.38, 0.44),
-            new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.45 })
-          );
-          delivBox.position.set(0, 0.96, -0.52);
-          grp.add(delivBox);
-        }
-
-        const mShadow = new THREE.Mesh(motoShadowGeo, vehicleShadowMat);
-        mShadow.position.y = 0.055;
-        grp.add(mShadow);
-      } else {
-        // Indonesian MPV / Taxi / Angkot
-        const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.62, 4.25), bodyMat);
-        chassis.position.set(0, 0.64, 0);
-
-        const cabinLen = variant === 'angkot' ? 3.2 : 2.35;
-        const cabinH = variant === 'angkot' ? 0.82 : 0.68;
-        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.74, cabinH, cabinLen), bodyMat);
-        cabin.position.set(0, 0.95 + cabinH * 0.5, variant === 'angkot' ? -0.25 : -0.15);
-
-        const win = new THREE.Mesh(
-          new THREE.BoxGeometry(1.77, cabinH * 0.72, cabinLen * 0.88),
-          glassMat
-        );
-        win.position.copy(cabin.position);
-
-        const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), headLightMat);
-        hlL.position.set(-0.62, 0.68, 2.13);
-        const hlR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), headLightMat);
-        hlR.position.set(0.62, 0.68, 2.13);
-
-        const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), tailLightMat);
-        tlL.position.set(-0.62, 0.7, -2.13);
-        const tlR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), tailLightMat);
-        tlR.position.set(0.62, 0.7, -2.13);
-
-        grp.add(chassis, cabin, win, hlL, hlR, tlL, tlR);
-
-        if (variant === 'angkot') {
-          for (const bx of [-0.84, 0.84]) {
-            const sein = new THREE.Mesh(
-              new THREE.BoxGeometry(0.18, 0.14, 0.08),
-              new THREE.MeshBasicMaterial({ color: 0xfacc15 })
-            );
-            sein.position.set(bx, 0.54, -2.13);
-            sein.visible = false;
-            blinkers.push(sein);
-            grp.add(sein);
-          }
-        }
-
-        if (variant === 'taxi') {
-          const sign = new THREE.Mesh(
-            new THREE.BoxGeometry(0.55, 0.16, 0.22),
-            new THREE.MeshBasicMaterial({ color: 0xfacc15 })
-          );
-          sign.position.set(0, 1.72, 0.1);
-          grp.add(sign);
-        }
-
-        const wheelCoords: Array<[number, number]> = [
-          [-0.92, 1.32],
-          [0.92, 1.32],
-          [-0.92, -1.32],
-          [0.92, -1.32],
-        ];
-        for (const [wx, wz] of wheelCoords) {
-          const w = new THREE.Mesh(carWheelGeo, tireMat);
-          w.position.set(wx, 0.36, wz);
-          wheels.push(w);
-          grp.add(w);
-        }
-        const cShadow = new THREE.Mesh(carShadowGeo, vehicleShadowMat);
-        cShadow.position.y = 0.055;
-        grp.add(cShadow);
-      }
-
-      scene.add(grp);
-      this.visuals.push({ group: grp, wheels, blinkers, blinkerL, blinkerR });
+      const vis = buildVehicleMesh(variant, color);
+      scene.add(vis.group);
+      this.visuals.push(vis);
     }
   }
 
@@ -592,7 +398,8 @@ export class CityLife {
         (p.dir < 0 ? Math.PI : 0);
       const baseX = this.tmpSample.pos.x + this.tmpSample.right.x * p.lat;
       const baseZ = this.tmpSample.pos.z + this.tmpSample.right.z * p.lat;
-      const baseY = this.tmpSample.pos.y + 0.30;
+      const onMouth = p.lat > 0 && track.isOnShortcutMouth(p.s);
+      const baseY = this.tmpSample.pos.y + (onMouth ? 0.09 : 0.30);
       const bob = Math.abs(Math.sin(p.phase)) * 0.03;
       const swing = Math.sin(p.phase) * 0.42;
 

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 
+export type GameMode = 'race' | 'freeroam';
 export type GamePhase = 'title' | 'garage' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type CameraMode = 'chase' | 'low' | 'helmet';
 export type WeatherMode = 'cerah' | 'gerimis';
-export type BikeType = 'roadbike' | 'fixie' | 'seli';
+export type TimeOfDay = 'pagi' | 'sore' | 'malam';
+export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel';
 
 export interface RaceStats {
   distanceKm: number;
@@ -15,6 +17,11 @@ export interface RaceStats {
   photosTaken: number;
   wheelieSeconds: number;
   bikeType: BikeType;
+  spotsFound?: number;
+  totalSpots?: number;
+  segmentsCleared?: number;
+  missionsDone?: number;
+  comboBest?: number;
 }
 
 export interface DistrictInfo {

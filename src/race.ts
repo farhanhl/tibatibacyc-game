@@ -52,7 +52,7 @@ const NPC_ROSTER: Array<{
   { name: 'Kelvin', jersey: '#ffd23f', accent: '#fff5c2', pace: 15.40, skill: 0.80, prefLat: 0.4, bikeType: 'seli' },
   { name: 'Fai', jersey: '#9b6bff', accent: '#e2d4ff', pace: 14.90, skill: 0.76, prefLat: -5.4, bikeType: 'fixie' },
   { name: 'Ryan', jersey: '#39e59c', accent: '#c9ffea', pace: 14.40, skill: 0.72, prefLat: 2.4, bikeType: 'seli' },
-  { name: 'Arga', jersey: '#ff9248', accent: '#ffe1c8', pace: 13.95, skill: 0.68, prefLat: -3.2, bikeType: 'roadbike' },
+  { name: 'Arga', jersey: '#ff9248', accent: '#ffe1c8', pace: 13.95, skill: 0.68, prefLat: -3.2, bikeType: 'gravel' },
 ];
 
 export function createInitialRacers(playerBike: BikeType = 'roadbike'): RacerState[] {
@@ -267,7 +267,14 @@ export class RaceSimulation {
 
       // Bunnyhop takeoff & vertical gravity
       if (r.isPlayer && !r.finished && input.hop && r.hopY <= 0.01 && r.hopCooldown <= 0 && r.speed > 3.5) {
-        r.hopVel = r.bikeType === 'seli' ? 7.45 : r.bikeType === 'fixie' ? 6.35 : 6.2;
+        r.hopVel =
+          r.bikeType === 'seli'
+            ? 7.45
+            : r.bikeType === 'gravel'
+              ? 6.85
+              : r.bikeType === 'fixie'
+                ? 6.35
+                : 6.2;
         r.hopY = 0.02;
         r.wheelieAngle = 0;
         r.wheelieHoldTimer = 0;
@@ -347,10 +354,38 @@ export class RaceSimulation {
 
         const curbLat = ROAD_HALF_WIDTH - 0.55;
         const onSidewalk = r.shortcutId < 0 && Math.abs(r.lat) > curbLat;
-        const topSpeed = r.bikeType === 'roadbike' ? 29.6 : r.bikeType === 'fixie' ? 28.2 : 27.6;
-        const powerMult = r.bikeType === 'fixie' ? 1.13 : r.bikeType === 'seli' ? 1.07 : 1.0;
-        const cdaMult = r.bikeType === 'roadbike' ? 0.94 : r.bikeType === 'seli' ? 1.03 : 1.0;
-        const steerMult = r.bikeType === 'seli' ? 1.24 : r.bikeType === 'fixie' ? 1.08 : 1.0;
+        const topSpeed =
+          r.bikeType === 'roadbike'
+            ? 29.6
+            : r.bikeType === 'gravel'
+              ? 28.6
+              : r.bikeType === 'fixie'
+                ? 28.2
+                : 27.6;
+        const powerMult =
+          r.bikeType === 'fixie'
+            ? 1.13
+            : r.bikeType === 'gravel'
+              ? 1.09
+              : r.bikeType === 'seli'
+                ? 1.07
+                : 1.0;
+        const cdaMult =
+          r.bikeType === 'roadbike'
+            ? 0.94
+            : r.bikeType === 'gravel'
+              ? 0.99
+              : r.bikeType === 'seli'
+                ? 1.03
+                : 1.0;
+        const steerMult =
+          r.bikeType === 'seli'
+            ? 1.24
+            : r.bikeType === 'gravel'
+              ? 1.12
+              : r.bikeType === 'fixie'
+                ? 1.08
+                : 1.0;
 
         const drivePower = (wantsSprint ? 156 : input.pedal ? 84 : 0) * powerMult;
         const driveForce = drivePower / Math.max(r.speed, 3.8);
@@ -621,7 +656,7 @@ export class RaceSimulation {
             }
           }
           if (wantsHop) {
-            r.hopVel = r.bikeType === 'seli' ? 7.1 : 6.0;
+            r.hopVel = r.bikeType === 'seli' ? 7.1 : r.bikeType === 'gravel' ? 6.5 : 6.0;
             r.hopY = 0.02;
             r.stamina = Math.max(0, r.stamina - 0.05);
           }

@@ -205,16 +205,21 @@ export class CyclistMesh {
   private readonly roadFrameGroup = new THREE.Group();
   private readonly fixieFrameGroup = new THREE.Group();
   private readonly seliFrameGroup = new THREE.Group();
+  private readonly gravelFrameGroup = new THREE.Group();
   private readonly roadBarGroup = new THREE.Group();
   private readonly fixieBarGroup = new THREE.Group();
   private readonly seliBarGroup = new THREE.Group();
+  private readonly gravelBarGroup = new THREE.Group();
   private readonly frontWheelVariants: THREE.Group[] = [];
   private readonly rearWheelVariants: THREE.Group[] = [];
+  private readonly pelvisMesh: THREE.Mesh;
+  private readonly headlightBeam: THREE.Mesh;
+  private riderVisible = true;
   private currentBikeType: BikeType = 'roadbike';
   private visualPedalPhase = 0;
   private readonly tmpTarget = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene, racer: RacerState) {
+  constructor(scene: THREE.Object3D, racer: RacerState) {
     // Soft ground contact shadow anchored flat under root
     this.shadowMesh = new THREE.Mesh(CYCLIST_SHADOW_GEO, createContactShadowMaterial(0.45));
     this.shadowMesh.position.y = -0.04;
@@ -250,6 +255,12 @@ export class CyclistMesh {
     const seliWallGeo = new THREE.TorusGeometry(0.23, 0.018, 6, 18);
     seliWallGeo.rotateY(Math.PI / 2);
     const seliSpokeGeo = new THREE.BoxGeometry(0.018, 0.48, 0.02);
+    const gravelTireGeo = new THREE.TorusGeometry(0.42, 0.068, 8, 22);
+    gravelTireGeo.rotateY(Math.PI / 2);
+    const gravelWallGeo = new THREE.TorusGeometry(0.365, 0.022, 6, 22);
+    gravelWallGeo.rotateY(Math.PI / 2);
+    const gravelTanMat = new THREE.MeshStandardMaterial({ color: 0xc89b6e, roughness: 0.68 });
+    const gravelRimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.65 });
 
     const buildWheel = (
       grp: THREE.Group,
@@ -286,8 +297,18 @@ export class CyclistMesh {
       ss2.rotation.x = Math.PI * 0.5;
       seliW.add(ss1, ss2);
 
-      variantsOut.push(roadW, fixieW, seliW);
-      grp.add(roadW, fixieW, seliW);
+      // 3: Gravel 700x45c knobby tanwall wheel
+      const gravelW = new THREE.Group();
+      gravelW.add(new THREE.Mesh(gravelTireGeo, TIRE_MAT));
+      gravelW.add(new THREE.Mesh(gravelWallGeo, gravelTanMat));
+      for (let s = 0; s < 4; s++) {
+        const gs = new THREE.Mesh(SPOKE_GEO, gravelRimMat);
+        gs.rotation.x = (s * Math.PI) / 4;
+        gravelW.add(gs);
+      }
+
+      variantsOut.push(roadW, fixieW, seliW, gravelW);
+      grp.add(roadW, fixieW, seliW, gravelW);
       grp.position.set(x, y, z);
       parent.add(grp);
     };
@@ -392,8 +413,41 @@ export class CyclistMesh {
     seliBar.position.set(0, 1.08, 0.04);
     this.seliBarGroup.add(seliBar);
 
-    this.leanGroup.add(this.roadFrameGroup, this.fixieFrameGroup, this.seliFrameGroup);
-    this.frontForkPivot.add(this.roadBarGroup, this.fixieBarGroup, this.seliBarGroup);
+    // 4. GRAVEL FRAME, BIKEPACKING FRAME BAG & FLARED DROP BAR + ROLL BAG
+    const gravelMat = new THREE.MeshStandardMaterial({ color: 0x4a6b4e, roughness: 0.38, metalness: 0.35 });
+    const gravelAccentMat = new THREE.MeshStandardMaterial({ color: 0xd96b38, roughness: 0.42 });
+    const bagMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.8 });
+    addTube([0, 0.43, -0.68], [0, 0.96, -0.25], this.gravelFrameGroup, gravelAccentMat, 1.1);
+    addTube([0, 0.43, -0.68], [0, 0.42, -0.05], this.gravelFrameGroup, gravelMat, 1.15);
+    addTube([0, 0.42, -0.05], [0, 0.96, -0.25], this.gravelFrameGroup, gravelMat, 1.2);
+    addTube([0, 0.96, -0.25], [0, 0.98, 0.44], this.gravelFrameGroup, gravelMat, 1.25);
+    addTube([0, 0.42, -0.05], [0, 0.98, 0.44], this.gravelFrameGroup, gravelMat, 1.3);
+    const frameBag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.42), bagMat);
+    frameBag.position.set(0, 0.78, 0.08);
+    const gBidon = new THREE.Mesh(BIDON_GEO, gravelAccentMat);
+    gBidon.position.set(0, 0.64, 0.16);
+    gBidon.rotation.x = -0.68;
+    this.gravelFrameGroup.add(frameBag, gBidon);
+
+    addTube([0, 0.43, 0.24], [0, 1.05, 0], this.gravelBarGroup, gravelAccentMat, 1.2);
+    const gravelBar = new THREE.Mesh(TUBE_GEO, SHOE_MAT);
+    gravelBar.scale.set(0.95, 0.60, 0.95);
+    gravelBar.rotation.z = Math.PI * 0.5;
+    gravelBar.position.set(0, 1.05, 0.04);
+    this.gravelBarGroup.add(gravelBar);
+    for (const side of [-1, 1]) {
+      const flaredDrop = new THREE.Mesh(DROP_END_GEO, SHOE_MAT);
+      flaredDrop.position.set(side * 0.29, 0.98, 0.05);
+      flaredDrop.rotation.z = side * 0.18;
+      this.gravelBarGroup.add(flaredDrop);
+    }
+    const barRollBag = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.34, 8), bagMat);
+    barRollBag.rotation.z = Math.PI * 0.5;
+    barRollBag.position.set(0, 0.96, 0.14);
+    this.gravelBarGroup.add(barRollBag);
+
+    this.leanGroup.add(this.roadFrameGroup, this.fixieFrameGroup, this.seliFrameGroup, this.gravelFrameGroup);
+    this.frontForkPivot.add(this.roadBarGroup, this.fixieBarGroup, this.seliBarGroup, this.gravelBarGroup);
 
     // Crankset, Chainring & Pedals (radius = CRANK_R = 0.165)
     this.crankGroup.position.set(0, 0.42, -0.05);
@@ -414,15 +468,31 @@ export class CyclistMesh {
     tail.position.set(0, 0.94, -0.32);
     const headL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.06), HEADLIGHT_MAT);
     headL.position.set(0, 1.02, 0.08);
-    this.frontForkPivot.add(headL);
+    const beamGeo = new THREE.ConeGeometry(0.75, 4.0, 10, 1, true);
+    beamGeo.translate(0, -2.0, 0);
+    beamGeo.rotateX(-Math.PI / 2);
+    this.headlightBeam = new THREE.Mesh(
+      beamGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xfff3c4,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.headlightBeam.position.set(0, 0.98, 0.12);
+    this.headlightBeam.visible = false;
+    this.frontForkPivot.add(headL, this.headlightBeam);
     this.leanGroup.add(tail);
 
     // Bicycle saddle & Pelvis / Cycling Shorts Seat Block
     const saddle = new THREE.Mesh(SADDLE_GEO, SHOE_MAT);
     saddle.position.set(0, 0.96, -0.23);
-    const pelvis = new THREE.Mesh(PELVIS_GEO, SHORT_MAT);
-    pelvis.position.set(0, 1.02, -0.21);
-    this.leanGroup.add(saddle, pelvis);
+    this.pelvisMesh = new THREE.Mesh(PELVIS_GEO, SHORT_MAT);
+    this.pelvisMesh.position.set(0, 1.02, -0.21);
+    this.leanGroup.add(saddle, this.pelvisMesh);
 
     // Rider Torso & Helmet
     this.torsoPivot.position.set(0, 1.04, -0.22);
@@ -542,20 +612,23 @@ export class CyclistMesh {
 
   setBikeType(bikeType: BikeType): void {
     this.currentBikeType = bikeType;
-    const idx = bikeType === 'roadbike' ? 0 : bikeType === 'fixie' ? 1 : 2;
-    const wY = bikeType === 'seli' ? 0.27 : 0.42;
+    const idx =
+      bikeType === 'roadbike' ? 0 : bikeType === 'fixie' ? 1 : bikeType === 'seli' ? 2 : 3;
+    const wY = bikeType === 'seli' ? 0.27 : bikeType === 'gravel' ? 0.43 : 0.42;
     this.frontWheel.position.y = wY;
     this.rearWheel.position.y = wY;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       if (this.frontWheelVariants[i]) this.frontWheelVariants[i].visible = i === idx;
       if (this.rearWheelVariants[i]) this.rearWheelVariants[i].visible = i === idx;
     }
     this.roadFrameGroup.visible = bikeType === 'roadbike';
     this.fixieFrameGroup.visible = bikeType === 'fixie';
     this.seliFrameGroup.visible = bikeType === 'seli';
+    this.gravelFrameGroup.visible = bikeType === 'gravel';
     this.roadBarGroup.visible = bikeType === 'roadbike';
     this.fixieBarGroup.visible = bikeType === 'fixie';
     this.seliBarGroup.visible = bikeType === 'seli';
+    this.gravelBarGroup.visible = bikeType === 'gravel';
   }
 
   update(racer: RacerState, sample: TrackSample): void {
@@ -571,6 +644,48 @@ export class CyclistMesh {
 
     this.tmpTarget.copy(this.root.position).add(sample.tangent);
     this.root.lookAt(this.tmpTarget);
+
+    this.applyPose(racer);
+  }
+
+  updateWorld(racer: RacerState, pos: THREE.Vector3, headingYaw: number, pitchSlope = 0): void {
+    if (racer.bikeType !== this.currentBikeType) {
+      this.setBikeType(racer.bikeType);
+    }
+    const y = pos.y + 0.13 + racer.surfaceY;
+    this.root.position.set(pos.x, y, pos.z);
+    this.tmpTarget.set(
+      pos.x + Math.sin(headingYaw),
+      y + pitchSlope,
+      pos.z + Math.cos(headingYaw)
+    );
+    this.root.lookAt(this.tmpTarget);
+    this.applyPose(racer);
+  }
+
+  setHeadlightActive(on: boolean): void {
+    this.headlightBeam.visible = on;
+  }
+
+  setRiderVisible(visible: boolean): void {
+    this.riderVisible = visible;
+    this.pelvisMesh.visible = visible;
+    this.torsoPivot.visible = visible;
+    this.leftHip.visible = visible;
+    this.rightHip.visible = visible;
+  }
+
+  private applyPose(racer: RacerState): void {
+    if (!this.riderVisible) {
+      this.leanGroup.position.y = 0;
+      this.leanGroup.rotation.x = 0;
+      this.leanGroup.rotation.y = 0;
+      this.leanGroup.rotation.z = 0.14;
+      this.frontForkPivot.rotation.y = 0.25;
+      this.shadowMesh.scale.setScalar(1);
+      (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.45;
+      return;
+    }
 
     // Lean + gentle damped sprint sway + smooth collision wobble + bunnyhop/wheelie + skid
     const sprintRock =
@@ -614,5 +729,126 @@ export class CyclistMesh {
     this.crankGroup.rotation.x = this.visualPedalPhase;
     solveLegIK(this.leftHip, this.leftKnee, this.leftAnkle, this.visualPedalPhase + Math.PI);
     solveLegIK(this.rightHip, this.rightKnee, this.rightAnkle, this.visualPedalPhase);
+  }
+}
+
+export class WalkingRiderMesh {
+  readonly root = new THREE.Group();
+  private readonly bodyGroup = new THREE.Group();
+  private readonly shadowMesh: THREE.Mesh;
+  private readonly leftHip = new THREE.Group();
+  private readonly rightHip = new THREE.Group();
+  private readonly leftShoulder = new THREE.Group();
+  private readonly rightShoulder = new THREE.Group();
+  private readonly tmpTarget = new THREE.Vector3();
+
+  constructor(scene: THREE.Object3D, racer: RacerState) {
+    const shadowGeo = new THREE.PlaneGeometry(0.95, 0.95);
+    shadowGeo.rotateX(-Math.PI / 2);
+    this.shadowMesh = new THREE.Mesh(shadowGeo, createContactShadowMaterial(0.42));
+    this.shadowMesh.position.y = 0.02;
+    this.root.add(this.shadowMesh, this.bodyGroup);
+
+    const jerseyMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: createJerseyTexture(racer),
+      emissive: racer.isPlayer ? racer.jerseyColor : '#000000',
+      emissiveIntensity: racer.isPlayer ? 0.16 : 0,
+      roughness: 0.5,
+    });
+    const solidJerseyMat = new THREE.MeshStandardMaterial({
+      color: racer.jerseyColor,
+      roughness: 0.48,
+    });
+    const helmetMat = new THREE.MeshStandardMaterial({
+      color: racer.accentColor,
+      emissive: racer.accentColor,
+      emissiveIntensity: 0.22,
+      roughness: 0.25,
+    });
+
+    // Pelvis, Upright Torso, Head & Helmet
+    const pelvis = new THREE.Mesh(PELVIS_GEO, SHORT_MAT);
+    pelvis.position.set(0, 0.88, 0);
+    const torso = new THREE.Mesh(TORSO_GEO, jerseyMat);
+    torso.position.set(0, 1.21, 0);
+    const head = new THREE.Mesh(HEAD_GEO, SKIN_MAT);
+    head.position.set(0, 1.63, 0.02);
+    const helmet = new THREE.Mesh(HELMET_GEO, helmetMat);
+    helmet.position.set(0, 1.66, 0.02);
+    this.bodyGroup.add(pelvis, torso, head, helmet);
+
+    // Legs (hip-pivoted at y = 0.85)
+    const buildLeg = (hip: THREE.Group, xOff: number): void => {
+      hip.position.set(xOff, 0.85, 0);
+      const thigh = new THREE.Mesh(THIGH_GEO, SHORT_MAT);
+      thigh.position.set(0, -0.21, 0);
+      const calf = new THREE.Mesh(CALF_GEO, SKIN_MAT);
+      calf.position.set(0, -0.55, 0);
+      const sock = new THREE.Mesh(SOCK_GEO, SOCK_MAT);
+      sock.position.set(0, -0.73, 0);
+      const shoe = new THREE.Mesh(SHOE_UPPER_GEO, SHOE_MAT);
+      shoe.position.set(0, -0.8, 0.05);
+      const sole = new THREE.Mesh(SHOE_SOLE_GEO, SOLE_MAT);
+      sole.position.set(0, -0.84, 0.05);
+      hip.add(thigh, calf, sock, shoe, sole);
+      this.bodyGroup.add(hip);
+    };
+    buildLeg(this.leftHip, -0.115);
+    buildLeg(this.rightHip, 0.115);
+
+    // Arms (shoulder-pivoted at y = 1.42)
+    const sleeveGeo = new THREE.CylinderGeometry(0.058, 0.052, 0.22, 7);
+    const forearmGeo = new THREE.CylinderGeometry(0.044, 0.038, 0.32, 7);
+    const buildArm = (shoulder: THREE.Group, xOff: number): void => {
+      shoulder.position.set(xOff, 1.42, 0);
+      const shCap = new THREE.Mesh(SHOULDER_GEO, solidJerseyMat);
+      const sleeve = new THREE.Mesh(sleeveGeo, solidJerseyMat);
+      sleeve.position.set(0, -0.11, 0);
+      const forearm = new THREE.Mesh(forearmGeo, SKIN_MAT);
+      forearm.position.set(0, -0.36, 0);
+      const glove = new THREE.Mesh(GLOVE_GEO, SHOE_MAT);
+      glove.position.set(0, -0.54, 0);
+      shoulder.add(shCap, sleeve, forearm, glove);
+      this.bodyGroup.add(shoulder);
+    };
+    buildArm(this.leftShoulder, -0.26);
+    buildArm(this.rightShoulder, 0.26);
+
+    scene.add(this.root);
+  }
+
+  update(
+    pos: THREE.Vector3,
+    headingYaw: number,
+    walkPhase: number,
+    moveSpeed: number,
+    hopY: number,
+    celebrating = false
+  ): void {
+    this.root.position.set(pos.x, pos.y + 0.02 + hopY, pos.z);
+    this.tmpTarget.set(pos.x + Math.sin(headingYaw), pos.y + 0.02 + hopY, pos.z + Math.cos(headingYaw));
+    this.root.lookAt(this.tmpTarget);
+
+    const amp = Math.min(1, Math.abs(moveSpeed) / 3.5) * 0.62;
+    const swing = Math.sin(walkPhase) * amp;
+    this.leftHip.rotation.x = swing;
+    this.rightHip.rotation.x = -swing;
+    if (celebrating) {
+      this.leftShoulder.rotation.x = -2.65;
+      this.rightShoulder.rotation.x = -2.65;
+      this.leftShoulder.rotation.z = -0.28;
+      this.rightShoulder.rotation.z = 0.28;
+    } else {
+      this.leftShoulder.rotation.x = -swing * 0.8;
+      this.rightShoulder.rotation.x = swing * 0.8;
+      this.leftShoulder.rotation.z = 0;
+      this.rightShoulder.rotation.z = 0;
+    }
+    this.bodyGroup.position.y = Math.abs(Math.sin(walkPhase)) * 0.045 * Math.min(1, Math.abs(moveSpeed) / 2.0);
+
+    const airFactor = Math.min(1, hopY / 1.1);
+    this.shadowMesh.scale.setScalar(1 - airFactor * 0.28);
+    (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.42 * (1 - airFactor * 0.42);
   }
 }

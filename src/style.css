@@ -198,6 +198,15 @@ canvas#game {
   transform: translateY(-1px);
 }
 
+.btn-roam {
+  border-color: #0b6e4f;
+  background: #0b6e4f;
+}
+
+.btn-roam:hover {
+  background: #0f8a63;
+}
+
 .btn-secondary {
   padding: 12px 26px;
   border-radius: 6px;
@@ -699,9 +708,46 @@ canvas#game {
   color: var(--fg-dim);
 }
 
+#garage #mode-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mode-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--fg);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.mode-opt strong {
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  letter-spacing: 0.06em;
+}
+
+.mode-opt span {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--fg-dim);
+}
+
+.mode-opt.active {
+  border-color: #0f8a63;
+  background: rgba(11, 110, 79, 0.28);
+}
+
 #garage #bike-picker {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -765,6 +811,156 @@ canvas#game {
 #touch #touch-wheelie {
   border-color: rgba(56, 189, 248, 0.7);
   color: #38bdf8;
+}
+
+#touch #touch-dismount {
+  border-color: rgba(16, 185, 129, 0.75);
+  color: #34d399;
+}
+
+#touch #touch-interact {
+  border-color: rgba(250, 204, 21, 0.85);
+  background: rgba(250, 204, 21, 0.22);
+  color: #fde047;
+}
+
+#roam-compass {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: var(--fg);
+  max-width: 170px;
+}
+
+#roam-compass[hidden] {
+  display: none;
+}
+
+#compass-arrow {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #facc15;
+  transition: transform 0.08s linear;
+}
+
+#roam-compass.mission #compass-arrow {
+  color: #fb923c;
+}
+
+#roam-compass.segment #compass-arrow {
+  color: #22c55e;
+}
+
+#roam-compass.bike #compass-arrow {
+  color: #38bdf8;
+}
+
+#compass-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-dim);
+}
+
+#compass-dist {
+  color: #ffffff;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+#roam-challenge-banner {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(251, 146, 60, 0.65);
+  background: rgba(15, 18, 25, 0.9);
+  backdrop-filter: blur(8px);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+#roam-challenge-banner[hidden] {
+  display: none;
+}
+
+#challenge-title {
+  color: #fdba74;
+  font-weight: 700;
+}
+
+#challenge-timer {
+  color: #ffffff;
+  font-size: 0.92rem;
+}
+
+#challenge-meta {
+  color: var(--fg-dim);
+  font-size: 0.64rem;
+}
+
+#roam-combo {
+  position: absolute;
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 86px);
+  left: max(20px, env(safe-area-inset-left));
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  background: rgba(20, 22, 30, 0.88);
+  font-family: var(--font-display);
+  letter-spacing: 0.06em;
+}
+
+#roam-combo[hidden] {
+  display: none;
+}
+
+#combo-count {
+  font-size: 1.15rem;
+  color: #facc15;
+}
+
+#combo-label {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: #ffffff;
+}
+
+#roam-prompt {
+  position: absolute;
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(250, 204, 21, 0.75);
+  background: rgba(13, 15, 22, 0.92);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #fef08a;
+  white-space: nowrap;
+}
+
+#roam-prompt[hidden] {
+  display: none;
 }
 
 #strava-card {

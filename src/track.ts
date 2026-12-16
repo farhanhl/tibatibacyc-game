@@ -12,7 +12,7 @@ const SHORTCUT_SPECS = [
 export const DISTRICTS: DistrictInfo[] = [
   { id: 0, label: '01  /  JL. AHMAD YANI BEKASI', title: 'Jl. Ahmad Yani Bekasi', startRatio: 0.0 },
   { id: 1, label: '02  /  FLYOVER SUMMARECON', title: 'Flyover Summarecon', startRatio: 0.33 },
-  { id: 2, label: '03  /  HARAPAN INDAH — NGOPI', title: 'Harapan Indah — Ngopi', startRatio: 0.67 },
+  { id: 2, label: '03  /  HARAPAN INDAH — NGOPI', title: 'Harapan Indah — Ngopi', startRatio: 0.64 },
 ];
 
 export class CityTrack {
@@ -33,7 +33,7 @@ export class CityTrack {
   private readonly maxZ: number;
   private readonly worldUp = new THREE.Vector3(0, 1, 0);
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Object3D) {
     // Closed ~2.0km urban criterium circuit with smooth, wide sweeping corners
     const controlPts = [
       new THREE.Vector3(0, 0, 220),        // Start/Finish straight (Jl. Ahmad Yani)
@@ -133,6 +133,22 @@ export class CityTrack {
     return racer.shortcutId >= 0 ? racer.shortcutLat : racer.lat;
   }
 
+  isOnShortcutMouth(s: number): boolean {
+    const wrapped = ((s % this.length) + this.length) % this.length;
+    for (const sp of SHORTCUT_SPECS) {
+      let dIn = wrapped - sp.rIn * this.length;
+      if (dIn > this.length * 0.5) dIn -= this.length;
+      if (dIn < -this.length * 0.5) dIn += this.length;
+      if (dIn >= -3.5 && dIn <= 7.5) return true;
+
+      let dOut = wrapped - sp.rOut * this.length;
+      if (dOut > this.length * 0.5) dOut -= this.length;
+      if (dOut < -this.length * 0.5) dOut += this.length;
+      if (dOut >= -7.5 && dOut <= 3.5) return true;
+    }
+    return false;
+  }
+
   isClearOfShortcuts(x: number, z: number, extraRadius = 0): boolean {
     const minR = 6.5 + extraRadius;
     const minSq = minR * minR;
@@ -154,7 +170,7 @@ export class CityTrack {
     return active;
   }
 
-  private buildRoadGeometry(scene: THREE.Scene): void {
+  private buildRoadGeometry(scene: THREE.Object3D): void {
     const segs = 500;
     const sample: TrackSample = {
       pos: new THREE.Vector3(),
@@ -258,16 +274,11 @@ export class CityTrack {
 
     // Emit sidewalk quads only on clean street-level segments, and parapets on flyover segments
     const isShortcutMouth = (segIdx: number): boolean => {
-      const segS = ((segIdx + 0.5) / segs) * this.length;
-      for (const sp of SHORTCUT_SPECS) {
-        for (const rMouth of [sp.rIn, sp.rOut]) {
-          let ds = Math.abs(segS - rMouth * this.length);
-          if (ds > this.length * 0.5) ds = this.length - ds;
-          if (ds < 8.5) return true;
-        }
-      }
-      return false;
+      return this.isOnShortcutMouth(((segIdx + 0.5) / segs) * this.length);
     };
+
+    const emitRight = (idx: number): boolean =>
+      isStreetLevel[idx] && isStreetLevel[idx + 1] && !isShortcutMouth(idx);
 
     for (let i = 0; i < segs; i++) {
       const base = i * 8;
@@ -279,13 +290,19 @@ export class CityTrack {
           base + 1, next + 1, base + 2, next + 1, next + 2, base + 2,
           base + 2, next + 2, base + 3, next + 2, next + 3, base + 3
         );
-        // Right sidewalk: leave clean driveway openings at Jalan Tikus entrances/exits
-        if (!isShortcutMouth(i)) {
+        // Right sidewalk: leave clean driveway openings at Jalan Tikus entrances/exits + vertical end-caps
+        if (emitRight(i)) {
           walkIndices.push(
             base + 4, base + 5, next + 4, next + 4, base + 5, next + 5,
             base + 5, base + 6, next + 5, next + 5, base + 6, next + 6,
             base + 6, base + 7, next + 6, next + 6, base + 7, next + 7
           );
+          if (!emitRight((i - 1 + segs) % segs)) {
+            walkIndices.push(base + 4, base + 5, base + 6, base + 4, base + 6, base + 7);
+          }
+          if (!emitRight((i + 1) % segs)) {
+            walkIndices.push(next + 4, next + 6, next + 5, next + 4, next + 7, next + 6);
+          }
         }
       } else {
         // Flyover concrete guardrails
@@ -350,7 +367,7 @@ export class CityTrack {
     }
   }
 
-  private buildGantries(scene: THREE.Scene): void {
+  private buildGantries(scene: THREE.Object3D): void {
     const sample: TrackSample = {
       pos: new THREE.Vector3(),
       tangent: new THREE.Vector3(),
@@ -369,7 +386,7 @@ export class CityTrack {
     const redMat = new THREE.MeshStandardMaterial({ color: 0xd92b2b, roughness: 0.5 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.5 });
 
-    const gantryRatios = [0, 0.33, 0.67];
+    const gantryRatios = [0, 0.33, 0.64];
     const colors = [0xc83e37, 0xff6b3d, 0x16a34a];
     const rippSigns: Array<{ main: string; next: string; badge: string }> = [
       { main: 'JL. AHMAD YANI  ↑', next: 'FLYOVER SUMMARECON  ↗', badge: 'BEKASI 01' },
@@ -457,7 +474,7 @@ export class CityTrack {
     });
   }
 
-  private buildBoostPads(scene: THREE.Scene): void {
+  private buildBoostPads(scene: THREE.Object3D): void {
     const padGeo = new THREE.PlaneGeometry(3.4, 14);
     padGeo.rotateX(-Math.PI / 2);
 
@@ -499,7 +516,7 @@ export class CityTrack {
     }
   }
 
-  private buildHazards(scene: THREE.Scene): void {
+  private buildHazards(scene: THREE.Object3D): void {
     const coneGeo = new THREE.ConeGeometry(0.65, 1.45, 8);
     const beaconGeo = new THREE.SphereGeometry(0.28, 8, 8);
 
@@ -560,7 +577,7 @@ export class CityTrack {
     }
   }
 
-  private buildSpeedBumps(scene: THREE.Scene): void {
+  private buildSpeedBumps(scene: THREE.Object3D): void {
     const cv = document.createElement('canvas');
     cv.width = 512;
     cv.height = 64;
@@ -597,7 +614,7 @@ export class CityTrack {
     }
   }
 
-  private buildShortcuts(scene: THREE.Scene): void {
+  private buildShortcuts(scene: THREE.Object3D): void {
     const roadSamples: THREE.Vector3[] = [];
     for (let i = 0; i < 500; i++) {
       roadSamples.push(this.curve.getPointAt(i / 500));
@@ -634,15 +651,39 @@ export class CityTrack {
       }
     };
 
+    // Procedural conblock / paving-block texture for Jalan Tikus alley
+    const conCv = document.createElement('canvas');
+    conCv.width = 128;
+    conCv.height = 128;
+    const cctx = conCv.getContext('2d')!;
+    cctx.fillStyle = '#635b52';
+    cctx.fillRect(0, 0, 128, 128);
+    const brickShades = ['#8c8277', '#7d746a', '#998e82', '#857b70'];
+    const bRows = 8;
+    const bCols = 4;
+    const bw = 128 / bCols;
+    const bh = 128 / bRows;
+    for (let r = 0; r < bRows; r++) {
+      const shift = (r % 2) * (bw * 0.5);
+      for (let c = -1; c <= bCols; c++) {
+        cctx.fillStyle = brickShades[(r * 3 + c + 8) % brickShades.length];
+        cctx.fillRect(c * bw + shift + 1.5, r * bh + 1.5, bw - 3, bh - 3);
+      }
+    }
+    const alleyTex = new THREE.CanvasTexture(conCv);
+    alleyTex.wrapS = THREE.RepeatWrapping;
+    alleyTex.wrapT = THREE.RepeatWrapping;
+    alleyTex.colorSpace = THREE.SRGBColorSpace;
+
     const alleyMat = new THREE.MeshStandardMaterial({
-      color: 0x8f8376,
-      roughness: 0.9,
+      color: 0xffffff,
+      map: alleyTex,
+      roughness: 0.92,
       side: THREE.DoubleSide,
     });
     const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xd9cfc1,
-      roughness: 0.85,
-      side: THREE.DoubleSide,
+      color: 0xe2d8ca,
+      roughness: 0.86,
     });
     const gapuraRed = new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.55 });
     const gapuraWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
@@ -663,13 +704,39 @@ export class CityTrack {
     sctx.fillText('JALAN TIKUS ↗', 192, 48);
     const signTex = new THREE.CanvasTexture(signCv);
     signTex.colorSpace = THREE.SRGBColorSpace;
-    const signMat = new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide });
+    const signMat = new THREE.MeshBasicMaterial({ map: signTex });
 
+    // Directional yellow road chevrons angled right toward Jalan Tikus
+    const arrowCv = document.createElement('canvas');
+    arrowCv.width = 128;
+    arrowCv.height = 384;
+    const actx = arrowCv.getContext('2d')!;
+    actx.clearRect(0, 0, 128, 384);
+    actx.fillStyle = 'rgba(250, 204, 21, 0.72)';
+    actx.fillRect(10, 0, 10, 384);
+    actx.fillRect(108, 0, 10, 384);
+    actx.strokeStyle = '#facc15';
+    actx.lineWidth = 14;
+    actx.lineCap = 'round';
+    actx.lineJoin = 'round';
+    for (const cy of [84, 192, 300]) {
+      actx.beginPath();
+      actx.moveTo(34, cy + 28);
+      actx.lineTo(74, cy - 18);
+      actx.lineTo(94, cy + 16);
+      actx.stroke();
+      actx.beginPath();
+      actx.moveTo(56, cy - 26);
+      actx.lineTo(74, cy - 18);
+      actx.lineTo(84, cy + 2);
+      actx.stroke();
+    }
+    const arrowTex = new THREE.CanvasTexture(arrowCv);
+    arrowTex.colorSpace = THREE.SRGBColorSpace;
     const entryArrowMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
+      map: arrowTex,
       transparent: true,
-      opacity: 0.88,
-      side: THREE.DoubleSide,
+      depthWrite: false,
     });
 
     const sInSample: TrackSample = {
@@ -715,9 +782,10 @@ export class CityTrack {
       const length = curve.getLength();
       const halfWidth = 2.4;
 
-      // Build narrow paving-block alley strip & low kampung walls strictly outside main road
+      // Build narrow paving-block alley strip & solid 3D kampung walls strictly outside main road
       const segs = 48;
       const roadVerts: number[] = [];
+      const roadUvs: number[] = [];
       const roadIndices: number[] = [];
       const wallVerts: number[] = [];
       const wallIndices: number[] = [];
@@ -750,15 +818,28 @@ export class CityTrack {
         clampOutsideRoad(leftPt, ROAD_HALF_WIDTH + 0.08);
         clampOutsideRoad(rightPt, ROAD_HALF_WIDTH + 0.08);
         roadVerts.push(leftPt.x, y, leftPt.z, rightPt.x, y, rightPt.z);
+        const distS = u * length;
+        roadUvs.push(0, distS * 0.45, 2.2, distS * 0.45);
 
-        // Kampung walls along outer edges (±2.75m), strictly behind outer sidewalk edge (>= 13.8m)
-        const wl = tmpPos.clone().addScaledVector(tmpRight, -(halfWidth + 0.35));
-        const wr = tmpPos.clone().addScaledVector(tmpRight, halfWidth + 0.35);
-        leftWallClear.push(nearestRoadDist(wl.x, wl.z).dist >= ROAD_HALF_WIDTH + 4.8);
-        rightWallClear.push(nearestRoadDist(wr.x, wr.z).dist >= ROAD_HALF_WIDTH + 4.8);
+        // Solid 3D kampung walls along outer edges (thickness 0.28m, grounded below -0.35m)
+        const wlIn = tmpPos.clone().addScaledVector(tmpRight, -(halfWidth + 0.18));
+        const wlOut = tmpPos.clone().addScaledVector(tmpRight, -(halfWidth + 0.46));
+        const wrIn = tmpPos.clone().addScaledVector(tmpRight, halfWidth + 0.18);
+        const wrOut = tmpPos.clone().addScaledVector(tmpRight, halfWidth + 0.46);
+        leftWallClear.push(nearestRoadDist(wlOut.x, wlOut.z).dist >= ROAD_HALF_WIDTH + 4.6);
+        rightWallClear.push(nearestRoadDist(wrOut.x, wrOut.z).dist >= ROAD_HALF_WIDTH + 4.6);
+
+        const yBot = y - 0.45;
+        const yTop = y + 1.35;
         wallVerts.push(
-          wl.x, y - 0.1, wl.z, wl.x, y + 1.4, wl.z,
-          wr.x, y - 0.1, wr.z, wr.x, y + 1.4, wr.z
+          wlIn.x, yBot, wlIn.z,
+          wlIn.x, yTop, wlIn.z,
+          wlOut.x, yTop, wlOut.z,
+          wlOut.x, yBot, wlOut.z,
+          wrIn.x, yBot, wrIn.z,
+          wrIn.x, yTop, wrIn.z,
+          wrOut.x, yTop, wrOut.z,
+          wrOut.x, yBot, wrOut.z
         );
       }
 
@@ -767,18 +848,41 @@ export class CityTrack {
           const a = i * 2;
           roadIndices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
         }
-        const wb = i * 4;
-        const wn = (i + 1) * 4;
+        const wb = i * 8;
+        const wn = (i + 1) * 8;
         if (leftWallClear[i] && leftWallClear[i + 1]) {
-          wallIndices.push(wb + 0, wn + 0, wb + 1, wn + 0, wn + 1, wb + 1);
+          // Inner (+right), Top (+Y), Outer (-right)
+          wallIndices.push(
+            wb + 0, wn + 0, wb + 1, wn + 0, wn + 1, wb + 1,
+            wb + 1, wn + 1, wb + 2, wn + 1, wn + 2, wb + 2,
+            wb + 2, wn + 2, wb + 3, wn + 2, wn + 3, wb + 3
+          );
+          if (i === 0 || !leftWallClear[i - 1]) {
+            wallIndices.push(wb + 0, wb + 1, wb + 2, wb + 0, wb + 2, wb + 3);
+          }
+          if (i === segs - 1 || !leftWallClear[i + 2]) {
+            wallIndices.push(wn + 0, wn + 2, wn + 1, wn + 0, wn + 3, wn + 2);
+          }
         }
         if (rightWallClear[i] && rightWallClear[i + 1]) {
-          wallIndices.push(wb + 2, wb + 3, wn + 2, wn + 2, wb + 3, wn + 3);
+          // Inner (-right), Top (+Y), Outer (+right)
+          wallIndices.push(
+            wb + 4, wb + 5, wn + 4, wn + 4, wb + 5, wn + 5,
+            wb + 5, wb + 6, wn + 5, wn + 5, wb + 6, wn + 6,
+            wb + 6, wb + 7, wn + 6, wn + 6, wb + 7, wn + 7
+          );
+          if (i === 0 || !rightWallClear[i - 1]) {
+            wallIndices.push(wb + 4, wb + 6, wb + 5, wb + 4, wb + 7, wb + 6);
+          }
+          if (i === segs - 1 || !rightWallClear[i + 2]) {
+            wallIndices.push(wn + 4, wn + 5, wn + 6, wn + 4, wn + 6, wn + 7);
+          }
         }
       }
 
       const rGeo = new THREE.BufferGeometry();
       rGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadVerts, 3));
+      rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUvs, 2));
       rGeo.setIndex(roadIndices);
       rGeo.computeVertexNormals();
       scene.add(new THREE.Mesh(rGeo, alleyMat));
@@ -786,10 +890,12 @@ export class CityTrack {
       const wGeo = new THREE.BufferGeometry();
       wGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallVerts, 3));
       wGeo.setIndex(wallIndices);
-      wGeo.computeVertexNormals();
-      scene.add(new THREE.Mesh(wGeo, wallMat));
+      const flatWallGeo = wGeo.toNonIndexed();
+      wGeo.dispose();
+      flatWallGeo.computeVertexNormals();
+      scene.add(new THREE.Mesh(flatWallGeo, wallMat));
 
-      // Merah-Putih Gapura Masuk placed cleanly behind sidewalk edge
+      // Symmetrical grounded Merah-Putih Gapura Masuk placed cleanly behind sidewalk edge
       const gU = gapuraU > 0 ? gapuraU : 0.08;
       const gapura = new THREE.Group();
       curve.getPointAt(gU, tmpPos);
@@ -797,20 +903,27 @@ export class CityTrack {
       gapura.position.copy(tmpPos);
       gapura.lookAt(tmpPos.clone().add(tmpTan));
 
-      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.6, 0.42), gapuraRed);
-      pL.position.set(-halfWidth - 0.25, 1.8, 0);
-      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.6, 0.42), gapuraWhite);
-      pR.position.set(halfWidth + 0.25, 1.8, 0);
+      for (const side of [-1, 1]) {
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.54, 1.65, 0.54), gapuraWhite);
+        plinth.position.set(side * (halfWidth + 0.28), 0.325, 0);
+        const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.55, 0.42), gapuraRed);
+        shaft.position.set(side * (halfWidth + 0.28), 2.425, 0);
+        gapura.add(plinth, shaft);
+      }
       const topBar = new THREE.Mesh(new THREE.BoxGeometry(halfWidth * 2 + 1.0, 0.5, 0.48), gapuraRed);
       topBar.position.set(0, 3.65, 0);
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 0.95), signMat);
-      sign.position.set(0, 3.65, -0.26);
-      gapura.add(pL, pR, topBar, sign);
+      const topTrim = new THREE.Mesh(new THREE.BoxGeometry(halfWidth * 2 + 1.15, 0.12, 0.56), gapuraWhite);
+      topTrim.position.set(0, 3.96, 0);
+      const signBack = new THREE.Mesh(new THREE.BoxGeometry(3.96, 1.08, 0.12), gapuraWhite);
+      signBack.position.set(0, 3.65, -0.25);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.84, 0.96), signMat);
+      sign.position.set(0, 3.65, -0.32);
+      sign.rotation.y = Math.PI;
+      gapura.add(topBar, topTrim, signBack, sign);
       scene.add(gapura);
 
-      // Amber entry stripe on right edge of main road before entrance
+      // Yellow directional chevron stripe on right edge of main road before entrance
       const arrowPatch = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 12.0), entryArrowMat);
-      arrowPatch.rotation.x = -Math.PI / 2;
       const preSample: TrackSample = {
         pos: new THREE.Vector3(),
         tangent: new THREE.Vector3(),
@@ -825,6 +938,7 @@ export class CityTrack {
         .addScaledVector(preSample.up, 0.13);
       arrowPatch.lookAt(arrowPatch.position.clone().add(preSample.tangent));
       arrowPatch.rotateX(-Math.PI / 2);
+      arrowPatch.rotateZ(Math.PI);
       scene.add(arrowPatch);
 
       const minimapPoints: Array<[number, number]> = [];

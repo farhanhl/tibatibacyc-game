@@ -49,7 +49,7 @@ export class StreetEvents {
   private readonly cats: CatSlot[] = [];
   private readonly potholes: PotholeSlot[] = [];
   private readonly particles: Particle[] = [];
-  private readonly scene: THREE.Scene;
+  private readonly scene: THREE.Object3D;
   private isWet = false;
 
   private readonly tmpSample: TrackSample = {
@@ -69,7 +69,7 @@ export class StreetEvents {
   private readonly smokeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.6 });
 
   constructor(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     track: CityTrack,
     isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
   ) {
@@ -80,7 +80,7 @@ export class StreetEvents {
   }
 
   private buildPhotographers(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     track: CityTrack,
     isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
   ): void {
@@ -141,7 +141,7 @@ export class StreetEvents {
     }
   }
 
-  private buildCats(scene: THREE.Scene, track: CityTrack): void {
+  private buildCats(scene: THREE.Object3D, track: CityTrack): void {
     const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
     const whitePawMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
 
@@ -186,7 +186,7 @@ export class StreetEvents {
     });
   }
 
-  private buildPotholes(scene: THREE.Scene, track: CityTrack): void {
+  private buildPotholes(scene: THREE.Object3D, track: CityTrack): void {
     const rimGeo = new THREE.CircleGeometry(1.12, 12);
     rimGeo.rotateX(-Math.PI / 2);
     const rimMat = new THREE.MeshBasicMaterial({ color: 0x101318, side: THREE.DoubleSide });

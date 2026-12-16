@@ -19,7 +19,7 @@ export class AnomalyCyclist {
     slope: 0,
   };
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Object3D) {
     this.state = {
       id: 98,
       name: 'PESEPEDA ANOMALI',
@@ -202,7 +202,7 @@ export class AnomalyPeloton {
     slope: 0,
   };
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Object3D) {
     for (let i = 0; i < 10; i++) {
       const state: RacerState = {
         id: 200 + i,
@@ -710,7 +710,7 @@ class SpecialAnomalyBase {
 }
 
 export class LongAnomalyBike extends SpecialAnomalyBase {
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Object3D) {
     const root = new THREE.Group();
     const leanGroup = new THREE.Group();
     const shadowGeo = new THREE.PlaneGeometry(1.15, 4.9);
@@ -766,7 +766,7 @@ export class LongAnomalyBike extends SpecialAnomalyBase {
 }
 
 export class TallAnomalyBike extends SpecialAnomalyBase {
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Object3D) {
     const root = new THREE.Group();
     const leanGroup = new THREE.Group();
     const shadowGeo = new THREE.PlaneGeometry(1.15, 2.35);

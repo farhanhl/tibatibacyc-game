@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ShopFootprint } from './coffeeshops';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
-import { TrackSample, WeatherMode } from './types';
+import { TimeOfDay, TrackSample, WeatherMode } from './types';
 
 function makeLocalSignTexture(
   title: string,
@@ -38,7 +38,7 @@ function makeLocalSignTexture(
 }
 
 export function buildIndonesianProps(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   track: CityTrack,
   isClearOfShops: (x: number, z: number, extra: number) => boolean,
   isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
@@ -427,11 +427,12 @@ export function buildIndonesianProps(
 
 export class WeatherController {
   mode: WeatherMode = 'cerah';
+  timeOfDay: TimeOfDay = 'pagi';
   private readonly rainLines: THREE.LineSegments;
   private readonly rainPositions: Float32Array;
   private readonly streakCount = 380;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Object3D) {
     this.rainPositions = new Float32Array(this.streakCount * 6);
     for (let i = 0; i < this.streakCount; i++) {
       const x = (Math.random() - 0.5) * 56;
@@ -467,17 +468,76 @@ export class WeatherController {
     hemi: THREE.HemisphereLight,
     sun: THREE.DirectionalLight
   ): void {
+    this.applyAtmosphere(mode, this.timeOfDay, scene, skyMat, roadMat, hemi, sun);
+  }
+
+  applyAtmosphere(
+    mode: WeatherMode,
+    timeOfDay: TimeOfDay,
+    scene: THREE.Scene,
+    skyMat: THREE.ShaderMaterial,
+    roadMat: THREE.ShaderMaterial,
+    hemi: THREE.HemisphereLight,
+    sun: THREE.DirectionalLight,
+    bloomPass?: { strength: number }
+  ): void {
     this.mode = mode;
+    this.timeOfDay = timeOfDay;
     const isRain = mode === 'gerimis';
     this.rainLines.visible = isRain;
+    roadMat.uniforms.uWetness.value = isRain ? 1.0 : 0.0;
 
+    if (timeOfDay === 'malam') {
+      skyMat.uniforms.uZenith.value.set('#060a18');
+      skyMat.uniforms.uMid.value.set('#0f172a');
+      skyMat.uniforms.uHorizon.value.set('#1d2b44');
+      skyMat.uniforms.uSunColor.value.set('#8ab4f8');
+      skyMat.uniforms.uCloudCover.value = isRain ? 0.65 : 0.28;
+      skyMat.uniforms.uNight.value = 1.0;
+      roadMat.uniforms.uSunColor.value.set('#8ab4f8');
+      hemi.color.set('#475569');
+      hemi.groundColor.set('#1e293b');
+      hemi.intensity = isRain ? 0.38 : 0.45;
+      sun.color.set('#93c5fd');
+      sun.intensity = isRain ? 0.4 : 0.55;
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.set('#0b1222');
+        scene.fog.density = isRain ? 0.0012 : 0.00095;
+      }
+      if (bloomPass) bloomPass.strength = 0.46;
+      return;
+    }
+
+    if (timeOfDay === 'sore') {
+      skyMat.uniforms.uZenith.value.set(isRain ? '#39465c' : '#2b3564');
+      skyMat.uniforms.uMid.value.set(isRain ? '#787e91' : '#d97757');
+      skyMat.uniforms.uHorizon.value.set(isRain ? '#a99d99' : '#ffb36b');
+      skyMat.uniforms.uSunColor.value.set(isRain ? '#d6c7b8' : '#ffba66');
+      skyMat.uniforms.uCloudCover.value = isRain ? 0.78 : 0.48;
+      skyMat.uniforms.uNight.value = 0.15;
+      roadMat.uniforms.uSunColor.value.set('#ffba66');
+      hemi.color.set(isRain ? '#a8b0bf' : '#ffd0a8');
+      hemi.groundColor.set('#5a5e5c');
+      hemi.intensity = isRain ? 0.82 : 0.95;
+      sun.color.set(isRain ? '#d6c7b8' : '#ffae5c');
+      sun.intensity = isRain ? 1.15 : 1.85;
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.set(isRain ? '#999ea6' : '#d99f7e');
+        scene.fog.density = isRain ? 0.0011 : 0.00085;
+      }
+      if (bloomPass) bloomPass.strength = 0.28;
+      return;
+    }
+
+    // Pagi (06:45 WIB)
+    skyMat.uniforms.uNight.value = 0.0;
+    hemi.groundColor.set('#6c7a6e');
     if (isRain) {
       skyMat.uniforms.uZenith.value.set('#4e6278');
       skyMat.uniforms.uMid.value.set('#8ba0b5');
       skyMat.uniforms.uHorizon.value.set('#cbd5df');
       skyMat.uniforms.uSunColor.value.set('#e2ecf5');
       skyMat.uniforms.uCloudCover.value = 0.82;
-      roadMat.uniforms.uWetness.value = 1.0;
       roadMat.uniforms.uSunColor.value.set('#dbeafe');
       hemi.color.set('#b8cde0');
       hemi.intensity = 1.05;
@@ -493,7 +553,6 @@ export class WeatherController {
       skyMat.uniforms.uHorizon.value.set('#ffe1ad');
       skyMat.uniforms.uSunColor.value.set('#fff6d6');
       skyMat.uniforms.uCloudCover.value = 0.45;
-      roadMat.uniforms.uWetness.value = 0.0;
       roadMat.uniforms.uSunColor.value.set('#fff4d6');
       hemi.color.set('#bfe6ff');
       hemi.intensity = 1.25;
@@ -504,6 +563,7 @@ export class WeatherController {
         scene.fog.density = 0.00072;
       }
     }
+    if (bloomPass) bloomPass.strength = 0.20;
   }
 
   update(dt: number, camPos: THREE.Vector3): void {

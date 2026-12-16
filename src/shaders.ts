@@ -12,6 +12,7 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
       uSunColor: { value: new THREE.Color('#fff6d6') },
       uSunDir: { value: new THREE.Vector3(-0.58, 0.28, -0.76).normalize() },
       uCloudCover: { value: 0.45 },
+      uNight: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -28,6 +29,7 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
       uniform vec3 uSunColor;
       uniform vec3 uSunDir;
       uniform float uCloudCover;
+      uniform float uNight;
       varying vec3 vDir;
 
       float hash21(vec2 p) {
@@ -58,16 +60,25 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
         float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
         float halo = pow(sunDot, 5.0) * 0.28 + pow(sunDot, 36.0) * 0.45;
         float disc = smoothstep(0.9980, 0.9994, sunDot);
-        col += uSunColor * (halo + disc * 1.4);
+        col += uSunColor * (halo + disc * 1.4) * (1.0 - uNight * 0.85);
 
-        // Soft sunlit morning clouds (denser in gerimis mode)
+        // Soft sunlit morning clouds (denser in gerimis mode, darker at night)
         if (dir.y > 0.03) {
           vec2 cUv = dir.xz / (dir.y + 0.35) * 1.2 + vec2(uTime * 0.007, uTime * 0.003);
           float c = noise(cUv) * 0.58 + noise(cUv * 2.2) * 0.42;
           float threshLow = mix(0.52, 0.26, clamp((uCloudCover - 0.45) * 2.5, 0.0, 1.0));
           float mask = smoothstep(threshLow, 0.84, c) * smoothstep(0.03, 0.24, dir.y) * uCloudCover;
           vec3 cloudCol = mix(vec3(1.0, 0.98, 0.95), uSunColor, 0.32 + 0.28 * pow(sunDot, 2.0));
+          cloudCol = mix(cloudCol, vec3(0.14, 0.19, 0.30), uNight);
           col = mix(col, cloudCol, clamp(mask, 0.0, 0.85));
+        }
+
+        // Starry night sky
+        if (uNight > 0.2 && dir.y > 0.08) {
+          vec2 starUv = dir.xz / (dir.y + 0.15) * 90.0;
+          float s = hash21(floor(starUv));
+          float star = smoothstep(0.994, 0.999, s) * uNight * smoothstep(0.08, 0.35, dir.y);
+          col += vec3(0.88, 0.93, 1.0) * star;
         }
 
         gl_FragColor = vec4(col, 1.0);
