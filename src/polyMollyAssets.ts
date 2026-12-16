@@ -27,6 +27,7 @@ export const POLY_BUILDINGS = {
   largeBuilding: 'buildings/large-building.glb',
   reedMarketStall: 'buildings/reed-market-stall.glb',
   streetKiosk: 'buildings/street-kiosk.glb',
+  ticketBooth: 'buildings/ticket-booth.glb',
   capeCod: 'buildings/cape-cod-house.glb',
   cottage: 'buildings/cottage.glb',
   craftsman: 'buildings/craftsman-house.glb',
@@ -118,6 +119,18 @@ export const POLY_VEHICLES = {
   superbike: 'vehicles/superbike.glb',
 } as const;
 
+export const POLY_WATERCRAFT = {
+  bananaBoat: 'buildings/banana-boat.glb',
+  speedboat: 'buildings/speedboat.glb',
+  boat: 'buildings/boat.glb',
+} as const;
+
+// Normalize static GLB models whose native front entrance/porch faces -Z instead of +Z
+const POLY_FRONT_YAW_OFFSET: Partial<Record<string, number>> = {
+  [POLY_BUILDINGS.largeBuilding]: Math.PI,
+  [POLY_BUILDINGS.house]: Math.PI,
+};
+
 const loader = new GLTFLoader();
 const templateCache = new Map<string, Promise<PolyAssetTemplate>>();
 
@@ -191,6 +204,14 @@ export function loadPolyAsset(relPath: string): Promise<PolyAssetTemplate> {
               const wrapper = new THREE.Group();
               wrapper.add(root);
 
+              if (!isSkinned) {
+                const yawFix = POLY_FRONT_YAW_OFFSET[relPath];
+                if (yawFix) {
+                  root.rotation.y += yawFix;
+                  root.updateMatrixWorld(true);
+                }
+              }
+
               const box = new THREE.Box3().setFromObject(root);
               const size = new THREE.Vector3();
               box.getSize(size);
@@ -234,6 +255,7 @@ export const ALL_POLY_ASSET_PATHS: readonly string[] = Array.from(
     ...Object.values(POLY_ANIMALS),
     ...Object.values(POLY_UTILITIES),
     ...Object.values(POLY_VEHICLES),
+    ...Object.values(POLY_WATERCRAFT),
   ])
 );
 

@@ -746,7 +746,7 @@ export class HudController {
       this.lastSpeed = speedStr;
       this.speedEl.textContent = speedStr;
     }
-    const rpm = sim.onFoot ? 0 : Math.round(Math.abs(r.speed) * 5.2 + (r.sprinting ? 18 : 0));
+    const rpm = sim.onFoot || sim.activeBoat ? 0 : Math.round(Math.abs(r.speed) * 5.2 + (r.sprinting ? 18 : 0));
     const rpmStr = String(rpm).padStart(2, '0');
     if (rpmStr !== this.lastRpm) {
       this.lastRpm = rpmStr;
@@ -783,7 +783,12 @@ export class HudController {
     }
 
     let gapStr = '';
-    if (sim.onFoot) {
+    if (sim.activeBoat) {
+      gapStr =
+        sim.activeBoat === 'banana'
+          ? 'BANANA BOAT (DIKEMUDIKAN NPC) · TEKAN [F] TURUN'
+          : 'WISATA AIR · TEKAN [F] TURUN KE DERMAGA';
+    } else if (sim.onFoot) {
       const bikeDist = sim.getDistanceToBike();
       gapStr =
         bikeDist <= 4.4 && sim.onFlyover === sim.bikeOnFlyover
@@ -808,7 +813,7 @@ export class HudController {
     }
 
     if (this.freeRoamBikeMarker) {
-      if (sim.onFoot) {
+      if (sim.onFoot || sim.activeBoat) {
         this.freeRoamBikeMarker.removeAttribute('hidden');
         const [bx, bz] = worldToMinimapFreeRoam(sim.bikeX, sim.bikeZ);
         this.freeRoamBikeMarker.setAttribute('cx', bx.toFixed(1));

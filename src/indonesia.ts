@@ -174,7 +174,7 @@ export function buildIndonesianProps(
       x: px,
       y: -0.35,
       z: pz,
-      rotY: Math.atan2(sample.pos.x - px, sample.pos.z - pz) + Math.PI * 0.5,
+      rotY: Math.atan2(sample.pos.x - px, sample.pos.z - pz),
       scale: 0.96,
     });
   });

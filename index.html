@@ -27,7 +27,9 @@
     <div class="loading-card">
       <img class="loading-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling" />
       <div class="loading-title">TIBA-TIBA CYCLING</div>
-      <div class="loading-bar"><div id="loading-bar-fill"></div></div>
+      <div class="loading-bar">
+        <div id="loading-bar-fill"></div>
+      </div>
       <div id="loading-status">Menyiapkan aset 3D...</div>
     </div>
   </div>
@@ -142,28 +144,55 @@
         Flyover.</p>
       <div class="garage-subhead">PILIH KARAKTER</div>
       <div id="cyclist-picker" role="radiogroup" aria-label="Pilih Karakter">
-        <button type="button" class="cyclist-opt active" data-cyclist="cyclist-1"><strong>RAKA</strong><span>Pria
-            1</span></button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-2"><strong>BIMA</strong><span>Pria
-            2</span></button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-3"><strong>DIMAS</strong><span>Pria
-            3</span></button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-4"><strong>FAJAR</strong><span>Pria
-            4</span></button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-1"><strong>NADIA</strong><span>Wanita
-            1</span></button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-2"><strong>SINTA</strong><span>Wanita
-            2</span></button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-3"><strong>CLARA</strong><span>Wanita
-            3</span></button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-4"><strong>PUTRI</strong><span>Wanita
-            4</span></button>
+        <button type="button" class="cyclist-opt active" data-cyclist="cyclist-1">
+          <strong>
+            RAKA
+          </strong>
+        </button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-2">
+          <strong>
+            BIMA
+          </strong>
+        </button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-3">
+          <strong>
+            DIMAS
+          </strong>
+        </button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-4">
+          <strong>
+            FAJAR
+          </strong>
+        </button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-1">
+          <strong>
+            NADIA
+          </strong>
+        </button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-2">
+          <strong>
+            SINTA
+          </strong>
+        </button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-3">
+          <strong>
+            CLARA
+          </strong>
+        </button>
+        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-4">
+          <strong>
+            PUTRI
+          </strong>
+        </button>
       </div>
       <div class="garage-subhead">KUALITAS GRAFIS</div>
       <div id="quality-picker" role="radiogroup" aria-label="Kualitas Grafis">
-        <button type="button" class="quality-opt" data-quality="ringan"><strong>RINGAN</strong><span>Hemat FPS</span></button>
-        <button type="button" class="quality-opt active" data-quality="standar"><strong>STANDAR</strong><span>Seimbang</span></button>
-        <button type="button" class="quality-opt" data-quality="tinggi"><strong>TINGGI</strong><span>Bloom Penuh</span></button>
+        <button type="button" class="quality-opt" data-quality="ringan"><strong>RINGAN</strong><span>Hemat
+            FPS</span></button>
+        <button type="button" class="quality-opt active"
+          data-quality="standar"><strong>STANDAR</strong><span>Seimbang</span></button>
+        <button type="button" class="quality-opt" data-quality="tinggi"><strong>TINGGI</strong><span>Bloom
+            Penuh</span></button>
       </div>
       <div class="stat-bars">
         <div class="stat-row"><span>TOP SPEED</span>
@@ -424,6 +453,40 @@
       <div class="modal-actions">
         <button id="info-start-btn" type="button" class="btn-primary">MULAI GOWES</button>
         <button id="info-close-btn" type="button" class="btn-secondary">TUTUP</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Wisata Air Ticket Booth Modal -->
+  <section id="ticket-modal" role="dialog" aria-labelledby="ticket-heading" hidden>
+    <div class="modal-card">
+      <h2 id="ticket-heading">LOKET WISATA AIR KALIMALANG</h2>
+      <p id="ticket-sub">Pilih wahana air yang ingin dinaiki (Tiket Promo Gratis CFD)</p>
+      <div class="ticket-list">
+        <button type="button" class="ticket-opt" data-boat="speedboat">
+          <div class="ticket-opt-info">
+            <strong>SPEED BOAT</strong>
+            <span>72 KM/H · Cepat &amp; Gesit di Kanal</span>
+          </div>
+          <span class="ticket-price">Rp 25.000 · GRATIS</span>
+        </button>
+        <button type="button" class="ticket-opt" data-boat="banana">
+          <div class="ticket-opt-info">
+            <strong>BANANA BOAT</strong>
+            <span>52 KM/H · Dikemudikan NPC · Duduk &amp; Nikmati Ombak</span>
+          </div>
+          <span class="ticket-price">Rp 35.000 · GRATIS</span>
+        </button>
+        <button type="button" class="ticket-opt" data-boat="kapal">
+          <div class="ticket-opt-info">
+            <strong>PERAHU WISATA</strong>
+            <span>38 KM/H · Santai Keliling Kalimalang</span>
+          </div>
+          <span class="ticket-price">Rp 15.000 · GRATIS</span>
+        </button>
+      </div>
+      <div class="modal-actions">
+        <button id="ticket-close-btn" type="button" class="btn-secondary">TUTUP</button>
       </div>
     </div>
   </section>

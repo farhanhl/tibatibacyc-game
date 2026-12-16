@@ -11,13 +11,15 @@ import {
   POLY_ANIMALS,
   POLY_BUILDINGS,
   POLY_CHARACTERS,
+  POLY_CYCLISTS,
   POLY_TREES,
   POLY_UTILITIES,
   POLY_VEHICLES,
+  POLY_WATERCRAFT,
   PolyInstanceTransform,
 } from './polyMollyAssets';
 import { RaceInput } from './race';
-import { BikeType, RaceStats, RacerState, TimeOfDay, WeatherMode } from './types';
+import { BikeType, CyclistId, RaceStats, RacerState, TimeOfDay, WeatherMode } from './types';
 import { attachPolyVehicleDriver, buildVehicleMesh, VehicleVariant } from './vehicles';
 
 export interface StravaSegment {
@@ -44,8 +46,16 @@ export interface MiniMissionSpec {
   timeLimitSec: number;
 }
 
+export type BoatKind = 'speedboat' | 'banana' | 'kapal';
+
+export const BOAT_LABELS: Record<BoatKind, string> = {
+  speedboat: 'Speed Boat',
+  banana: 'Banana Boat',
+  kapal: 'Kapal Wisata',
+};
+
 export interface InteractPrompt {
-  kind: 'rack' | 'shop' | 'mission' | 'photo';
+  kind: 'rack' | 'shop' | 'mission' | 'photo' | 'ticket' | 'board';
   text: string;
   targetName: string;
 }
@@ -56,7 +66,7 @@ export interface CompassTarget {
   label: string;
   dist: number;
   deg: number;
-  kind: 'mission' | 'segment' | 'spot' | 'bike';
+  kind: 'mission' | 'segment' | 'spot' | 'bike' | 'pier';
 }
 
 export interface FreeRoamSpot {
@@ -119,6 +129,10 @@ export interface FreeRoamCallbacks {
   ) => void;
   onTelolet?: () => void;
   onTrainCrossing?: () => void;
+  onOpenTicketBooth?: () => void;
+  onNeedBoatTicket?: () => void;
+  onBoardBoat?: (kind: BoatKind) => void;
+  onLeaveBoat?: () => void;
 }
 
 interface AABBCollider {
@@ -716,8 +730,38 @@ export class FreeRoamWorld {
   readonly spots: FreeRoamSpot[] = [];
   readonly coffeeZones: Array<{ name: string; x: number; z: number; radius: number }> = [];
   readonly interactShops: Array<{ name: string; item: string; x: number; z: number; radius: number }> = [];
-  readonly bikeRacks: Array<{ name: string; x: number; z: number }> = [];
-  readonly missionBoards: Array<{ name: string; x: number; z: number }> = [];
+  readonly bikeRacks: Array<{ name: string; x: number; z: number; radius: number }> = [];
+  readonly missionBoards: Array<{ name: string; x: number; z: number; radius: number }> = [];
+  ticketBoothSpot: { x: number; z: number; radius: number } | null = null;
+  boatBoardSpot: { x: number; z: number; radius: number } | null = null;
+  private readonly interactionMarkers: Array<{ group: THREE.Group; x: number; z: number; baseY: number }> = [];
+  private readonly redMarkerRingMat = new THREE.MeshBasicMaterial({
+    color: 0xff2a2a,
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide,
+  });
+  private readonly redMarkerDiscMat = new THREE.MeshBasicMaterial({
+    color: 0xef4444,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private readonly redMarkerBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xff2a2a,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private playerBoatGroup: THREE.Group | null = null;
+  private playerBoatMeshes: Record<BoatKind, THREE.Group> | null = null;
+  private playerBoatWakes: THREE.Mesh[] = [];
+  private playerBoatRiderAnchors: Record<BoatKind, THREE.Group> | null = null;
+  private playerBoatCyclistId: CyclistId | null = null;
+  private playerBoatKind: BoatKind | null = null;
+  private playerBoatRiderToken = 0;
   readonly segments: StravaSegment[] = [];
   readonly gangBumps: GangSpeedBump[] = [];
   readonly gangCats: GangCat[] = [];
@@ -952,6 +996,12 @@ export class FreeRoamWorld {
     // Kanal Kalimalang & Waterfront
     if (z > 270 - pad && z < 358 + pad) return false;
 
+    // KRL track & Stasiun KRL Bekasi
+    if (x > -265 - pad && z > -226 - pad && z < -204 + pad) return false;
+
+    // Elevated LRT Jabodebek corridor
+    if (z > 224 - pad && z < 244 + pad) return false;
+
     // Gang Harapan
     if (!allowGangHarapan && z > -152 - pad && z < -128 + pad && x > 10 && x < 270) return false;
 
@@ -974,6 +1024,25 @@ export class FreeRoamWorld {
     // Existing circles & coffee shops
     for (const c of this.circles) {
       if (Math.hypot(x - c.x, z - c.z) < c.r + pad + 4) return false;
+    }
+
+    // Existing AABB buildings & stalls
+    for (const b of this.aabbs) {
+      if (
+        allowGangHarapan &&
+        b.maxZ - b.minZ < 1.0 &&
+        Math.abs((b.minZ + b.maxZ) * 0.5 + 140) < 5
+      ) {
+        continue;
+      }
+      if (
+        x > b.minX - pad - 2 &&
+        x < b.maxX + pad + 2 &&
+        z > b.minZ - pad - 2 &&
+        z < b.maxZ + pad + 2
+      ) {
+        return false;
+      }
     }
     return true;
   }
@@ -1392,13 +1461,16 @@ export class FreeRoamWorld {
     const spans: Array<[number, number]> = [
       [-910, -289],
       [-271, -9],
-      [9, 271],
+      [9, 49],
+      [61, 271],
       [289, 910],
     ];
     for (const [x1, x2] of spans) {
       const len = x2 - x1;
       const cx = (x1 + x2) * 0.5;
       for (const bz of [284, 326]) {
+        // Keep north embankment continuous across [9, 271]; only leave opening at south pier x = 55
+        if (bz === 284 && (x1 === 9 || x1 === 61)) continue;
         const wall = new THREE.Mesh(new THREE.BoxGeometry(len, 2.2, 2.4), bankMat);
         wall.position.set(cx, -0.7, bz);
         const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.55, 0.3), railMat);
@@ -1406,6 +1478,11 @@ export class FreeRoamWorld {
         this.group.add(wall, rail);
       }
     }
+    const northMidWall = new THREE.Mesh(new THREE.BoxGeometry(262, 2.2, 2.4), bankMat);
+    northMidWall.position.set(140, -0.7, 284);
+    const northMidRail = new THREE.Mesh(new THREE.BoxGeometry(262, 0.55, 0.3), railMat);
+    northMidRail.position.set(140, 0.65, 284);
+    this.group.add(northMidWall, northMidRail);
 
     const segs = 24;
     const halfW = 7.0;
@@ -1496,18 +1573,9 @@ export class FreeRoamWorld {
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
     const orangeVestMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
-    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32 });
     const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 });
     const blueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.38 });
-    const tealMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.42 });
     const navyMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.42 });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.15,
-      metalness: 0.45,
-      transparent: true,
-      opacity: 0.78,
-    });
     const wakeMat = new THREE.MeshBasicMaterial({
       color: 0xe0f2fe,
       transparent: true,
@@ -1538,7 +1606,7 @@ export class FreeRoamWorld {
       new THREE.PlaneGeometry(3.2, 0.9),
       new THREE.MeshBasicMaterial({
         map: makeSignTexture(
-          'DERMAGA WISATA KALIMALANG',
+          'WISATA KALIMALANG',
           'SPEED BOAT · BANANA BOAT · KAPAL',
           '#0c4a6e',
           '#ffffff',
@@ -1554,6 +1622,23 @@ export class FreeRoamWorld {
     buoyPost.position.set(3.8, 0.75, 1.3);
     jetty.add(signPost, jSign, buoy, buoyPost);
     this.group.add(jetty);
+
+    // Wooden walkway connecting Kalimalang South Waterfront (z = 337) to Jetty (z = 323.5)
+    const walkway = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.24, 14.0), woodMat);
+    walkway.position.set(55, 0.12, 330.2);
+    this.group.add(walkway);
+
+    // Loket Tiket Wisata Air (ticket-booth.glb) + GTA Red Markers
+    buildInstancedPolyModel(
+      POLY_BUILDINGS.ticketBooth,
+      [{ x: 46.5, y: 0.06, z: 333.5, rotY: 0, scale: 1.15 }],
+      this.group
+    );
+    this.circles.push({ x: 46.5, z: 333.5, r: 1.6 });
+    this.ticketBoothSpot = { x: 46.5, z: 336.6, radius: 2.5 };
+    this.addInteractionMarker(46.5, 336.6, 2.5, 0.08);
+    this.boatBoardSpot = { x: 55, z: 325.2, radius: 2.7 };
+    this.addInteractionMarker(55, 325.2, 2.7, 0.24);
 
     // 2. 10 Animated Anglers (Orang Mancing) along Kalimalang Embankments
     const anglerChars = [
@@ -1639,81 +1724,61 @@ export class FreeRoamWorld {
       return r;
     };
 
-    const buildWakePlane = (len: number, wid: number): THREE.Mesh => {
-      const wg = new THREE.PlaneGeometry(len, wid);
+    const attachWatercraftModel = (
+      parent: THREE.Group,
+      relPath: string,
+      scale = 1.0,
+      yOff = 0
+    ): void => {
+      void loadPolyAsset(relPath)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, scale);
+          inst.group.position.y = yOff;
+          parent.add(inst.group);
+        })
+        .catch(() => {});
+    };
+
+    const buildWakePlaneZ = (len: number, wid: number, sternZ: number): THREE.Mesh => {
+      const wg = new THREE.PlaneGeometry(wid, len);
       wg.rotateX(-Math.PI / 2);
       const wm = new THREE.Mesh(wg, wakeMat);
-      wm.position.set(-len * 0.5 - 1.8, 0.03, 0);
+      wm.position.set(0, 0.05, sternZ);
       return wm;
     };
 
-    const buildSpeedBoatMesh = (accentMat: THREE.Material, hasArch: boolean): { group: THREE.Group; wake: THREE.Mesh } => {
+    const buildSpeedBoatMesh = (withPassenger: boolean): { group: THREE.Group; wake: THREE.Mesh } => {
       const g = new THREE.Group();
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.72, 1.95), whiteMat);
-      hull.position.set(-0.4, 0.34, 0);
-      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.12, 2.1, 4), whiteMat);
-      bow.rotation.z = -Math.PI / 2;
-      bow.rotation.x = Math.PI * 0.25;
-      bow.scale.set(0.65, 1, 1.25);
-      bow.position.set(2.6, 0.38, 0);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.16, 2.0), accentMat);
-      stripe.position.set(-0.35, 0.54, 0);
-      const deckFloor = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.1, 1.5), darkMat);
-      deckFloor.position.set(-0.5, 0.68, 0);
-      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.45, 1.55), glassMat);
-      windshield.position.set(0.95, 0.92, 0);
-      windshield.rotation.z = 0.45;
-      const motor = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.75, 0.48), darkMat);
-      motor.position.set(-2.65, 0.42, 0);
-      const driver = buildSeatedRider(0x2563eb, orangeVestMat);
-      driver.position.set(-0.1, 0.65, -0.35);
-      driver.rotation.y = Math.PI * 0.5;
-      g.add(hull, bow, stripe, deckFloor, windshield, motor, driver);
-      if (hasArch) {
+      attachWatercraftModel(g, POLY_WATERCRAFT.speedboat, 1.0, -0.08);
+      const driver = buildSeatedRider(0x2563eb, navyMat);
+      driver.position.set(-0.35, 0.85, -0.35);
+      g.add(driver);
+      if (withPassenger) {
         const pax = buildSeatedRider(0x16a34a, orangeVestMat);
-        pax.position.set(-0.1, 0.65, 0.35);
-        pax.rotation.y = Math.PI * 0.5;
-        const arch = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.055, 6, 12, Math.PI), whiteMat);
-        arch.rotation.y = Math.PI / 2;
-        arch.position.set(-1.65, 0.70, 0);
-        g.add(pax, arch);
+        pax.position.set(0.35, 0.85, -0.35);
+        g.add(pax);
       }
-      const wake = buildWakePlane(6.5, 1.6);
+      const wake = buildWakePlaneZ(6.5, 1.7, -6.2);
       g.add(wake);
       return { group: g, wake };
     };
 
-    // A. Speed Boat + Towed Banana Boat Combo
-    const sbCombo = buildSpeedBoatMesh(redMat, false);
-    const towRope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 4.2, 5), whiteMat);
-    towRope.rotation.z = Math.PI / 2;
-    towRope.position.set(-4.6, 0.42, 0);
+    // A. Speed Boat + Towed Banana Boat Combo (+Z forward)
+    const sbCombo = buildSpeedBoatMesh(false);
+    const towRope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 4.0, 5), whiteMat);
+    towRope.rotation.x = Math.PI / 2;
+    towRope.position.set(0, 0.48, -5.2);
     sbCombo.group.add(towRope);
 
     const banana = new THREE.Group();
-    banana.position.set(-8.6, 0, 0);
-    const mainTube = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 4.2, 10), yellowMat);
-    mainTube.rotation.z = Math.PI / 2;
-    mainTube.position.set(0, 0.28, 0);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.85, 10), yellowMat);
-    nose.rotation.z = -Math.PI / 2.6;
-    nose.position.set(2.35, 0.44, 0);
-    const tailCap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), yellowMat);
-    tailCap.position.set(-2.1, 0.28, 0);
-    banana.add(mainTube, nose, tailCap);
-    for (const pz of [-0.36, 0.36]) {
-      const pontoon = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 3.6, 8), yellowMat);
-      pontoon.rotation.z = Math.PI / 2;
-      pontoon.position.set(-0.1, 0.14, pz);
-      banana.add(pontoon);
-    }
-    for (let i = 0; i < 4; i++) {
+    banana.position.set(0, 0, -9.4);
+    attachWatercraftModel(banana, POLY_WATERCRAFT.bananaBoat, 1.0, -0.04);
+    for (const bz of [0.85, 0.0, -0.85]) {
       const br = buildSeatedRider(0, orangeVestMat);
-      br.position.set(1.2 - i * 0.85, 0.48, 0);
-      br.rotation.y = Math.PI * 0.5;
+      br.position.set(0, 0.56, bz);
       banana.add(br);
     }
-    const bananaWake = buildWakePlane(4.8, 1.3);
+    const bananaWake = buildWakePlaneZ(4.8, 1.3, -4.6);
     banana.add(bananaWake);
     sbCombo.group.add(banana);
     this.group.add(sbCombo.group);
@@ -1730,8 +1795,8 @@ export class FreeRoamWorld {
       isFast: true,
     });
 
-    // B. Solo Sport Speed Boat
-    const sbSolo = buildSpeedBoatMesh(blueMat, true);
+    // B. Solo Sport Speed Boat (+Z forward)
+    const sbSolo = buildSpeedBoatMesh(true);
     this.group.add(sbSolo.group);
     this.watercrafts.push({
       group: sbSolo.group,
@@ -1744,80 +1809,28 @@ export class FreeRoamWorld {
       isFast: true,
     });
 
-    // C. 2 Canopy Tourist Boats (Kapal Wisata Kalimalang)
-    const wisataSignMat = new THREE.MeshBasicMaterial({
-      map: makeSignTexture('WISATA KALIMALANG', 'BEKASI WATERFRONT', '#065f46', '#ffffff', '#facc15'),
-      side: THREE.DoubleSide,
-    });
-    const buildKapalWisata = (hullAccentMat: THREE.Material, roofMat: THREE.Material): { group: THREE.Group; wake: THREE.Mesh } => {
+    // C. 2 Perahu Wisata Kalimalang (PolyMolly boat.glb, +Z forward)
+    const buildKapalWisata = (): { group: THREE.Group; wake: THREE.Mesh } => {
       const g = new THREE.Group();
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.85, 2.7), whiteMat);
-      hull.position.set(-0.4, 0.34, 0);
-      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.45, 2.2, 4), whiteMat);
-      bow.rotation.z = -Math.PI / 2;
-      bow.rotation.x = Math.PI * 0.25;
-      bow.scale.set(0.65, 1, 1.32);
-      bow.position.set(3.9, 0.38, 0);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.2, 2.74), hullAccentMat);
-      stripe.position.set(-0.4, 0.56, 0);
-      const deckFloor = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.1, 2.3), woodMat);
-      deckFloor.position.set(-0.4, 0.76, 0);
-
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 2.65), roofMat);
-      roof.position.set(-0.5, 1.98, 0);
-      g.add(hull, bow, stripe, deckFloor, roof);
-
-      for (const px of [-3.0, 2.0]) {
-        for (const pz of [-1.18, 1.18]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.25, 6), darkMat);
-          post.position.set(px, 1.38, pz);
-          g.add(post);
-        }
-      }
-      for (const pz of [-1.25, 1.25]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.06, 0.06), darkMat);
-        rail.position.set(-0.4, 1.05, pz);
-        const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.36), wisataSignMat);
-        sign.position.set(-0.5, 1.98, pz > 0 ? 1.35 : -1.35);
-        if (pz < 0) sign.rotation.y = Math.PI;
-        g.add(rail, sign);
-      }
-      for (const fx of [-2.4, -0.4, 1.6]) {
-        for (const fz of [-1.42, 1.42]) {
-          const fender = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.06, 6, 10), darkMat);
-          fender.position.set(fx, 0.45, fz);
-          g.add(fender);
-        }
-      }
-
+      attachWatercraftModel(g, POLY_WATERCRAFT.boat, 1.0, -0.14);
       const captain = buildSeatedRider(0xf8fafc, navyMat);
-      captain.position.set(1.7, 0.72, 0);
-      captain.rotation.y = Math.PI * 0.5;
+      captain.position.set(0, 1.02, -2.1);
       g.add(captain);
 
-      for (let row = 0; row < 3; row++) {
-        for (const side of [-0.62, 0.62]) {
+      for (const pz of [1.4, -0.1]) {
+        for (const px of [-0.38, 0.38]) {
           const p = buildSeatedRider(0, orangeVestMat);
-          p.position.set(0.6 - row * 1.25, 0.72, side);
-          p.rotation.y = Math.PI * 0.5;
+          p.position.set(px, 1.02, pz);
           g.add(p);
         }
       }
 
-      const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.7, 5), darkMat);
-      flagPole.position.set(4.5, 0.85, 0);
-      const flagRed = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.02), redMat);
-      flagRed.position.set(4.34, 1.12, 0);
-      const flagWhite = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.02), whiteMat);
-      flagWhite.position.set(4.34, 0.98, 0);
-      g.add(flagPole, flagRed, flagWhite);
-
-      const wake = buildWakePlane(5.2, 2.1);
+      const wake = buildWakePlaneZ(5.4, 2.0, -6.6);
       g.add(wake);
       return { group: g, wake };
     };
 
-    const kapal1 = buildKapalWisata(tealMat, tealMat);
+    const kapal1 = buildKapalWisata();
     this.group.add(kapal1.group);
     this.watercrafts.push({
       group: kapal1.group,
@@ -1830,7 +1843,7 @@ export class FreeRoamWorld {
       isFast: false,
     });
 
-    const kapal2 = buildKapalWisata(navyMat, yellowMat);
+    const kapal2 = buildKapalWisata();
     this.group.add(kapal2.group);
     this.watercrafts.push({
       group: kapal2.group,
@@ -1842,6 +1855,150 @@ export class FreeRoamWorld {
       phase: 3.7,
       isFast: false,
     });
+
+    // 4. Rideable Player Watercraft Rig (+Z forward)
+    const pBoatGroup = new THREE.Group();
+    pBoatGroup.visible = false;
+
+    const makePlayerSpeedboat = (): { grp: THREE.Group; wake: THREE.Mesh; seat: THREE.Group } => {
+      const g = new THREE.Group();
+      attachWatercraftModel(g, POLY_WATERCRAFT.speedboat, 1.0, -0.08);
+      const wake = buildWakePlaneZ(6.5, 1.7, -6.2);
+      const seat = new THREE.Group();
+      seat.position.set(-0.35, 0.85, -0.35);
+      g.add(wake, seat);
+      return { grp: g, wake, seat };
+    };
+
+    // A) Speed Boat (player drives)
+    const pSb = makePlayerSpeedboat();
+
+    // B) Banana Boat (player sits as passenger, towed autonomously by NPC-driven speedboat ahead)
+    const pBanana = new THREE.Group();
+    attachWatercraftModel(pBanana, POLY_WATERCRAFT.bananaBoat, 1.0, -0.04);
+    const bWake = buildWakePlaneZ(4.8, 1.3, -4.6);
+    const bTowRope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 4.0, 5), whiteMat);
+    bTowRope.rotation.x = Math.PI / 2;
+    bTowRope.position.set(0, 0.48, 4.35);
+    const bTug = makePlayerSpeedboat();
+    bTug.grp.position.set(0, 0, 9.4);
+    attachSeatedPolyCharacter(bTug.seat, {
+      charPath: POLY_CHARACTERS.deckhand,
+      clip: 'drive_low',
+      pos: [0, -0.42, 0],
+      scale: 0.85,
+    });
+    for (const pz of [0.90, -0.80]) {
+      const buddy = buildSeatedRider(0, orangeVestMat);
+      buddy.position.set(0, 0.56, pz);
+      pBanana.add(buddy);
+    }
+    const pBananaSeat = new THREE.Group();
+    pBananaSeat.position.set(0, 0.56, 0.05);
+    pBanana.add(bWake, bTowRope, bTug.grp, pBananaSeat);
+
+    // C) Perahu Wisata (PolyMolly boat.glb)
+    const pKapal = new THREE.Group();
+    attachWatercraftModel(pKapal, POLY_WATERCRAFT.boat, 1.0, -0.14);
+    const kCapSeat = new THREE.Group();
+    kCapSeat.position.set(0, 1.02, -2.1);
+    attachSeatedPolyCharacter(kCapSeat, {
+      charPath: POLY_CHARACTERS.deckhand,
+      clip: 'drive_low',
+      pos: [0, -0.42, 0],
+      scale: 0.85,
+    });
+    const pKapalSeat = new THREE.Group();
+    pKapalSeat.position.set(0.32, 1.02, 0.55);
+    const kWake = buildWakePlaneZ(5.4, 2.0, -6.6);
+    pKapal.add(kCapSeat, pKapalSeat, kWake);
+
+    pBoatGroup.add(pSb.grp, pBanana, pKapal);
+    this.group.add(pBoatGroup);
+    this.playerBoatGroup = pBoatGroup;
+    this.playerBoatMeshes = { speedboat: pSb.grp, banana: pBanana, kapal: pKapal };
+    this.playerBoatWakes = [pSb.wake, bWake, bTug.wake, kWake];
+    this.playerBoatRiderAnchors = { speedboat: pSb.seat, banana: pBananaSeat, kapal: pKapalSeat };
+  }
+
+  private addInteractionMarker(x: number, z: number, radius = 2.5, y = 0.06): void {
+    const grp = new THREE.Group();
+    grp.position.set(x, y, z);
+
+    const ringGeo = new THREE.RingGeometry(radius * 0.78, radius, 28);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ring = new THREE.Mesh(ringGeo, this.redMarkerRingMat);
+    ring.position.y = 0.02;
+
+    const discGeo = new THREE.CircleGeometry(radius * 0.78, 24);
+    discGeo.rotateX(-Math.PI / 2);
+    const disc = new THREE.Mesh(discGeo, this.redMarkerDiscMat);
+    disc.position.y = 0.015;
+
+    const beamGeo = new THREE.CylinderGeometry(radius * 0.96, radius * 0.96, 1.25, 24, 1, true);
+    const beam = new THREE.Mesh(beamGeo, this.redMarkerBeamMat);
+    beam.position.y = 0.64;
+
+    grp.add(ring, disc, beam);
+    this.group.add(grp);
+    this.interactionMarkers.push({ group: grp, x, z, baseY: y });
+  }
+
+  updatePlayerBoat(
+    kind: BoatKind,
+    cyclistId: CyclistId,
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    roll: number,
+    speed: number,
+    elapsed: number
+  ): void {
+    if (!this.playerBoatGroup || !this.playerBoatMeshes || !this.playerBoatRiderAnchors) return;
+    this.playerBoatGroup.visible = true;
+    this.playerBoatGroup.position.set(x, y, z);
+    this.playerBoatGroup.rotation.set(0, yaw, roll);
+    this.playerBoatMeshes.speedboat.visible = kind === 'speedboat';
+    this.playerBoatMeshes.banana.visible = kind === 'banana';
+    this.playerBoatMeshes.kapal.visible = kind === 'kapal';
+
+    const ws = THREE.MathUtils.clamp(Math.abs(speed) / 8, 0.25, 1.35);
+    for (const w of this.playerBoatWakes) {
+      w.scale.set(1, ws, 1);
+    }
+
+    if (this.playerBoatCyclistId !== cyclistId || this.playerBoatKind !== kind) {
+      this.playerBoatCyclistId = cyclistId;
+      this.playerBoatKind = kind;
+      const token = ++this.playerBoatRiderToken;
+      for (const anchor of Object.values(this.playerBoatRiderAnchors)) {
+        anchor.clear();
+      }
+      const clip = kind === 'speedboat' ? 'drive_low' : 'sit';
+      const targetAnchor = this.playerBoatRiderAnchors[kind];
+      void loadPolyAsset(POLY_CYCLISTS[cyclistId])
+        .then((tpl) => {
+          if (token !== this.playerBoatRiderToken) return;
+          const ch = instantiatePolyCharacter(tpl, clip, 0.88, 1.0);
+          ch.group.position.set(0, -0.42, 0);
+          ch.mixer.update(0.25);
+          targetAnchor.add(ch.group);
+        })
+        .catch(() => { });
+    } else if (this.playerBoatRiderAnchors[kind].children.length === 0) {
+      for (const anchor of Object.values(this.playerBoatRiderAnchors)) {
+        if (anchor.children.length > 0) {
+          this.playerBoatRiderAnchors[kind].add(anchor.children[0]);
+          break;
+        }
+      }
+    }
+    void elapsed;
+  }
+
+  hidePlayerBoat(): void {
+    if (this.playerBoatGroup) this.playerBoatGroup.visible = false;
   }
 
   private buildLRTJabodebek(): void {
@@ -2439,10 +2596,11 @@ export class FreeRoamWorld {
       this.interactShops.push({
         name: 'Kopdes Merah Putih',
         item: 'Paket Minuman & Snack UMKM',
-        x: kx + 11,
+        x: kx + 8.8,
         z: kz,
-        radius: 13,
+        radius: 2.5,
       });
+      this.addInteractionMarker(kx + 8.8, kz, 2.5);
     }
 
     // 2. DAPUR MBG / SPPG BEKASI (32, -96) facing West
@@ -2485,10 +2643,11 @@ export class FreeRoamWorld {
       this.interactShops.push({
         name: 'Dapur MBG Bekasi',
         item: 'Paket Makan Bergizi Gratis',
-        x: dx - 11,
+        x: dx - 9.2,
         z: dz,
-        radius: 13,
+        radius: 2.5,
       });
+      this.addInteractionMarker(dx - 9.2, dz, 2.5);
     }
 
     // 3. PERLINTASAN SEBIDANG, STASIUN TERMINUS & KRL COMMUTER LINE BEKASI (z = -212)
@@ -2549,6 +2708,7 @@ export class FreeRoamWorld {
         this.group.add(col);
       }
       this.group.add(bufBlock, bufFace, krlPlat, krlCanopy, krlSign);
+      this.aabbs.push({ minX: -256, maxX: -194, minZ: kz - 10, maxZ: kz + 3 });
 
       // 4-Car KRL Commuter Line Bekasi (Red-White-Yellow)
       const krlGroup = new THREE.Group();
@@ -2761,14 +2921,21 @@ export class FreeRoamWorld {
         }
       }
       this.group.add(grp);
-      this.aabbs.push({ minX: x - 3.6, maxX: x + 3.6, minZ: z - 2.6, maxZ: z + 2.6 });
+      const swapped = Math.abs(Math.sin(rotY)) > 0.5;
+      const hx = swapped ? 2.6 : 3.6;
+      const hz = swapped ? 3.6 : 2.6;
+      this.aabbs.push({ minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz });
+      this.circles.push({ x, z, r: 3.8 });
       const fx = Math.sin(rotY);
       const fz = Math.cos(rotY);
-      this.interactShops.push({ name: title, item, x: x + fx * 4.2, z: z + fz * 4.2, radius: 11 });
+      const mx = x + fx * 4.4;
+      const mz = z + fz * 4.4;
+      this.interactShops.push({ name: title, item, x: mx, z: mz, radius: 2.3 });
+      this.addInteractionMarker(mx, mz, 2.3);
     };
-    buildWarungTenda('PECEL LELE LAMONGAN', 'LELE · AYAM · SAMBAL TERASI', 'Pecel Lele Komplit', -24, 195, Math.PI * 0.5);
-    buildWarungTenda('SATE MADURA CAK MAT', 'SATE AYAM · LONTONG · BUMBU KACANG', 'Sate Ayam 10 Tusuk', 252, -18, -Math.PI * 0.5, true);
-    buildWarungTenda('GABUS PUCUNG BEKASI', 'KULINER KHAS BETAWI BEKASI', 'Sayur Gabus Pucung', -24, -185, Math.PI * 0.5);
+    buildWarungTenda('PECEL LELE LAMONGAN', 'LELE · AYAM · SAMBAL TERASI', 'Pecel Lele Komplit', -19.5, 195, Math.PI * 0.5);
+    buildWarungTenda('SATE MADURA CAK MAT', 'SATE AYAM · LONTONG · BUMBU KACANG', 'Sate Ayam 10 Tusuk', 236, -18.5, 0, true);
+    buildWarungTenda('GABUS PUCUNG BEKASI', 'KULINER KHAS BETAWI BEKASI', 'Sayur Gabus Pucung', -19.5, -185, Math.PI * 0.5);
     buildInstancedPolyModel(POLY_BUILDINGS.reedMarketStall, warungStalls, this.group);
 
     // 7b. HALTE TRANSPATRIOT BEKASI (PolyMolly bus-shelter.glb)
@@ -2827,6 +2994,7 @@ export class FreeRoamWorld {
         grp.add(p);
       }
       this.group.add(grp);
+      this.circles.push({ x: -26, z: 242, r: 4.5 });
     }
 
     // 10. PEDAGANG STARLING & GEROBAK BAKSO / NASI GORENG (PolyMolly carriage.glb)
@@ -2839,26 +3007,16 @@ export class FreeRoamWorld {
       rotY: number
     ): void => {
       gerobakCarriages.push({ x, y: 0.04, z, rotY, scale: 0.92 });
-      const grp = new THREE.Group();
-      grp.position.set(x, 0.04, z);
-      grp.rotation.y = rotY;
-      const top = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.4, 0.42),
-        new THREE.MeshBasicMaterial({ map: makeSignTexture(title, 'TEKAN [E] BELI', '#111827', '#ffffff', '#facc15') })
-      );
-      top.position.set(0, 2.85, 0.45);
-      const topB = top.clone();
-      topB.rotation.y = Math.PI;
-      topB.position.z = -0.45;
-      grp.add(top, topB);
-      this.group.add(grp);
       this.circles.push({ x, z, r: 1.4 });
-      this.interactShops.push({ name: title, item, x, z, radius: 9.5 });
+      const mx = x + Math.sin(rotY) * 2.8;
+      const mz = z + Math.cos(rotY) * 2.8;
+      this.interactShops.push({ name: title, item, x: mx, z: mz, radius: 2.3 });
+      this.addInteractionMarker(mx, mz, 2.3);
     };
     addGerobak('STARLING BEKASI', 'Kopi Sachet Es', -124, 122, 0);
-    addGerobak('STARLING KALIMALANG', 'Es Teh Manis', -24, 274, 0);
+    addGerobak('STARLING KALIMALANG', 'Es Teh Manis', -24, 274, Math.PI);
     addGerobak('BAKSO SOLO MAS JOKO', 'Bakso Urat Komplit', -158, 122, 0);
-    addGerobak('NASGOR TEK-TEK', 'Nasi Goreng Gila', 24, 155, Math.PI * 0.5);
+    addGerobak('NASGOR TEK-TEK', 'Nasi Goreng Gila', 24, 155, -Math.PI * 0.5);
     buildInstancedPolyModel(POLY_UTILITIES.carriage, gerobakCarriages, this.group);
 
     // 11. PAK OGAH DI U-TURN
@@ -3177,7 +3335,12 @@ export class FreeRoamWorld {
             : title === 'KOPITAGRAM'
               ? 'Es Kopi Aren'
               : 'Indomie Telor + Es Teh';
-      this.interactShops.push({ name: title, item, x: x + fx * 5.2, z: z + fz * 5.2, radius: 13 });
+      const dist = kind === 'kiosk' ? 5.5 : 9.2;
+      const rad = kind === 'kiosk' ? 2.4 : 2.6;
+      const mx = x + fx * dist;
+      const mz = z + fz * dist;
+      this.interactShops.push({ name: title, item, x: mx, z: mz, radius: rad });
+      this.addInteractionMarker(mx, mz, rad);
     }
   }
 
@@ -3500,6 +3663,26 @@ export class FreeRoamWorld {
       if (tz > 280 && tz < 346) continue;
       if (Math.hypot(tx + 140, tz + 140) < 62 || Math.hypot(tx, tz + 280) < 48) continue;
       if (!isClearOfRukos(tx, tz, 3.2)) continue;
+      if (!isRiverside) {
+        if (!this.isClearOfLayout(tx, tz, 2.2)) continue;
+      } else {
+        let clearRiverTree = true;
+        for (const c of this.circles) {
+          if (Math.hypot(tx - c.x, tz - c.z) < c.r + 3.0) {
+            clearRiverTree = false;
+            break;
+          }
+        }
+        if (clearRiverTree) {
+          for (const b of this.aabbs) {
+            if (tx > b.minX - 3.0 && tx < b.maxX + 3.0 && tz > b.minZ - 3.0 && tz < b.maxZ + 3.0) {
+              clearRiverTree = false;
+              break;
+            }
+          }
+        }
+        if (!clearRiverTree) continue;
+      }
 
       const rotY = rand() * Math.PI * 2;
       if (isRiverside) {
@@ -4363,6 +4546,7 @@ export class FreeRoamWorld {
   }
 
   private buildCityOutskirts(): void {
+    const placedOutskirts: Array<{ x: number; z: number; r: number }> = [];
     const isClearOfOutskirts = (x: number, z: number, pad = 0): boolean => {
       // Extended arterial roads
       if (Math.abs(x) < 15 + pad) return false;
@@ -4389,6 +4573,16 @@ export class FreeRoamWorld {
       if (x > 174 - pad && x < 230 + pad && z > -75 - pad && z < -29 + pad) return false;
       // Hutan Kota Gravel Park
       if (x < -290 + pad && x > -475 - pad && z > -268 - pad && z < 248 + pad) return false;
+
+      for (const c of this.circles) {
+        if (Math.hypot(x - c.x, z - c.z) < c.r + pad + 2) return false;
+      }
+      for (const b of this.aabbs) {
+        if (x > b.minX - pad - 2 && x < b.maxX + pad + 2 && z > b.minZ - pad - 2 && z < b.maxZ + pad + 2) return false;
+      }
+      for (const po of placedOutskirts) {
+        if (Math.hypot(x - po.x, z - po.z) < po.r + pad) return false;
+      }
       return true;
     };
 
@@ -4535,6 +4729,7 @@ export class FreeRoamWorld {
         rotY,
         scale: bucket === 1 ? 1.15 : 1.0,
       });
+      placedOutskirts.push({ x: hx, z: hz, r: 7.5 });
       hCount++;
     };
 
@@ -4576,15 +4771,21 @@ export class FreeRoamWorld {
     const whSpecs: Array<{ x: number; z: number; w: number; h: number; d: number; roofIdx: number }> = [];
     for (let x = 492; x <= 592; x += 36) {
       for (let z = -330; z <= 210; z += 32) {
-        if (!isClearOfOutskirts(x, z, 14)) continue;
+        const wx = x + (rand() - 0.5) * 4;
+        const wz = z + (rand() - 0.5) * 4;
+        if (!isClearOfOutskirts(wx, wz, 14)) continue;
+        const w = 22 + rand() * 10;
+        const h = 8 + rand() * 5.5;
+        const d = 16 + rand() * 8;
         whSpecs.push({
-          x: x + (rand() - 0.5) * 4,
-          z: z + (rand() - 0.5) * 4,
-          w: 22 + rand() * 10,
-          h: 8 + rand() * 5.5,
-          d: 16 + rand() * 8,
+          x: wx,
+          z: wz,
+          w,
+          h,
+          d,
           roofIdx: whSpecs.length % 2,
         });
+        placedOutskirts.push({ x: wx, z: wz, r: Math.max(w, d) * 0.55 });
       }
     }
     if (whSpecs.length > 0) {
@@ -4592,7 +4793,7 @@ export class FreeRoamWorld {
         x: ws.x,
         y: -0.35,
         z: ws.z,
-        rotY: ws.roofIdx === 0 ? 0 : Math.PI,
+        rotY: -Math.PI * 0.5,
         scale: 1,
         scaleX: ws.w / 1.82,
         scaleY: (ws.h + 2.5) / 1.69,
@@ -4602,8 +4803,8 @@ export class FreeRoamWorld {
     }
 
     // 3 Cohesive Stepped Backdrop CBD Skyline Clusters (PolyMolly large-building.glb)
-    const cbdSpecs: Array<{ x: number; z: number; w: number; h: number; d: number }> = [];
-    const addCbdPocket = (xMin: number, xMax: number, zMin: number, zMax: number): void => {
+    const cbdSpecs: Array<{ x: number; z: number; w: number; h: number; d: number; rotY: number }> = [];
+    const addCbdPocket = (xMin: number, xMax: number, zMin: number, zMax: number, rotY: number): void => {
       const cx = (xMin + xMax) * 0.5;
       const cz = (zMin + zMax) * 0.5;
       const span = Math.max(xMax - xMin, zMax - zMin) * 0.5 + 1;
@@ -4612,20 +4813,23 @@ export class FreeRoamWorld {
           if (!isClearOfOutskirts(x, z, 16)) continue;
           const dCenter = Math.hypot(x - cx, z - cz) / span;
           const h = THREE.MathUtils.clamp(62 - dCenter * 34 + (rand() - 0.5) * 10, 26, 64);
-          cbdSpecs.push({ x, z, w: 22 + rand() * 12, h, d: 22 + rand() * 12 });
+          const w = 22 + rand() * 12;
+          const d = 22 + rand() * 12;
+          cbdSpecs.push({ x, z, w, h, d, rotY });
+          placedOutskirts.push({ x, z, r: Math.max(w, d) * 0.58 });
         }
       }
     };
-    addCbdPocket(-180, 240, -580, -478); // North Summarecon Backdrop
-    addCbdPocket(-220, 260, 480, 588);  // South Grand Kamala Backdrop
-    addCbdPocket(505, 610, -110, 155);  // East Bekasi Commercial Backdrop
+    addCbdPocket(-180, 240, -580, -478, 0);              // North Summarecon Backdrop (faces South +Z)
+    addCbdPocket(-220, 260, 480, 588, Math.PI);         // South Grand Kamala Backdrop (faces North -Z)
+    addCbdPocket(620, 672, -110, 155, -Math.PI * 0.5);  // East Bekasi Commercial Backdrop (faces West -X)
 
     if (cbdSpecs.length > 0) {
       const cbdTowers: PolyInstanceTransform[] = cbdSpecs.map((cs) => ({
         x: cs.x,
         y: -0.35,
         z: cs.z,
-        rotY: 0,
+        rotY: cs.rotY,
         scale: 1,
         scaleX: cs.w / 1.24,
         scaleY: cs.h / 4.48,
@@ -4980,7 +5184,10 @@ export class FreeRoamWorld {
       grp.add(post, board);
       this.group.add(grp);
       this.polyBikeRacks.push({ group: grp, visual });
-      this.bikeRacks.push({ name: rk.name, x: rk.x, z: rk.z });
+      const mx = rk.x + Math.sin(rk.rotY) * 2.8;
+      const mz = rk.z + Math.cos(rk.rotY) * 2.8;
+      this.bikeRacks.push({ name: rk.name, x: mx, z: mz, radius: 2.5 });
+      this.addInteractionMarker(mx, mz, 2.5);
       this.circles.push({ x: rk.x, z: rk.z, r: 1.5 });
     }
 
@@ -5005,7 +5212,10 @@ export class FreeRoamWorld {
       face.position.set(0, 2.05, 0.06);
       grp.add(p1, p2, panel, face);
       this.group.add(grp);
-      this.missionBoards.push({ name: mb.name, x: mb.x, z: mb.z });
+      const mx = mb.x + Math.sin(mb.rotY) * 2.6;
+      const mz = mb.z + Math.cos(mb.rotY) * 2.6;
+      this.missionBoards.push({ name: mb.name, x: mx, z: mz, radius: 2.5 });
+      this.addInteractionMarker(mx, mz, 2.5);
       this.circles.push({ x: mb.x, z: mb.z, r: 1.2 });
     }
   }
@@ -5957,19 +6167,19 @@ export class FreeRoamWorld {
         -0.16 + Math.sin(elapsed * (wc.isFast ? 4.2 : 2.0) + wc.phase) * 0.05,
         wc.baseZ + swayZ
       );
-      wc.group.rotation.y = wc.dir > 0 ? 0 : Math.PI;
-      wc.group.rotation.z = (wc.isFast ? 0.055 : 0.015) + Math.sin(elapsed * 3.4 + wc.phase) * 0.02;
-      wc.group.rotation.x = Math.cos(elapsed * 2.5 + wc.phase) * 0.035;
+      wc.group.rotation.y = wc.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      wc.group.rotation.x = -(wc.isFast ? 0.045 : 0.015) - Math.sin(elapsed * 3.4 + wc.phase) * 0.02;
+      wc.group.rotation.z = Math.cos(elapsed * 2.5 + wc.phase) * 0.035;
 
       const wakePulse = 0.92 + 0.14 * Math.sin(elapsed * 6.5 + wc.phase);
-      wc.wake.scale.set(wakePulse, 1, 0.94 + 0.1 * Math.cos(elapsed * 5.0 + wc.phase));
+      wc.wake.scale.set(0.94 + 0.1 * Math.cos(elapsed * 5.0 + wc.phase), wakePulse, 1);
 
       if (wc.banana) {
-        wc.banana.position.z = Math.sin(elapsed * 2.1 + wc.phase) * 1.15;
+        wc.banana.position.x = Math.sin(elapsed * 2.1 + wc.phase) * 1.15;
         wc.banana.position.y = Math.abs(Math.sin(elapsed * 4.6 + wc.phase)) * 0.09;
-        wc.banana.rotation.x = Math.cos(elapsed * 2.1 + wc.phase) * 0.16;
+        wc.banana.rotation.z = Math.cos(elapsed * 2.1 + wc.phase) * 0.18;
         if (wc.bananaWake) {
-          wc.bananaWake.scale.set(wakePulse, 1, 1);
+          wc.bananaWake.scale.set(1, wakePulse, 1);
         }
       }
     }
@@ -6232,6 +6442,21 @@ export class FreeRoamWorld {
         }
       }
     }
+
+    // Pulse GTA San Andreas Red Interaction Markers
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.5);
+    this.redMarkerRingMat.opacity = 0.72 + pulse * 0.28;
+    this.redMarkerBeamMat.opacity = 0.16 + pulse * 0.18;
+    this.redMarkerDiscMat.opacity = 0.16 + pulse * 0.14;
+    for (const mk of this.interactionMarkers) {
+      const dxm = mk.x - viewX;
+      const dzm = mk.z - viewZ;
+      const vis = dxm * dxm + dzm * dzm <= cullSq;
+      mk.group.visible = vis;
+      if (vis) {
+        mk.group.position.y = mk.baseY + pulse * 0.03;
+      }
+    }
   }
 }
 
@@ -6312,6 +6537,11 @@ export class FreeRoamSimulation {
   missionTimer = 0;
   missionProgress = 0;
   secretTurbo = false;
+  ownedBoatTicket: BoatKind | null = null;
+  activeBoat: BoatKind | null = null;
+  boatRoll = 0;
+  private bananaAutoDir: 1 | -1 = -1;
+  private bananaAutoPhase = 0;
 
   private speedSum = 0;
   private speedSamples = 0;
@@ -6445,6 +6675,11 @@ export class FreeRoamSimulation {
     this.missionProgress = 0;
     this.missionIndex = 0;
     this.secretTurbo = false;
+    this.ownedBoatTicket = null;
+    this.activeBoat = null;
+    this.boatRoll = 0;
+    this.bananaAutoDir = -1;
+    this.bananaAutoPhase = 0;
     world?.resetSpots();
     world?.resetDynamicState();
     this.stats = {
@@ -6465,11 +6700,86 @@ export class FreeRoamSimulation {
     };
   }
 
+  buyBoatTicket(kind: BoatKind): void {
+    this.ownedBoatTicket = kind;
+  }
+
+  boardBoat(kind: BoatKind, callbacks: FreeRoamCallbacks): void {
+    if (!this.onFoot) {
+      this.bikeX = 55;
+      this.bikeY = 0.08;
+      this.bikeZ = 334.5;
+      this.bikeYaw = Math.PI;
+      this.bikeOnFlyover = false;
+    }
+    this.activeBoat = kind;
+    this.ownedBoatTicket = null;
+    this.onFoot = false;
+    this.onFlyover = false;
+    this.x = 55;
+    this.y = -0.14;
+    this.z = kind === 'banana' ? 307.5 : 312.5;
+    this.yaw = -Math.PI * 0.5;
+    this.pitchSlope = 0;
+    this.boatRoll = 0;
+    this.bananaAutoDir = -1;
+    this.bananaAutoPhase = 0;
+    this.player.speed = kind === 'banana' ? 6.5 : 0;
+    this.player.hopY = 0;
+    this.player.hopVel = 0;
+    this.player.lean = 0;
+    this.currentZone = '06 / WISATA AIR KALIMALANG';
+    callbacks.onBoardBoat?.(kind);
+  }
+
+  leaveBoat(callbacks: FreeRoamCallbacks): void {
+    this.activeBoat = null;
+    this.boatRoll = 0;
+    this.onFoot = true;
+    this.onFlyover = false;
+    this.x = 55;
+    this.y = 0.24;
+    this.z = 331.5;
+    this.yaw = 0;
+    this.pitchSlope = 0;
+    this.player.speed = 0;
+    callbacks.onLeaveBoat?.();
+  }
+
   getActivePrompt(world: FreeRoamWorld): InteractPrompt | null {
+    if (this.activeBoat) return null;
     if (!this.onFoot && Math.abs(this.player.speed) > 4.5) return null;
 
+    if (
+      world.ticketBoothSpot &&
+      Math.hypot(this.x - world.ticketBoothSpot.x, this.z - world.ticketBoothSpot.z) <= world.ticketBoothSpot.radius
+    ) {
+      return {
+        kind: 'ticket',
+        text: '[E] Beli Tiket Wisata Air Kalimalang',
+        targetName: 'Loket Tiket',
+      };
+    }
+    if (
+      world.boatBoardSpot &&
+      Math.hypot(this.x - world.boatBoardSpot.x, this.z - world.boatBoardSpot.z) <= world.boatBoardSpot.radius
+    ) {
+      if (this.ownedBoatTicket) {
+        return {
+          kind: 'board',
+          text: `[E] Naik ${BOAT_LABELS[this.ownedBoatTicket]} (Tiket Aktif)`,
+          targetName: this.ownedBoatTicket,
+        };
+      }
+      return {
+        kind: 'board',
+        text: '[E] Dermaga Wisata Air — Beli tiket dulu di Loket!',
+        targetName: 'need-ticket',
+      };
+    }
+
     for (const rk of world.bikeRacks) {
-      if (Math.hypot(this.x - rk.x, this.z - rk.z) < 7.5) {
+      if (Math.hypot(this.x - rk.x, this.z - rk.z) <= rk.radius) {
         return {
           kind: 'rack',
           text: '[E] Tukar Sepeda (Roadbike / Fixie / Seli / Gravel)',
@@ -6478,13 +6788,13 @@ export class FreeRoamSimulation {
       }
     }
     for (const sh of world.interactShops) {
-      if (Math.hypot(this.x - sh.x, this.z - sh.z) < sh.radius) {
+      if (Math.hypot(this.x - sh.x, this.z - sh.z) <= sh.radius) {
         return { kind: 'shop', text: `[E] Pesan ${sh.item} · ${sh.name}`, targetName: sh.name };
       }
     }
     if (!this.activeMission) {
       for (const mb of world.missionBoards) {
-        if (Math.hypot(this.x - mb.x, this.z - mb.z) < 12) {
+        if (Math.hypot(this.x - mb.x, this.z - mb.z) <= mb.radius) {
           const next = MINI_MISSIONS[this.missionIndex % MINI_MISSIONS.length];
           return { kind: 'mission', text: `[E] Misi: ${next.title}`, targetName: next.title };
         }
@@ -6503,6 +6813,20 @@ export class FreeRoamSimulation {
   tryInteract(world: FreeRoamWorld, callbacks: FreeRoamCallbacks): boolean {
     const prompt = this.getActivePrompt(world);
     if (!prompt) return false;
+
+    if (prompt.kind === 'ticket') {
+      callbacks.onOpenTicketBooth?.();
+      return true;
+    }
+
+    if (prompt.kind === 'board') {
+      if (this.ownedBoatTicket) {
+        this.boardBoat(this.ownedBoatTicket, callbacks);
+      } else {
+        callbacks.onNeedBoatTicket?.();
+      }
+      return true;
+    }
 
     if (prompt.kind === 'rack') {
       const order: BikeType[] = ['roadbike', 'fixie', 'seli', 'gravel'];
@@ -6556,6 +6880,11 @@ export class FreeRoamSimulation {
       tz = this.activeMission.targetZ;
       label = this.activeMission.title;
       kind = 'mission';
+    } else if (this.ownedBoatTicket && !this.activeBoat && world.boatBoardSpot) {
+      tx = world.boatBoardSpot.x;
+      tz = world.boatBoardSpot.z;
+      label = 'Dermaga Wisata Air';
+      kind = 'pier';
     } else if (this.activeSegment) {
       tx = this.activeSegment.finishX;
       tz = this.activeSegment.finishZ;
@@ -6617,6 +6946,10 @@ export class FreeRoamSimulation {
   }
 
   toggleDismount(world: FreeRoamWorld, callbacks: FreeRoamCallbacks): void {
+    if (this.activeBoat) {
+      this.leaveBoat(callbacks);
+      return;
+    }
     const r = this.player;
     if (!this.onFoot) {
       this.bikeX = this.x;
@@ -6752,6 +7085,94 @@ export class FreeRoamSimulation {
         this.comboCount = 0;
         this.comboLabel = '';
       }
+    }
+
+    if (this.activeBoat !== null) {
+      if (this.activeBoat === 'banana') {
+        // Banana Boat runs autonomously, towed by the NPC-driven speedboat ahead
+        r.sprinting = false;
+        r.stamina = Math.min(1, r.stamina + 0.25 * dt);
+        this.bananaAutoPhase += dt;
+
+        if (this.bananaAutoDir === -1 && this.x < -270) this.bananaAutoDir = 1;
+        else if (this.bananaAutoDir === 1 && this.x > 270) this.bananaAutoDir = -1;
+
+        const laneZ = this.bananaAutoDir === -1 ? 301.5 : 310.5;
+        const targetZ = laneZ + Math.sin(this.bananaAutoPhase * 0.85) * 4.8;
+        const lookAheadX = this.x + this.bananaAutoDir * 28;
+        const desiredYaw = Math.atan2(lookAheadX - this.x, targetZ - this.z);
+        let yawDiff = desiredYaw - this.yaw;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+
+        const turnStep = THREE.MathUtils.clamp(yawDiff, -1.55 * dt, 1.55 * dt);
+        this.yaw += turnStep;
+
+        const autoTargetSpd =
+          Math.abs(yawDiff) > 0.45 ? 9.5 : 14.5 + Math.sin(this.bananaAutoPhase * 0.9) * 1.6;
+        r.speed += (autoTargetSpd - r.speed) * Math.min(1, 2.6 * dt);
+
+        const targetRoll =
+          THREE.MathUtils.clamp(-yawDiff * 0.55, -0.26, 0.26) +
+          Math.sin(this.bananaAutoPhase * 2.5) * 0.08;
+        this.boatRoll += (targetRoll - this.boatRoll) * Math.min(1, 6.5 * dt);
+
+        const fwdX = Math.sin(this.yaw);
+        const fwdZ = Math.cos(this.yaw);
+        this.x = THREE.MathUtils.clamp(this.x + fwdX * r.speed * dt, -350, 350);
+        this.z = THREE.MathUtils.clamp(this.z + fwdZ * r.speed * dt, 289.5, 320.5);
+        this.y = -0.14 + Math.abs(Math.sin(this.bananaAutoPhase * 3.8)) * 0.075;
+        this.pitchSlope = 0;
+        this.currentZone = '06 / WISATA AIR KALIMALANG';
+
+        const kmh = Math.abs(r.speed) * 3.6;
+        this.stats.distanceKm += (Math.abs(r.speed) * dt) / 1000;
+        this.speedSum += kmh;
+        this.speedSamples++;
+        this.stats.avgSpeedKmh = this.speedSum / this.speedSamples;
+        if (kmh > this.stats.maxSpeedKmh) this.stats.maxSpeedKmh = kmh;
+        return;
+      }
+
+      const topBoat = this.activeBoat === 'speedboat' ? 20.0 : 10.5;
+      const sprintBoat = this.activeBoat === 'speedboat' ? 27.0 : 14.0;
+      const accel = this.activeBoat === 'kapal' ? 7.0 : 14.5;
+      const steerRate = this.activeBoat === 'speedboat' ? 1.85 : 1.05;
+
+      r.sprinting = input.sprint && input.pedal && r.stamina > 0.05;
+      if (r.sprinting) r.stamina = Math.max(0, r.stamina - 0.06 * dt);
+      else r.stamina = Math.min(1, r.stamina + 0.25 * dt);
+
+      const targetSpd = input.pedal
+        ? r.sprinting
+          ? sprintBoat
+          : topBoat
+        : input.brake
+          ? -4.5
+          : 0;
+      r.speed += (targetSpd - r.speed) * Math.min(1, (input.pedal || input.brake ? accel * 0.14 : 1.4) * dt);
+      if (Math.abs(r.speed) < 0.05 && !input.pedal && !input.brake) r.speed = 0;
+
+      const steerFactor = THREE.MathUtils.clamp(Math.abs(r.speed) / 4.0, 0.25, 1.0);
+      this.yaw -= input.steer * steerRate * steerFactor * dt;
+      const targetRoll = input.steer * (this.activeBoat === 'kapal' ? 0.06 : 0.18) * steerFactor;
+      this.boatRoll += (targetRoll - this.boatRoll) * Math.min(1, 8 * dt);
+
+      const fwdX = Math.sin(this.yaw);
+      const fwdZ = Math.cos(this.yaw);
+      this.x = THREE.MathUtils.clamp(this.x + fwdX * r.speed * dt, -360, 360);
+      this.z = THREE.MathUtils.clamp(this.z + fwdZ * r.speed * dt, 288.5, 321.5);
+      this.y = -0.14 + Math.sin(this.elapsedTime * 3.2) * 0.05;
+      this.pitchSlope = 0;
+      this.currentZone = '06 / WISATA AIR KALIMALANG';
+
+      const kmh = Math.abs(r.speed) * 3.6;
+      this.stats.distanceKm += (Math.abs(r.speed) * dt) / 1000;
+      this.speedSum += kmh;
+      this.speedSamples++;
+      this.stats.avgSpeedKmh = this.speedSum / this.speedSamples;
+      if (kmh > this.stats.maxSpeedKmh) this.stats.maxSpeedKmh = kmh;
+      return;
     }
 
     const bikeTopMult =
@@ -7041,7 +7462,8 @@ export class FreeRoamSimulation {
       this.x = THREE.MathUtils.clamp(this.x, prevBridgeX - 6.1, prevBridgeX + 6.1);
     }
     const onBridge = BRIDGE_XS.some((bx) => Math.abs(this.x - bx) < 6.5);
-    if (!this.onFlyover && !onBridge && this.z > 282 && this.z < 328) {
+    const onPier = !this.onFlyover && Math.abs(this.x - 55) < 4.8 && this.z >= 322.5 && this.z <= 338.0;
+    if (!this.onFlyover && !onBridge && !onPier && this.z > 282 && this.z < 328) {
       if (this.z < 305) this.z = 282;
       else this.z = 328;
     }
@@ -7050,7 +7472,10 @@ export class FreeRoamSimulation {
       this.resolveWorldCollisions(world, this.onFoot ? 0.55 : 0.85);
     }
 
-    if (this.onFlyover) {
+    if (onPier) {
+      this.y = 0.24;
+      this.pitchSlope = 0;
+    } else if (this.onFlyover) {
       this.y = getFlyoverHeight(this.z);
       const dz = 0.5;
       const dh = getFlyoverHeight(this.z + fwdZ * dz) - getFlyoverHeight(this.z - fwdZ * dz);

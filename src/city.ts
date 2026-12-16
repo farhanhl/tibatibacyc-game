@@ -188,6 +188,22 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   );
   shopZones.push(...localZones);
 
+  const placedBuildings: Array<{ x: number; z: number; r: number }> = [
+    { x: 250, z: -145, r: 42 }, // Summarecon Mall Bekasi
+    { x: -72, z: 165, r: 44 },  // Grand Metropolitan
+    { x: -68, z: -80, r: 24 },  // Masjid Agung Al-Barkah
+  ];
+  const isClearOfBuildings = (x: number, z: number, extraRadius: number): boolean => {
+    if (!isClearOfShops(x, z, extraRadius)) return false;
+    for (const pb of placedBuildings) {
+      const minR = pb.r + extraRadius;
+      const dx = x - pb.x;
+      const dz = z - pb.z;
+      if (dx * dx + dz * dz < minR * minR) return false;
+    }
+    return true;
+  };
+
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
   const sample: TrackSample = {
@@ -216,7 +232,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     roughness: 0.78,
   });
   const rukoSideMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-  const rukoBodyMats = [rukoFrontMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat];
+  const rukoBodyMats = [rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoFrontMat, rukoSideMat];
   const rukoRoofGeo = new THREE.ConeGeometry(0.75, 0.45, 4);
   rukoRoofGeo.rotateY(Math.PI * 0.25);
   const rukoRoofMat = new THREE.MeshStandardMaterial({ color: 0xb85335, roughness: 0.8 });
@@ -243,9 +259,9 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
         const bx = sample.pos.x + sample.right.x * side * offset;
         const bz = sample.pos.z + sample.right.z * side * offset;
         if (!isClearOfRoad(bx, bz, ROAD_HALF_WIDTH + 9.5)) continue;
-        if (!isClearOfShops(bx, bz, 6.0) || !track.isClearOfShortcuts(bx, bz, 8.0)) continue;
+        if (!isClearOfBuildings(bx, bz, Math.max(w, d) * 0.58) || !track.isClearOfShortcuts(bx, bz, 8.0)) continue;
 
-        const yaw = Math.atan2(sample.tangent.x, sample.tangent.z) + (side > 0 ? 0 : Math.PI);
+        const yaw = Math.atan2(sample.pos.x - bx, sample.pos.z - bz);
         dummy.position.set(bx, h * 0.5 - 0.35, bz);
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(w, h, d);
@@ -260,6 +276,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
         const rukoColors = ['#f2e5d0', '#e6ccb2', '#d7e3d4', '#f4d3b8', '#dce6f2'];
         tint.set(rukoColors[rCount % rukoColors.length]);
         rukoInst.setColorAt(rCount, tint);
+        placedBuildings.push({ x: bx, z: bz, r: Math.max(w, d) * 0.55 });
         rCount++;
       } else if (raceTowers.length < 180) {
         const w = 15 + rand() * 18;
@@ -269,13 +286,14 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
         const bx = sample.pos.x + sample.right.x * side * offset;
         const bz = sample.pos.z + sample.right.z * side * offset;
         if (!isClearOfRoad(bx, bz, ROAD_HALF_WIDTH + Math.max(w, d) * 0.65 + 5)) continue;
-        if (!isClearOfShops(bx, bz, 9.0) || !track.isClearOfShortcuts(bx, bz, 9.0)) continue;
+        if (!isClearOfBuildings(bx, bz, Math.max(w, d) * 0.58) || !track.isClearOfShortcuts(bx, bz, 9.0)) continue;
 
+        placedBuildings.push({ x: bx, z: bz, r: Math.max(w, d) * 0.55 });
         raceTowers.push({
           x: bx,
           y: -0.35,
           z: bz,
-          rotY: Math.atan2(sample.tangent.x, sample.tangent.z),
+          rotY: Math.atan2(sample.pos.x - bx, sample.pos.z - bz),
           scale: 1,
           scaleX: w / 1.24,
           scaleY: h / 4.48,
@@ -366,7 +384,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     const tx = sample.pos.x + sample.right.x * side * (ROAD_HALF_WIDTH + 5.1);
     const tz = sample.pos.z + sample.right.z * side * (ROAD_HALF_WIDTH + 5.1);
     if (!isClearOfRoad(tx, tz, ROAD_HALF_WIDTH + 4.2)) continue;
-    if (!isClearOfShops(tx, tz, 3.0) || !track.isClearOfShortcuts(tx, tz, 3.5)) continue;
+    if (!isClearOfBuildings(tx, tz, 3.0) || !track.isClearOfShortcuts(tx, tz, 3.5)) continue;
 
     const rot = rand() * Math.PI * 2;
     const sc = 0.85 + rand() * 0.4;
@@ -410,7 +428,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
       if (hIdx >= hedgeCount) break;
       const hx = sample.pos.x + sample.right.x * side * (ROAD_HALF_WIDTH + 4.35);
       const hz = sample.pos.z + sample.right.z * side * (ROAD_HALF_WIDTH + 4.35);
-      if (!isClearOfShops(hx, hz, 3.2) || !track.isClearOfShortcuts(hx, hz, 3.5)) continue;
+      if (!isClearOfBuildings(hx, hz, 2.4) || !track.isClearOfShortcuts(hx, hz, 3.5)) continue;
       dummy.position.set(hx, 0.05, hz);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
@@ -424,10 +442,10 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   scene.add(hedgeInst);
 
   // 5c. Kampung Houses & Trees along Jalan Tikus + Bekasi Billboards, Traffic Lights & Halte
-  buildShortcutKampung(scene, track, isClearOfRoad, isClearOfShops);
-  buildBillboards(scene, track, isClearOfShops);
+  buildShortcutKampung(scene, track, isClearOfRoad, isClearOfBuildings);
+  buildBillboards(scene, track, isClearOfBuildings);
   const trafficLights = buildTrafficLights(scene, track);
-  buildHalteShelters(scene, track, isClearOfShops);
+  buildHalteShelters(scene, track, isClearOfBuildings);
   buildRaceBekasiLandmarks(scene);
   const polyActors: Array<{
     group: THREE.Object3D;
@@ -448,7 +466,8 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     scene,
     track,
     isClearOfRoad,
-    isClearOfShops
+    isClearOfBuildings,
+    placedBuildings
   );
   buildHorizonHillsRing(scene, 210, 60, 740, 980);
 
@@ -598,7 +617,6 @@ function buildShortcutKampung(
       sc.curve.getPointAt(u, pos);
       sc.curve.getTangentAt(u, tan).normalize();
       right.crossVectors(tan, worldUp).normalize();
-      const yaw = Math.atan2(tan.x, tan.z);
 
       const candidateOffsets = [
         sc.halfWidth + 5.8 + rand() * 3.5,
@@ -620,7 +638,7 @@ function buildShortcutKampung(
           x: hx,
           y: -0.35,
           z: hz,
-          rotY: yaw + (rand() - 0.5) * 0.14,
+          rotY: Math.atan2(pos.x - hx, pos.z - hz) + (rand() - 0.5) * 0.1,
           scale: 0.056 + rand() * 0.014,
         });
         placedHouses.push({ x: hx, z: hz, r: 4.5 });
@@ -891,6 +909,7 @@ function buildRaceBekasiLandmarks(scene: THREE.Object3D): void {
   // 3. Masjid Agung Al-Barkah (iconic white & emerald dome beside boulevard)
   const msq = new THREE.Group();
   msq.position.set(-68, -0.35, -80);
+  msq.rotation.y = Math.PI * 0.5;
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
   const domeMat = new THREE.MeshStandardMaterial({ color: 0x0b6e4f, roughness: 0.35, metalness: 0.2 });
   const hall = new THREE.Mesh(new THREE.BoxGeometry(30, 11, 30), whiteMat);
@@ -1010,7 +1029,8 @@ function buildRaceOutskirts(
   scene: THREE.Object3D,
   track: CityTrack,
   isClearOfRoad: (x: number, z: number, minClearance: number) => boolean,
-  isClearOfShops: (x: number, z: number, extraRadius: number) => boolean
+  isClearOfShops: (x: number, z: number, extraRadius: number) => boolean,
+  placedBuildings: Array<{ x: number; z: number; r: number }> = []
 ): void {
   const houseModels = [
     POLY_BUILDINGS.capeCod,
@@ -1043,6 +1063,7 @@ function buildRaceOutskirts(
 
     const bucket = i % houseModels.length;
     const scale = bucket === 1 ? 1.15 : 1.0;
+    placedBuildings.push({ x: hx, z: hz, r: 8.0 });
     houseBuckets[bucket].push({
       x: hx,
       y: -0.35,
@@ -1077,6 +1098,7 @@ function buildRaceOutskirts(
     if (!isClearOfRoad(ax, az, ROAD_HALF_WIDTH + 10.5)) return;
     if (!isClearOfShops(ax, az, 9.0) || !track.isClearOfShortcuts(ax, az, 10.0)) return;
     const rotY = Math.atan2(sample.pos.x - ax, sample.pos.z - az);
+    placedBuildings.push({ x: ax, z: az, r: 9.5 });
     if (idx % 3 === 0) {
       cornerApts.push({ x: ax, y: -0.35, z: az, rotY, scale: 1.55 });
     } else {

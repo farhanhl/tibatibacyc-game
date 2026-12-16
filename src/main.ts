@@ -12,6 +12,8 @@ import { buildCity } from './city';
 import { CyclistMesh, WalkingRiderMesh } from './cyclist';
 import { StreetEvents } from './events';
 import {
+  BOAT_LABELS,
+  BoatKind,
   FreeRoamCallbacks,
   FreeRoamSimulation,
   FreeRoamWorld,
@@ -693,6 +695,17 @@ function main(): void {
     if (infoModal) infoModal.hidden = true;
   };
 
+  const ticketModal = document.getElementById('ticket-modal');
+  let ticketModalOpen = false;
+  const openTicketModal = (): void => {
+    if (ticketModal) ticketModal.hidden = false;
+    ticketModalOpen = true;
+  };
+  const closeTicketModal = (): void => {
+    if (ticketModal) ticketModal.hidden = true;
+    ticketModalOpen = false;
+  };
+
   const tryLockLandscape = (): void => {
     if (!isMobileTouch()) return;
     try {
@@ -1089,6 +1102,10 @@ function main(): void {
   };
 
   const togglePause = (): void => {
+    if (ticketModalOpen) {
+      closeTicketModal();
+      return;
+    }
     if (infoModal && !infoModal.hidden) {
       closeInfoModal();
       return;
@@ -1329,6 +1346,17 @@ function main(): void {
   document.getElementById('garage-back-btn')?.addEventListener('click', backToTitle);
   document.getElementById('controls-btn')?.addEventListener('click', openInfoModal);
   document.getElementById('info-close-btn')?.addEventListener('click', closeInfoModal);
+  document.getElementById('ticket-close-btn')?.addEventListener('click', closeTicketModal);
+  document.querySelectorAll<HTMLButtonElement>('#ticket-modal .ticket-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.boat as BoatKind | undefined;
+      if (!kind || !freeRoamSim) return;
+      freeRoamSim.buyBoatTicket(kind);
+      closeTicketModal();
+      audio.playOvertake();
+      hud.showToast(`🎟️ Tiket ${BOAT_LABELS[kind]} aktif! Masuk area merah di Dermaga untuk naik.`, 3.0);
+    });
+  });
   document.getElementById('fullscreen-btn')?.addEventListener('click', () => {
     const doc = document as Document & {
       webkitFullscreenElement?: Element;
@@ -1709,6 +1737,28 @@ function main(): void {
       audio.playSplash();
       hud.showToast(isMud ? '💦 Cipratan Lumpur Trail!' : '💦 Terjang Sungai Hutan Kota!', 1.3);
     },
+    onOpenTicketBooth: () => {
+      audio.playInteract();
+      openTicketModal();
+    },
+    onNeedBoatTicket: () => {
+      audio.playHazardBump();
+      hud.showToast('🎟️ Beli tiket dulu di Loket Wisata Air (area merah sebelah dermaga)!', 2.6);
+    },
+    onBoardBoat: (kind) => {
+      audio.playOvertake();
+      hud.setDismounted(true);
+      const msg =
+        kind === 'banana'
+          ? '🍌 Naik Banana Boat! Dikemudikan NPC — nikmati ombak, tekan [F] untuk turun.'
+          : `🚤 Naik ${BOAT_LABELS[kind]}! Tekan [F] untuk turun kembali ke dermaga.`;
+      hud.showToast(msg, 2.8);
+    },
+    onLeaveBoat: () => {
+      audio.playInteract();
+      hud.setDismounted(true);
+      hud.showToast('🏝️ Turun ke Dermaga Kalimalang. Sepeda terparkir di dekat loket!', 2.2);
+    },
     onEasterEggSpot: (kind, label, foundCount, total, firstTime) => {
       audio.playEasterEggSound(kind);
       const icon = kind === 'bigfoot' ? '🦶' : '👻';
@@ -1764,7 +1814,9 @@ function main(): void {
       streetEvents.updateParticles(dt);
 
       if (phase === 'racing') {
-        const roamInput = input.sample();
+        const roamInput = ticketModalOpen
+          ? { steer: 0, pedal: false, brake: false, sprint: false, hop: false, wheelie: false, bell: false }
+          : input.sample();
         freeRoamSim.step(roamInput, freeRoamWorld, freeRoamCallbacks, dt);
         audio.updateRace(
           Math.abs(freeRoamSim.player.speed),
@@ -1807,7 +1859,24 @@ function main(): void {
       }
 
       roamPosTmp.set(freeRoamSim.x, freeRoamSim.y, freeRoamSim.z);
-      if (freeRoamSim.onFoot && freeRoamWalkerMesh) {
+      if (freeRoamSim.activeBoat) {
+        freeRoamPlayerMesh.setRiderVisible(false);
+        bikePosTmp.set(freeRoamSim.bikeX, freeRoamSim.bikeY, freeRoamSim.bikeZ);
+        freeRoamPlayerMesh.updateWorld(freeRoamSim.player, bikePosTmp, freeRoamSim.bikeYaw, 0);
+        if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
+        freeRoamWorld.updatePlayerBoat(
+          freeRoamSim.activeBoat,
+          selectedCyclist,
+          freeRoamSim.x,
+          freeRoamSim.y,
+          freeRoamSim.z,
+          freeRoamSim.yaw,
+          freeRoamSim.boatRoll,
+          freeRoamSim.player.speed,
+          elapsed
+        );
+      } else if (freeRoamSim.onFoot && freeRoamWalkerMesh) {
+        freeRoamWorld.hidePlayerBoat();
         freeRoamPlayerMesh.setRiderVisible(false);
         bikePosTmp.set(freeRoamSim.bikeX, freeRoamSim.bikeY, freeRoamSim.bikeZ);
         freeRoamPlayerMesh.updateWorld(freeRoamSim.player, bikePosTmp, freeRoamSim.bikeYaw, 0);
@@ -1821,6 +1890,7 @@ function main(): void {
           freeRoamSim.poseTimer > 0
         );
       } else {
+        freeRoamWorld.hidePlayerBoat();
         freeRoamPlayerMesh.setRiderVisible(true);
         if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
         freeRoamPlayerMesh.updateWorld(
@@ -1854,8 +1924,8 @@ function main(): void {
       } else if (cameraMode === 'helmet') {
         desiredCamPos
           .copy(roamPosTmp)
-          .addScaledVector(roamFwdTmp, freeRoamSim.onFoot ? 0.25 : 0.55)
-          .addScaledVector(worldUpVec, freeRoamSim.onFoot ? 1.68 : 1.62);
+          .addScaledVector(roamFwdTmp, freeRoamSim.activeBoat ? 1.2 : freeRoamSim.onFoot ? 0.25 : 0.55)
+          .addScaledVector(worldUpVec, freeRoamSim.activeBoat ? 1.85 : freeRoamSim.onFoot ? 1.68 : 1.62);
         desiredTarget
           .copy(roamPosTmp)
           .addScaledVector(roamFwdTmp, 28)
@@ -1864,20 +1934,33 @@ function main(): void {
         camera.lookAt(desiredTarget);
         camera.rotateZ(-freeRoamSim.player.lean * 0.3);
       } else {
-        const backDist = freeRoamSim.onFoot
+        const isBanana = freeRoamSim.activeBoat === 'banana';
+        const backDist = freeRoamSim.activeBoat
           ? cameraMode === 'low'
-            ? 2.6
-            : 4.8
-          : cameraMode === 'low'
-            ? 4.4
-            : 6.4;
-        const heightUp = freeRoamSim.onFoot
+            ? 5.5
+            : isBanana
+              ? 10.5
+              : 7.2
+          : freeRoamSim.onFoot
+            ? cameraMode === 'low'
+              ? 2.6
+              : 4.8
+            : cameraMode === 'low'
+              ? 4.4
+              : 6.4;
+        const heightUp = freeRoamSim.activeBoat
           ? cameraMode === 'low'
-            ? 1.45
-            : 2.35
-          : cameraMode === 'low'
-            ? 1.55
-            : 2.95;
+            ? 2.0
+            : isBanana
+              ? 3.8
+              : 2.8
+          : freeRoamSim.onFoot
+            ? cameraMode === 'low'
+              ? 1.45
+              : 2.35
+            : cameraMode === 'low'
+              ? 1.55
+              : 2.95;
         desiredCamPos
           .copy(roamPosTmp)
           .addScaledVector(roamFwdTmp, -backDist)
