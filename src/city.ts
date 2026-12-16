@@ -6,6 +6,7 @@ import {
   buildInstancedPolyModel,
   instantiatePolyCharacter,
   loadPolyAsset,
+  POLY_BUILDINGS,
   POLY_TREES,
   PolyInstanceTransform,
 } from './polyMollyAssets';
@@ -82,6 +83,81 @@ function createRukoFacadeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export function buildHorizonHillsRing(
+  parent: THREE.Object3D,
+  centerX = 0,
+  centerZ = 0,
+  innerR = 740,
+  outerR = 980
+): void {
+  const segs = 128;
+  const midR = innerR + (outerR - innerR) * 0.48;
+  const radii = [innerR, midR, outerR];
+
+  const verts: number[] = [];
+  const colors: number[] = [];
+  const idx: number[] = [];
+  const cBase = new THREE.Color('#4a6447');
+  const cMid = new THREE.Color('#5a7268');
+  const cPeak = new THREE.Color('#738998');
+  const tmpCol = new THREE.Color();
+
+  for (let s = 0; s <= segs; s++) {
+    const ang = (s / segs) * Math.PI * 2;
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+
+    // Southern horizon (z > 0 -> sin > 0) rises into Gunung Salak / Gede-Pangrango / Jonggol ridges
+    const southBias = Math.max(0, sin);
+    const southRidge =
+      Math.pow(southBias, 1.35) *
+      (42 + 22 * Math.sin(ang * 3 - 0.7) + 14 * Math.cos(ang * 7 + 1.2));
+    const lowland =
+      22 +
+      9 * Math.sin(ang * 4 + 0.4) +
+      6 * Math.cos(ang * 9 - 0.9) +
+      4 * Math.sin(ang * 15 + 0.3);
+    const peakH = THREE.MathUtils.clamp(lowland + southRidge, 16, 106);
+
+    for (let r = 0; r < 3; r++) {
+      const rad = radii[r];
+      const y = r === 1 ? peakH : -2.0;
+      verts.push(centerX + cos * rad, y, centerZ + sin * rad);
+
+      if (r === 1) {
+        const t = THREE.MathUtils.clamp((peakH - 20) / 80, 0, 1);
+        tmpCol.copy(cMid).lerp(cPeak, t);
+      } else {
+        tmpCol.copy(cBase);
+      }
+      colors.push(tmpCol.r, tmpCol.g, tmpCol.b);
+    }
+
+    if (s < segs) {
+      const a = s * 3;
+      const b = (s + 1) * 3;
+      idx.push(a + 0, a + 1, b + 0, a + 1, b + 1, b + 0);
+      idx.push(a + 1, a + 2, b + 1, a + 2, b + 2, b + 1);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0.0,
+    fog: true,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  parent.add(mesh);
+}
+
 export interface CityEnvironment {
   skyMat: THREE.ShaderMaterial;
   skyDome: THREE.Mesh;
@@ -91,7 +167,7 @@ export interface CityEnvironment {
 export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironment {
   // 1. Crisp Indonesian Morning Sky Dome
   const skyMat = createCitySkyMaterial();
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1050, 28, 16), skyMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1400, 28, 16), skyMat);
   skyDome.frustumCulled = false;
   scene.add(skyDome);
 
@@ -425,6 +501,13 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     polyActors
   );
   const lrtTrain = buildRaceLRT(scene);
+  buildRaceOutskirts(
+    scene,
+    track,
+    isClearOfRoad,
+    isClearOfShops
+  );
+  buildHorizonHillsRing(scene, 210, 60, 740, 980);
 
   // 6. Merah-Putih Indonesian Street Flags along Sudirman Ave
   const flagCount = 24;
@@ -998,11 +1081,11 @@ function buildCafeAndHalteCrowds(
 
 function buildRaceLRT(scene: THREE.Object3D): { group: THREE.Group; pos: number; dir: 1 | -1 } {
   const viaductMat = new THREE.MeshStandardMaterial({ color: 0xb6bec8, roughness: 0.7 });
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(1000, 1.4, 7.2), viaductMat);
-  deck.position.set(150, 22.0, -150);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(1800, 1.4, 7.2), viaductMat);
+  deck.position.set(210, 22.0, -150);
   scene.add(deck);
 
-  for (let px = -300; px <= 600; px += 90) {
+  for (let px = -660; px <= 1060; px += 90) {
     if (Math.abs(px) < 40) continue;
     const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 22, 2.2), viaductMat);
     pillar.position.set(px, 11, -150);
@@ -1027,4 +1110,79 @@ function buildRaceLRT(scene: THREE.Object3D): { group: THREE.Group; pos: number;
   }
   scene.add(train);
   return { group: train, pos: -200, dir: 1 };
+}
+
+function buildRaceOutskirts(
+  scene: THREE.Object3D,
+  track: CityTrack,
+  isClearOfRoad: (x: number, z: number, minClearance: number) => boolean,
+  isClearOfShops: (x: number, z: number, extraRadius: number) => boolean
+): void {
+  const houseModels = [
+    POLY_BUILDINGS.capeCod,
+    POLY_BUILDINGS.cottage,
+    POLY_BUILDINGS.craftsman,
+    POLY_BUILDINGS.splitLevel,
+  ];
+  const houseBuckets: PolyInstanceTransform[][] = [[], [], [], []];
+  const outerTrees: PolyInstanceTransform[] = [];
+  const outerPalms: PolyInstanceTransform[] = [];
+  const outerCoconuts: PolyInstanceTransform[] = [];
+
+  let seed = 442917;
+  const rand = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const cx = 210;
+  const cz = 60;
+
+  // 1. Outer suburban housing ring (380-480m from circuit center)
+  for (let i = 0; i < 64; i++) {
+    const ang = (i / 64) * Math.PI * 2 + (rand() - 0.5) * 0.04;
+    const dist = 385 + (i % 3) * 32 + rand() * 14;
+    const hx = cx + Math.cos(ang) * dist;
+    const hz = cz + Math.sin(ang) * dist;
+    if (Math.abs(hz + 150) < 18) continue;
+    if (!isClearOfRoad(hx, hz, 36) || !isClearOfShops(hx, hz, 16) || !track.isClearOfShortcuts(hx, hz, 18)) continue;
+
+    const bucket = i % houseModels.length;
+    const scale = bucket === 1 ? 1.15 : 1.0;
+    houseBuckets[bucket].push({
+      x: hx,
+      y: -0.35,
+      z: hz,
+      rotY: Math.atan2(cx - hx, cz - hz),
+      scale,
+    });
+  }
+
+  for (let b = 0; b < houseModels.length; b++) {
+    buildInstancedPolyModel(houseModels[b], houseBuckets[b], scene);
+  }
+
+  // 2. Perimeter greenbelt treeline (450-620m from circuit center)
+  for (let i = 0; i < 150; i++) {
+    const ang = (i / 150) * Math.PI * 2 + (rand() - 0.5) * 0.06;
+    const dist = 450 + rand() * 170;
+    const tx = cx + Math.cos(ang) * dist;
+    const tz = cz + Math.sin(ang) * dist;
+    if (Math.abs(tz + 150) < 18) continue;
+    if (!isClearOfRoad(tx, tz, 28) || !isClearOfShops(tx, tz, 12) || !track.isClearOfShortcuts(tx, tz, 14)) continue;
+
+    const rotY = rand() * Math.PI * 2;
+    const roll = rand();
+    if (roll < 0.68) {
+      outerTrees.push({ x: tx, y: -0.35, z: tz, rotY, scale: 1.35 + rand() * 0.6 });
+    } else if (roll < 0.84) {
+      outerPalms.push({ x: tx, y: -0.35, z: tz, rotY, scale: 1.0 + rand() * 0.35 });
+    } else {
+      outerCoconuts.push({ x: tx, y: -0.35, z: tz, rotY, scale: 1.0 + rand() * 0.35 });
+    }
+  }
+
+  buildInstancedPolyModel(POLY_TREES.tree, outerTrees, scene);
+  buildInstancedPolyModel(POLY_TREES.palm, outerPalms, scene);
+  buildInstancedPolyModel(POLY_TREES.coconutPalm, outerCoconuts, scene);
 }

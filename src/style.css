@@ -31,6 +31,13 @@ a {
   touch-action: manipulation;
 }
 
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: auto;
+}
+
 html,
 body {
   width: 100%;
@@ -624,8 +631,21 @@ canvas#game {
   right: max(14px, env(safe-area-inset-right));
   bottom: max(14px, env(safe-area-inset-bottom));
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
   pointer-events: auto;
+}
+
+.touch-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+#touch button[hidden] {
+  display: none;
 }
 
 #touch button {
@@ -740,7 +760,10 @@ canvas#game {
   width: min(356px, 46vw);
   max-height: 92dvh;
   overflow-y: auto;
-  padding: 1.15rem 1.25rem;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 1.15rem 1.25rem 0.9rem;
   border-radius: 10px;
   border: 1px solid var(--border);
   border-top: 3px solid var(--red);
@@ -749,6 +772,11 @@ canvas#game {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+}
+
+.garage-card > *,
+.modal-card > * {
+  flex-shrink: 0;
 }
 
 .garage-head h2 {
@@ -953,6 +981,9 @@ canvas#game {
   gap: 5px;
   max-height: 132px;
   overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 2px 0;
 }
 
@@ -1170,7 +1201,8 @@ canvas#game {
   font-size: 0.76rem;
   line-height: 1.4;
   color: var(--fg-dim);
-  min-height: 2.2em;
+  min-height: auto;
+  overflow-wrap: break-word;
 }
 
 .stat-bars {
@@ -1205,9 +1237,14 @@ canvas#game {
 }
 
 .garage-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: flex;
   gap: 8px;
-  margin-top: 0.2rem;
+  margin-top: auto;
+  padding-top: 8px;
+  background: linear-gradient(180deg, rgba(15, 18, 25, 0) 0%, rgba(15, 18, 25, 0.96) 28%);
 }
 
 .garage-actions .btn-primary {
@@ -1454,6 +1491,9 @@ canvas#game {
   width: min(460px, 92vw);
   max-height: 90dvh;
   overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 1.4rem;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -1546,6 +1586,7 @@ canvas#game {
 
 .modal-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
   margin-top: 0.4rem;
@@ -1558,15 +1599,34 @@ canvas#game {
   #help {
     display: none;
   }
+  .title-hero {
+    padding: 0.75rem 1rem;
+    gap: 0.65rem;
+  }
+  .title-logo {
+    width: clamp(52px, 14dvh, 76px);
+    height: clamp(52px, 14dvh, 76px);
+  }
+  .title-hero h1 {
+    font-size: clamp(1.75rem, 6vw, 2.8rem);
+  }
+  .hero-actions {
+    gap: 8px;
+  }
+  .btn-primary,
+  .btn-secondary {
+    padding: 9px 18px;
+    font-size: 0.84rem;
+  }
   .hud-top-left {
     top: max(8px, env(safe-area-inset-top));
     left: max(10px, env(safe-area-inset-left));
     gap: 5px;
   }
   .hud-brand {
-    padding: 5px 9px;
-    gap: 7px;
-    max-width: 34vw;
+    padding: 5px 8px;
+    gap: 6px;
+    max-width: 31vw;
   }
   .hud-logo {
     width: 24px;
@@ -1582,14 +1642,14 @@ canvas#game {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 24vw;
+    max-width: 22vw;
   }
   #lap-label {
     font-size: 0.58rem;
   }
   .hud-top-center {
     top: max(8px, env(safe-area-inset-top));
-    padding: 4px 12px;
+    padding: 4px 10px;
     gap: 3px;
   }
   #pos-rank {
@@ -1611,22 +1671,43 @@ canvas#game {
     gap: 5px;
   }
   .hud-actions button {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
   }
   .hud-actions svg {
     width: 14px;
     height: 14px;
   }
   .minimap-box {
-    width: 66px;
-    height: 66px;
+    width: 62px;
+    height: 62px;
     padding: 4px;
   }
+  #roam-compass {
+    max-width: 136px;
+    font-size: 0.56rem;
+    padding: 3px 7px;
+    gap: 4px;
+  }
+  #roam-challenge-banner {
+    top: calc(max(8px, env(safe-area-inset-top)) + 44px);
+    padding: 4px 10px;
+    gap: 6px;
+    font-size: 0.62rem;
+  }
+  #challenge-timer {
+    font-size: 0.76rem;
+  }
+  #challenge-meta {
+    font-size: 0.56rem;
+  }
   #toast {
-    top: 56px;
-    padding: 4px 12px;
-    font-size: 0.74rem;
+    top: calc(max(8px, env(safe-area-inset-top)) + 74px);
+    max-width: 80vw;
+    white-space: normal;
+    text-align: center;
+    padding: 4px 10px;
+    font-size: 0.72rem;
   }
   #countdown {
     font-size: clamp(3rem, 10vw, 4.4rem);
@@ -1641,17 +1722,35 @@ canvas#game {
     bottom: max(8px, env(safe-area-inset-bottom));
     gap: 6px;
   }
-  #touch button {
-    height: 42px;
-    min-width: 40px;
-    padding: 0 7px;
-    font-size: 0.68rem;
+  .touch-left button {
+    height: 48px;
+    min-width: 54px;
+    padding: 0 10px;
+    font-size: 0.78rem;
+  }
+  .touch-row-main button {
+    height: 46px;
+    min-width: 56px;
+    padding: 0 10px;
+    font-size: 0.74rem;
+  }
+  .touch-row-sub button {
+    height: 36px;
+    min-width: 44px;
+    padding: 0 8px;
+    font-size: 0.66rem;
   }
   .hud-dash {
     left: max(10px, env(safe-area-inset-left));
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 52px);
-    padding: 5px 9px;
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 58px);
+    padding: 5px 8px;
     gap: 4px;
+  }
+  #roam-combo {
+    left: max(10px, env(safe-area-inset-left));
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 114px);
+    padding: 4px 8px;
+    font-size: 0.75rem;
   }
   .telemetry-row {
     gap: 10px;
@@ -1669,8 +1768,16 @@ canvas#game {
   }
   .hud-timer {
     right: max(10px, env(safe-area-inset-right));
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 52px);
-    padding: 5px 9px;
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 96px);
+    padding: 4px 8px;
+  }
+  #roam-prompt {
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 98px);
+    max-width: 48vw;
+    white-space: normal;
+    text-align: center;
+    padding: 4px 9px;
+    font-size: 0.62rem;
   }
   #timer {
     font-size: 0.96rem;
@@ -1679,16 +1786,45 @@ canvas#game {
     font-size: 0.56rem;
   }
   .garage-card {
-    width: min(320px, 50vw);
-    padding: 0.75rem 0.9rem;
-    gap: 0.45rem;
+    width: min(356px, 54vw);
+    max-height: 92dvh;
+    padding: 0.8rem 0.9rem;
+    gap: 0.5rem;
   }
   .garage-head h2 {
     font-size: 1.15rem;
   }
-  #bike-desc {
+  .garage-head p {
     font-size: 0.68rem;
-    min-height: 0;
+  }
+  #bike-desc {
+    font-size: 0.7rem;
+    line-height: 1.38;
+    min-height: auto;
+  }
+  .garage-subhead {
+    font-size: 0.6rem;
+    margin-top: 2px;
+  }
+  #cyclist-picker,
+  #quality-picker {
+    gap: 4px;
+  }
+  .cyclist-opt,
+  .quality-opt {
+    padding: 5px 3px;
+  }
+  .cyclist-opt strong,
+  .quality-opt strong {
+    font-size: 0.68rem;
+  }
+  .cyclist-opt span,
+  .quality-opt span {
+    font-size: 0.52rem;
+  }
+  .mp-input {
+    font-size: 16px;
+    padding: 6px 8px;
   }
   .stat-row {
     font-size: 0.58rem;
@@ -1700,8 +1836,56 @@ canvas#game {
     font-size: 0.82rem;
   }
   #hud-room-badge {
-    padding: 3px 7px;
-    gap: 5px;
-    font-size: 0.56rem;
+    max-width: 34vw;
+    flex-wrap: wrap;
+    padding: 3px 6px;
+    gap: 4px;
+    font-size: 0.54rem;
+  }
+  .modal-card {
+    padding: 1rem;
+    gap: 0.65rem;
+    max-height: 92dvh;
+  }
+  .modal-card h2 {
+    font-size: 1.25rem;
+  }
+  .info-block ul {
+    font-size: 0.72rem;
+    gap: 4px;
+  }
+  .strava-stat strong {
+    font-size: 0.78rem;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) and (min-width: 560px), (max-height: 500px) and (min-width: 560px) {
+  .info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  #garage {
+    justify-content: center;
+    padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+    background: rgba(8, 10, 15, 0.74);
+  }
+  .garage-card {
+    width: min(390px, 94vw);
+    max-height: 92dvh;
+  }
+  .info-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 360px) {
+  #cyclist-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #quality-picker {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

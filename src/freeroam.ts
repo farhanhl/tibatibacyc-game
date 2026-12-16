@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildHorizonHillsRing } from './city';
 import { CyclistMesh } from './cyclist';
 import {
   ALL_POLY_CHARACTER_PATHS,
@@ -820,6 +821,18 @@ export class FreeRoamWorld {
     ground.position.y = -0.35;
     this.group.add(ground);
 
+    // Subtle urban ground apron beneath city blocks (east of Hutan Kota)
+    const urbanApronGeo = new THREE.PlaneGeometry(690, 765);
+    urbanApronGeo.rotateX(-Math.PI / 2);
+    const urbanApronMat = new THREE.MeshStandardMaterial({
+      color: 0x727870,
+      roughness: 0.94,
+      metalness: 0.02,
+    });
+    const urbanApron = new THREE.Mesh(urbanApronGeo, urbanApronMat);
+    urbanApron.position.set(50, -0.32, 22);
+    this.group.add(urbanApron);
+
     const baseRoadTex = makeAsphaltRoadTexture();
     this.roadMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -903,6 +916,7 @@ export class FreeRoamWorld {
     this.buildBekasiIndonesiaCulture();
     this.buildDenseBekasiStreetscape();
     this.buildHutanKotaGravel();
+    this.buildCityOutskirts();
     this.buildRppjGantries();
     this.buildTrafficLights();
     this.buildPolesAndWires();
@@ -993,15 +1007,15 @@ export class FreeRoamWorld {
     sidewalkMat: THREE.ShaderMaterial,
     conblockMat: THREE.MeshStandardMaterial
   ): void {
-    this.addRoadStrip(-217, 0.04, -280, 16, 346, 'x', baseRoadTex);
-    this.addRoadStrip(217, 0.04, -280, 16, 346, 'x', baseRoadTex);
-    this.addRoadStrip(49, 0.04, 0, 16, 682, 'x', baseRoadTex);
-    this.addRoadStrip(0, 0.04, 260, 16, 780, 'x', baseRoadTex);
+    this.addRoadStrip(-402, 0.04, -280, 16, 716, 'x', baseRoadTex);
+    this.addRoadStrip(402, 0.04, -280, 16, 716, 'x', baseRoadTex);
+    this.addRoadStrip(234, 0.04, 0, 16, 1052, 'x', baseRoadTex);
+    this.addRoadStrip(0, 0.04, 260, 16, 1520, 'x', baseRoadTex);
 
-    this.addRoadStrip(-280, 0.045, -44, 16, 632, 'z', baseRoadTex);
-    this.addRoadStrip(280, 0.045, -44, 16, 632, 'z', baseRoadTex);
+    this.addRoadStrip(-280, 0.045, -224, 16, 992, 'z', baseRoadTex);
+    this.addRoadStrip(280, 0.045, -224, 16, 992, 'z', baseRoadTex);
     this.addRoadStrip(0, 0.045, 18, 16, 512, 'z', baseRoadTex);
-    this.addRoadStrip(0, 0.045, -342, 16, 40, 'z', baseRoadTex);
+    this.addRoadStrip(0, 0.045, -521, 16, 398, 'z', baseRoadTex);
 
     const plazaGeo = new THREE.PlaneGeometry(20, 20);
     plazaGeo.rotateX(-Math.PI / 2);
@@ -1067,11 +1081,11 @@ export class FreeRoamWorld {
           addSpan(140, sz, 255.6, 4.2);
         }
 
-        // Outer ends (west of -280 only outside Hutan Kota, and east of +280)
+        // Outer ends terminated cleanly at city-limit portals
         if (zRoad !== 0) {
-          addSpan(-341.1, sz, 97.8, 4.2);
+          addSpan(-336.1, sz, 87.8, 4.2);
         }
-        addSpan(341.1, sz, 97.8, 4.2);
+        addSpan(331.1, sz, 77.8, 4.2);
       }
     }
 
@@ -1091,20 +1105,20 @@ export class FreeRoamWorld {
           }
           // North outer-end NS sidewalks beyond Bundaran
           const zBot = -280 - bundSeam;
-          addSpan(sx, (-362.0 + zBot) * 0.5, 4.2, zBot + 362.0);
+          addSpan(sx, (-342.0 + zBot) * 0.5, 4.2, zBot + 342.0);
         } else if (xRoad === 280 && sSide === -1) {
           // Gang Harapan entrance on West side of Jl. Harapan Indah
           addSpan(sx, -205.9, 4.2, 123.8);
           addSpan(sx, -74.1, 4.2, 123.8);
-          addSpan(sx, -326.1, 4.2, 67.8);
+          addSpan(sx, -317.1, 4.2, 49.8);
         } else if (xRoad === -280 && sSide === -1) {
           // Leave opening for Hutan Kota North connector at z = -140 (+/- 7m)
           addSpan(sx, -207.4, 4.2, 120.8);
           addSpan(sx, -72.6, 4.2, 120.8);
-          addSpan(sx, -326.1, 4.2, 67.8);
+          addSpan(sx, -317.1, 4.2, 49.8);
         } else {
           addSpan(sx, -140, 4.2, 255.6);
-          addSpan(sx, -326.1, 4.2, 67.8);
+          addSpan(sx, -317.1, 4.2, 49.8);
         }
 
         // South block (z in [12.2, 247.8])
@@ -1189,6 +1203,17 @@ export class FreeRoamWorld {
     const wf = new THREE.Mesh(wfGeo, wfMat);
     wf.position.set(0, 0.06, 342);
     this.group.add(wf);
+
+    // Cap both ends of South Kalimalang Waterfront with concrete bollard rows
+    const wfBolGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.9, 8);
+    const wfBolMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
+    for (const bx of [-340, 340]) {
+      for (const bz of [337.8, 340.6, 343.4, 346.2]) {
+        const bol = new THREE.Mesh(wfBolGeo, wfBolMat);
+        bol.position.set(bx, 0.45, bz);
+        this.group.add(bol);
+      }
+    }
   }
 
   private buildBundaranPiramida(baseRoadTex: THREE.CanvasTexture): void {
@@ -1356,7 +1381,7 @@ export class FreeRoamWorld {
     baseRoadTex: THREE.CanvasTexture,
     conblockMat: THREE.MeshStandardMaterial
   ): void {
-    const waterGeo = new THREE.PlaneGeometry(880, 40.4);
+    const waterGeo = new THREE.PlaneGeometry(1840, 40.4);
     waterGeo.rotateX(-Math.PI / 2);
     const water = new THREE.Mesh(waterGeo, this.waterMat);
     water.position.set(0, -0.16, 305);
@@ -1365,10 +1390,10 @@ export class FreeRoamWorld {
     const bankMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ae, roughness: 0.85 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.6 });
     const spans: Array<[number, number]> = [
-      [-430, -289],
+      [-910, -289],
       [-271, -9],
       [9, 271],
-      [289, 430],
+      [289, 910],
     ];
     for (const [x1, x2] of spans) {
       const len = x2 - x1;
@@ -1822,12 +1847,12 @@ export class FreeRoamWorld {
   private buildLRTJabodebek(): void {
     // Elevated LRT Jabodebek Viaduct along z = +234, y = 14.5m (clears 8.5m Flyover at x = +140)
     const viaductMat = new THREE.MeshStandardMaterial({ color: 0xb6bec8, roughness: 0.7 });
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(880, 1.4, 7.6), viaductMat);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1840, 1.4, 7.6), viaductMat);
     deck.position.set(0, 14.5, 234);
     this.group.add(deck);
 
-    // Support pillars skipping road crossings (-280, 0, +140, +280)
-    for (const px of [-360, -210, -70, 70, 210, 360]) {
+    // Support pillars skipping road crossings (-280, 0, +140, +280) and extending to horizon
+    for (const px of [-840, -750, -660, -570, -480, -360, -210, -70, 70, 210, 360, 450, 540, 630, 720, 810]) {
       const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 15.0, 2.4), viaductMat);
       pillar.position.set(px, 7.0, 234);
       this.group.add(pillar);
@@ -2466,21 +2491,21 @@ export class FreeRoamWorld {
       });
     }
 
-    // 3. PERLINTASAN SEBIDANG & KRL COMMUTER LINE BEKASI (z = -212)
+    // 3. PERLINTASAN SEBIDANG, STASIUN TERMINUS & KRL COMMUTER LINE BEKASI (z = -212)
     {
       const kz = -212;
       const bed = new THREE.Mesh(
-        new THREE.BoxGeometry(630, 0.08, 4.6),
+        new THREE.BoxGeometry(1095, 0.08, 4.6),
         new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.96 })
       );
-      bed.position.set(45, 0.04, kz);
+      bed.position.set(292.5, 0.04, kz);
       this.group.add(bed);
 
       const sleeperGeo = new THREE.BoxGeometry(0.32, 0.1, 2.8);
-      const sleeperInst = new THREE.InstancedMesh(sleeperGeo, woodMat, 260);
+      const sleeperInst = new THREE.InstancedMesh(sleeperGeo, woodMat, 456);
       sleeperInst.frustumCulled = false;
-      for (let i = 0; i < 260; i++) {
-        this.dummy.position.set(-265 + i * 2.4, 0.06, kz);
+      for (let i = 0; i < 456; i++) {
+        this.dummy.position.set(-254 + i * 2.4, 0.06, kz);
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();
@@ -2489,12 +2514,41 @@ export class FreeRoamWorld {
       sleeperInst.instanceMatrix.needsUpdate = true;
       this.group.add(sleeperInst);
 
-      const railGeo = new THREE.BoxGeometry(630, 0.09, 0.12);
+      const railGeo = new THREE.BoxGeometry(1095, 0.09, 0.12);
       for (const rz of [-0.72, 0.72]) {
         const rail = new THREE.Mesh(railGeo, darkSteelMat);
-        rail.position.set(45, 0.1, kz + rz);
+        rail.position.set(292.5, 0.1, kz + rz);
         this.group.add(rail);
       }
+
+      // Buffer stop + compact Stasiun KRL Bekasi terminus at western end
+      const bufBlock = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.35, 3.2), yellowMat);
+      bufBlock.position.set(-255, 0.7, kz);
+      const bufFace = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.95, 2.8), redMat);
+      bufFace.position.set(-254.1, 0.85, kz);
+      const krlPlat = new THREE.Mesh(
+        new THREE.BoxGeometry(56, 0.95, 5.2),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.78 })
+      );
+      krlPlat.position.set(-224, 0.48, kz - 6.0);
+      const krlCanopy = new THREE.Mesh(
+        new THREE.BoxGeometry(54, 0.35, 5.6),
+        redMat
+      );
+      krlCanopy.position.set(-224, 4.4, kz - 6.0);
+      const krlSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(16, 1.8),
+        new THREE.MeshBasicMaterial({
+          map: makeSignTexture('STASIUN KRL BEKASI', 'COMMUTER LINE · JALUR 1', '#111827', '#ffffff', '#ef4444'),
+        })
+      );
+      krlSign.position.set(-224, 3.55, kz - 3.15);
+      for (const px of [-246, -231, -216, -201]) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 3.6, 6), darkSteelMat);
+        col.position.set(px, 2.6, kz - 6.0);
+        this.group.add(col);
+      }
+      this.group.add(bufBlock, bufFace, krlPlat, krlCanopy, krlSign);
 
       // 4-Car KRL Commuter Line Bekasi (Red-White-Yellow)
       const krlGroup = new THREE.Group();
@@ -2956,7 +3010,7 @@ export class FreeRoamWorld {
       const hx = -195;
       const hz = -242;
       const hPlot = new THREE.Group();
-      hPlot.position.set(hx, 0, hz);
+      hPlot.position.set(hx, -0.32, hz);
       hPlot.rotation.y = Math.PI;
       const hSign = new THREE.Mesh(
         new THREE.PlaneGeometry(14, 2.4),
@@ -3319,40 +3373,34 @@ export class FreeRoamWorld {
     if (roofInst.instanceColor) roofInst.instanceColor.needsUpdate = true;
     this.group.add(rukoInst, roofInst);
 
-    // 2. Textured Apartment & Office Skyline (Summarecon & Outer Bekasi)
+    // 2. Textured Apartment & Office Skyline (Inner-Block Urban Towers with Grounded Podiums)
     const bMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: makeGlassTowerTexture(),
       roughness: 0.35,
       metalness: 0.25,
     });
+    const podiumMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
     const capMat = new THREE.MeshStandardMaterial({ color: 0x3b475a, roughness: 0.6 });
-    const maxBldgs = 110;
+    const maxBldgs = 40;
     const bInst = new THREE.InstancedMesh(rukoGeo, bMat, maxBldgs);
+    const podiumInst = new THREE.InstancedMesh(rukoGeo, podiumMat, maxBldgs);
     const capInst = new THREE.InstancedMesh(rukoGeo, capMat, maxBldgs);
     bInst.frustumCulled = false;
+    podiumInst.frustumCulled = false;
     capInst.frustumCulled = false;
 
     let bIdx = 0;
-    // Inner block towers + outer skyline ring
-    for (let i = 0; i < 140 && bIdx < maxBldgs; i++) {
-      let bx: number;
-      let bz: number;
-      if (i < 40) {
-        bx = -310 + (i % 8) * 88 + (rand() - 0.5) * 16;
-        bz = -310 + Math.floor(i / 8) * 145 + (rand() - 0.5) * 16;
-      } else {
-        const ang = ((i - 40) / 100) * Math.PI * 2;
-        const dist = 335 + rand() * 85;
-        bx = Math.cos(ang) * dist;
-        bz = Math.sin(ang) * dist;
-      }
+    for (let i = 0; i < 40 && bIdx < maxBldgs; i++) {
+      const bx = -245 + (i % 7) * 82 + (rand() - 0.5) * 10;
+      const bz = -245 + Math.floor(i / 7) * 96 + (rand() - 0.5) * 10;
+      if (bx < -255 || bx > 255 || bz < -255 || bz > 235) continue;
       if (!this.isClearOfLayout(bx, bz, 14)) continue;
       if (!isClearOfRukos(bx, bz, 13)) continue;
 
-      const w = 16 + rand() * 16;
-      const d = 16 + rand() * 16;
-      const h = 28 + rand() * 72;
+      const w = 16 + rand() * 14;
+      const d = 16 + rand() * 14;
+      const h = 24 + rand() * 30;
       let bestDist = Infinity;
       let towerYaw = 0;
       for (const rx of [-280, 0, 280]) {
@@ -3369,13 +3417,21 @@ export class FreeRoamWorld {
           towerYaw = rz > bz ? 0 : Math.PI;
         }
       }
+
+      const podH = 5.5;
+      this.dummy.position.set(bx, podH * 0.5 - 0.35, bz);
+      this.dummy.rotation.set(0, towerYaw, 0);
+      this.dummy.scale.set(w * 1.12, podH, d * 1.12);
+      this.dummy.updateMatrix();
+      podiumInst.setMatrixAt(bIdx, this.dummy.matrix);
+
       this.dummy.position.set(bx, h * 0.5 - 0.35, bz);
       this.dummy.rotation.set(0, towerYaw, 0);
       this.dummy.scale.set(w, h, d);
       this.dummy.updateMatrix();
       bInst.setMatrixAt(bIdx, this.dummy.matrix);
 
-      const capH = 2.5 + rand() * 4.0;
+      const capH = 2.5 + rand() * 3.5;
       this.dummy.position.set(bx, h - 0.35 + capH * 0.5, bz);
       this.dummy.scale.set(w * 0.65, capH, d * 0.65);
       this.dummy.updateMatrix();
@@ -3383,21 +3439,21 @@ export class FreeRoamWorld {
 
       tint.set(bz < -120 ? '#dce8f2' : '#d2dce8');
       bInst.setColorAt(bIdx, tint);
-      placedRukos.push({ x: bx, z: bz, r: Math.max(w, d) * 0.55 });
-      if (Math.abs(bx) < 375 && Math.abs(bz) < 355) {
-        const swapped = Math.abs(Math.sin(towerYaw)) > 0.5;
-        const halfX = (swapped ? d : w) * 0.5;
-        const halfZ = (swapped ? w : d) * 0.5;
-        this.aabbs.push({ minX: bx - halfX, maxX: bx + halfX, minZ: bz - halfZ, maxZ: bz + halfZ });
-      }
+      placedRukos.push({ x: bx, z: bz, r: Math.max(w, d) * 0.58 });
+      const swapped = Math.abs(Math.sin(towerYaw)) > 0.5;
+      const halfX = (swapped ? d : w) * 0.56;
+      const halfZ = (swapped ? w : d) * 0.56;
+      this.aabbs.push({ minX: bx - halfX, maxX: bx + halfX, minZ: bz - halfZ, maxZ: bz + halfZ });
       bIdx++;
     }
     bInst.count = bIdx;
+    podiumInst.count = bIdx;
     capInst.count = bIdx;
     bInst.instanceMatrix.needsUpdate = true;
+    podiumInst.instanceMatrix.needsUpdate = true;
     capInst.instanceMatrix.needsUpdate = true;
     if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
-    this.group.add(bInst, capInst);
+    this.group.add(podiumInst, bInst, capInst);
 
     // 3. Lush Boulevard & Riverside Trees (PolyMolly instanced trees & palms)
     const maxTrees = 180;
@@ -4286,6 +4342,390 @@ export class FreeRoamWorld {
     buildKuntilanak();
   }
 
+  private buildCityOutskirts(): void {
+    const isClearOfOutskirts = (x: number, z: number, pad = 0): boolean => {
+      // Extended arterial roads
+      if (Math.abs(x) < 15 + pad) return false;
+      if (Math.abs(x + 280) < 15 + pad) return false;
+      if (Math.abs(x - 280) < 15 + pad) return false;
+      if (x > -296 - pad && Math.abs(z) < 15 + pad) return false;
+      if (Math.abs(z + 280) < 15 + pad) return false;
+      if (Math.abs(z - 260) < 15 + pad) return false;
+
+      // Bundaran Summarecon
+      if (Math.hypot(x, z + 280) < 54 + pad) return false;
+      // Kalimalang canal + waterfront
+      if (z > 274 - pad && z < 354 + pad) return false;
+      // Elevated LRT Jabodebek
+      if (Math.abs(z - 234) < 10 + pad) return false;
+      // KRL track
+      if (x > -265 - pad && Math.abs(z + 212) < 10 + pad) return false;
+      // GT Bekasi Barat
+      if (x > 322 - pad && x < 350 + pad && Math.abs(z) < 18 + pad) return false;
+      // Hero Malls
+      if (x > 62 - pad && x < 158 + pad && z > -368 - pad && z < -316 + pad) return false;
+      if (x > 88 - pad && x < 192 + pad && z > 362 - pad && z < 414 + pad) return false;
+      if (x > -188 - pad && x < -92 + pad && z > 362 - pad && z < 414 + pad) return false;
+      if (x > 174 - pad && x < 230 + pad && z > -75 - pad && z < -29 + pad) return false;
+      // Hutan Kota Gravel Park
+      if (x < -290 + pad && x > -475 - pad && z > -268 - pad && z < 248 + pad) return false;
+      return true;
+    };
+
+    // 1. "BATAS KOTA BEKASI" Overhead Portals & Roadblock Jersey Barriers
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.35 });
+    const barWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72 });
+    const barOrangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
+    const poleGeo = new THREE.BoxGeometry(0.55, 7.6, 0.55);
+    const beamGeo = new THREE.BoxGeometry(19.0, 0.9, 0.7);
+    const barrierGeo = new THREE.BoxGeometry(3.2, 1.05, 0.85);
+
+    const addBarrierRow = (bx: number, bz: number, yaw: number): void => {
+      const row = new THREE.Group();
+      row.position.set(bx, 0, bz);
+      row.rotation.y = yaw;
+      for (let i = 0; i < 4; i++) {
+        const b = new THREE.Mesh(barrierGeo, i % 2 === 0 ? barOrangeMat : barWhiteMat);
+        b.position.set(-5.4 + i * 3.6, 0.52, 0);
+        row.add(b);
+      }
+      this.group.add(row);
+      const isEW = Math.abs(Math.sin(yaw)) > 0.5;
+      const hx = isEW ? 0.9 : 7.6;
+      const hz = isEW ? 7.6 : 0.9;
+      this.aabbs.push({ minX: bx - hx, maxX: bx + hx, minZ: bz - hz, maxZ: bz + hz });
+    };
+
+    const portals: Array<{ x: number; z: number; yaw: number; sub: string }> = [
+      { x: 0, z: -344, yaw: 0, sub: 'ARAH TARUMAJAYA · MARUNDA' },
+      { x: -280, z: -344, yaw: 0, sub: 'ARAH HARAPAN INDAH · CAKUNG' },
+      { x: 280, z: -344, yaw: 0, sub: 'ARAH BABELAN · TAMBUN UTARA' },
+      { x: -382, z: -280, yaw: Math.PI * 0.5, sub: 'ARAH JAKARTA TIMUR · PULO GEBANG' },
+      { x: -382, z: 260, yaw: Math.PI * 0.5, sub: 'ARAH KALIMALANG · HALIM' },
+      { x: 372, z: -280, yaw: -Math.PI * 0.5, sub: 'ARAH TAMBUN · CIBITUNG' },
+      { x: 372, z: 260, yaw: -Math.PI * 0.5, sub: 'ARAH CIKARANG · KARAWANG' },
+    ];
+
+    for (const pt of portals) {
+      const grp = new THREE.Group();
+      grp.position.set(pt.x, 0, pt.z);
+      grp.rotation.y = pt.yaw;
+
+      const pL = new THREE.Mesh(poleGeo, steelMat);
+      pL.position.set(-9.2, 3.8, 0);
+      const pR = new THREE.Mesh(poleGeo, steelMat);
+      pR.position.set(9.2, 3.8, 0);
+      const beam = new THREE.Mesh(beamGeo, steelMat);
+      beam.position.set(0, 7.1, 0);
+
+      const signMat = new THREE.MeshBasicMaterial({
+        map: makeSignTexture('BATAS KOTA BEKASI', pt.sub, '#065f46', '#ffffff', '#facc15'),
+      });
+      const signF = new THREE.Mesh(new THREE.PlaneGeometry(16.4, 2.3), signMat);
+      signF.position.set(0, 6.9, 0.42);
+      const signB = new THREE.Mesh(new THREE.PlaneGeometry(16.4, 2.3), signMat);
+      signB.position.set(0, 6.9, -0.42);
+      signB.rotation.y = Math.PI;
+
+      grp.add(pL, pR, beam, signF, signB);
+      this.group.add(grp);
+      addBarrierRow(pt.x, pt.z, pt.yaw);
+    }
+    // Barrier behind GT Bekasi Barat (372, 0)
+    addBarrierRow(372, 0, -Math.PI * 0.5);
+
+    // 2. Perimeter Guardrails & Hutan Kota Wooden Reserve Fence (InstancedMesh)
+    const railTransforms: Array<{ x: number; y: number; z: number; yaw: number; len: number }> = [];
+    // North edge (z = -346)
+    for (let x = -370; x <= 365; x += 14) {
+      if (Math.abs(x) < 14 || Math.abs(x + 280) < 14 || Math.abs(x - 280) < 14) continue;
+      if (x > 60 && x < 160) continue;
+      railTransforms.push({ x, y: 0.45, z: -346, yaw: 0, len: 13.6 });
+    }
+    // East edge (x = 376)
+    for (let z = -336; z <= 350; z += 14) {
+      if (Math.abs(z + 280) < 14 || Math.abs(z) < 14 || Math.abs(z - 260) < 14) continue;
+      if (z > 274 && z < 352) continue;
+      railTransforms.push({ x: 376, y: 0.45, z, yaw: Math.PI * 0.5, len: 13.6 });
+    }
+    // South edge behind waterfront (z = 356)
+    for (let x = -370; x <= 365; x += 14) {
+      if (Math.abs(x - 140) < 52 || Math.abs(x + 140) < 48) continue;
+      railTransforms.push({ x, y: 0.45, z: 356, yaw: 0, len: 13.6 });
+    }
+
+    if (railTransforms.length > 0) {
+      const grGeo = new THREE.BoxGeometry(1, 0.85, 0.35);
+      const grMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.55, metalness: 0.35 });
+      const grInst = new THREE.InstancedMesh(grGeo, grMat, railTransforms.length);
+      grInst.frustumCulled = false;
+      railTransforms.forEach((rt, idx) => {
+        this.dummy.position.set(rt.x, rt.y, rt.z);
+        this.dummy.rotation.set(0, rt.yaw, 0);
+        this.dummy.scale.set(rt.len, 1, 1);
+        this.dummy.updateMatrix();
+        grInst.setMatrixAt(idx, this.dummy.matrix);
+      });
+      grInst.instanceMatrix.needsUpdate = true;
+      this.group.add(grInst);
+    }
+
+    // Hutan Kota rustic wooden reserve fence (x = -469, z = -263, z = 243)
+    const fenceSegs: Array<{ x: number; z: number; yaw: number }> = [];
+    for (let z = -256; z <= 236; z += 12) {
+      fenceSegs.push({ x: -469, z, yaw: Math.PI * 0.5 });
+    }
+    for (let x = -462; x <= -302; x += 12) {
+      if (Math.abs(x - getForestRiverX(-263)) > 11) fenceSegs.push({ x, z: -263, yaw: 0 });
+      if (Math.abs(x - getForestRiverX(243)) > 11) fenceSegs.push({ x, z: 243, yaw: 0 });
+    }
+    if (fenceSegs.length > 0) {
+      const fGeo = new THREE.BoxGeometry(11.4, 0.75, 0.22);
+      const fMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 });
+      const fInst = new THREE.InstancedMesh(fGeo, fMat, fenceSegs.length);
+      fInst.frustumCulled = false;
+      fenceSegs.forEach((fs, idx) => {
+        this.dummy.position.set(fs.x, 0.38, fs.z);
+        this.dummy.rotation.set(0, fs.yaw, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        fInst.setMatrixAt(idx, this.dummy.matrix);
+      });
+      fInst.instanceMatrix.needsUpdate = true;
+      this.group.add(fInst);
+    }
+
+    // 3. Organized Suburban Perumahan Clusters (Instanced PolyMolly Houses)
+    const houseModels = [
+      POLY_BUILDINGS.capeCod,
+      POLY_BUILDINGS.cottage,
+      POLY_BUILDINGS.craftsman,
+      POLY_BUILDINGS.splitLevel,
+    ];
+    const houseBuckets: PolyInstanceTransform[][] = [[], [], [], []];
+    let hCount = 0;
+
+    const addSuburbHouse = (hx: number, hz: number, rotY: number): void => {
+      if (!isClearOfOutskirts(hx, hz, 8)) return;
+      const bucket = hCount % houseModels.length;
+      houseBuckets[bucket].push({
+        x: hx,
+        y: -0.35,
+        z: hz,
+        rotY,
+        scale: bucket === 1 ? 1.15 : 1.0,
+      });
+      hCount++;
+    };
+
+    // North suburbs
+    for (let z = -435; z <= -365; z += 34) {
+      for (let x = -350; x <= 350; x += 26) {
+        addSuburbHouse(x, z, 0);
+      }
+    }
+    // East suburbs
+    for (let x = 394; x <= 468; x += 36) {
+      for (let z = -250; z <= 220; z += 26) {
+        addSuburbHouse(x, z, -Math.PI * 0.5);
+      }
+    }
+    // South Kalimalang suburbs
+    for (let z = 374; z <= 452; z += 36) {
+      for (let x = -350; x <= 350; x += 26) {
+        addSuburbHouse(x, z, Math.PI);
+      }
+    }
+    // NW & SW suburbs outside Hutan Kota
+    for (let x = -456; x <= -306; x += 26) {
+      for (const z of [-406, -372, -310]) addSuburbHouse(x, z, 0);
+      for (const z of [372, 408, 440]) addSuburbHouse(x, z, Math.PI);
+    }
+
+    for (let b = 0; b < houseModels.length; b++) {
+      buildInstancedPolyModel(houseModels[b], houseBuckets[b], this.group);
+    }
+
+    // 4. Bekasi Timur Industrial Warehouses & 3 Stepped Backdrop CBD Skyline Pockets
+    let seed = 884213;
+    const rand = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const whSpecs: Array<{ x: number; z: number; w: number; h: number; d: number; roofIdx: number }> = [];
+    for (let x = 492; x <= 592; x += 36) {
+      for (let z = -330; z <= 210; z += 32) {
+        if (!isClearOfOutskirts(x, z, 14)) continue;
+        whSpecs.push({
+          x: x + (rand() - 0.5) * 4,
+          z: z + (rand() - 0.5) * 4,
+          w: 22 + rand() * 10,
+          h: 8 + rand() * 5.5,
+          d: 16 + rand() * 8,
+          roofIdx: whSpecs.length % 2,
+        });
+      }
+    }
+    if (whSpecs.length > 0) {
+      const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+      const whWallMat = new THREE.MeshStandardMaterial({ color: 0xdde2e8, roughness: 0.82 });
+      const whRoofGeo = new THREE.ConeGeometry(0.75, 0.35, 4);
+      whRoofGeo.rotateY(Math.PI * 0.25);
+      const whRoofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
+
+      const whInst = new THREE.InstancedMesh(boxGeo, whWallMat, whSpecs.length);
+      const whRoofInst = new THREE.InstancedMesh(whRoofGeo, whRoofMat, whSpecs.length);
+      whInst.frustumCulled = false;
+      whRoofInst.frustumCulled = false;
+      const tint = new THREE.Color();
+      whSpecs.forEach((ws, idx) => {
+        this.dummy.position.set(ws.x, ws.h * 0.5 - 0.35, ws.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(ws.w, ws.h, ws.d);
+        this.dummy.updateMatrix();
+        whInst.setMatrixAt(idx, this.dummy.matrix);
+
+        const rH = 3.2;
+        this.dummy.position.set(ws.x, ws.h - 0.35 + 0.35 * rH * 0.5, ws.z);
+        this.dummy.scale.set(ws.w * 1.06, rH, ws.d * 1.06);
+        this.dummy.updateMatrix();
+        whRoofInst.setMatrixAt(idx, this.dummy.matrix);
+
+        tint.set(ws.roofIdx === 0 ? '#5b748f' : '#a8553a');
+        whRoofInst.setColorAt(idx, tint);
+      });
+      whInst.instanceMatrix.needsUpdate = true;
+      whRoofInst.instanceMatrix.needsUpdate = true;
+      if (whRoofInst.instanceColor) whRoofInst.instanceColor.needsUpdate = true;
+      this.group.add(whInst, whRoofInst);
+    }
+
+    // 3 Cohesive Stepped Backdrop CBD Skyline Clusters
+    const cbdSpecs: Array<{ x: number; z: number; w: number; h: number; d: number }> = [];
+    const addCbdPocket = (xMin: number, xMax: number, zMin: number, zMax: number): void => {
+      const cx = (xMin + xMax) * 0.5;
+      const cz = (zMin + zMax) * 0.5;
+      const span = Math.max(xMax - xMin, zMax - zMin) * 0.5 + 1;
+      for (let x = xMin; x <= xMax; x += 48) {
+        for (let z = zMin; z <= zMax; z += 48) {
+          if (!isClearOfOutskirts(x, z, 16)) continue;
+          const dCenter = Math.hypot(x - cx, z - cz) / span;
+          const h = THREE.MathUtils.clamp(62 - dCenter * 34 + (rand() - 0.5) * 10, 26, 64);
+          cbdSpecs.push({ x, z, w: 22 + rand() * 12, h, d: 22 + rand() * 12 });
+        }
+      }
+    };
+    addCbdPocket(-180, 240, -580, -478); // North Summarecon Backdrop
+    addCbdPocket(-220, 260, 480, 588);  // South Grand Kamala Backdrop
+    addCbdPocket(505, 610, -110, 155);  // East Bekasi Commercial Backdrop
+
+    if (cbdSpecs.length > 0) {
+      const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+      const bMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: makeGlassTowerTexture(),
+        roughness: 0.35,
+        metalness: 0.25,
+      });
+      const capMat = new THREE.MeshStandardMaterial({ color: 0x3b475a, roughness: 0.6 });
+      const bInst = new THREE.InstancedMesh(boxGeo, bMat, cbdSpecs.length);
+      const capInst = new THREE.InstancedMesh(boxGeo, capMat, cbdSpecs.length);
+      bInst.frustumCulled = false;
+      capInst.frustumCulled = false;
+      const tint = new THREE.Color();
+      cbdSpecs.forEach((cs, idx) => {
+        this.dummy.position.set(cs.x, cs.h * 0.5 - 0.35, cs.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(cs.w, cs.h, cs.d);
+        this.dummy.updateMatrix();
+        bInst.setMatrixAt(idx, this.dummy.matrix);
+
+        const capH = 3.0;
+        this.dummy.position.set(cs.x, cs.h - 0.35 + capH * 0.5, cs.z);
+        this.dummy.scale.set(cs.w * 0.65, capH, cs.d * 0.65);
+        this.dummy.updateMatrix();
+        capInst.setMatrixAt(idx, this.dummy.matrix);
+
+        tint.set(cs.z < 0 ? '#dce8f2' : '#d2dce8');
+        bInst.setColorAt(idx, tint);
+      });
+      bInst.instanceMatrix.needsUpdate = true;
+      capInst.instanceMatrix.needsUpdate = true;
+      if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
+      this.group.add(bInst, capInst);
+    }
+
+    // 5. Continuous Outer Greenbelt Treeline & Deep West Forest Backdrop
+    const bermGeo = new THREE.PlaneGeometry(150, 560, 16, 48);
+    bermGeo.rotateX(-Math.PI / 2);
+    bermGeo.translate(-545, 0, -10);
+    const bermPos = bermGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < bermPos.count; i++) {
+      const bx = bermPos.getX(i);
+      const bz = bermPos.getZ(i);
+      const edgeT = THREE.MathUtils.clamp((-472 - bx) / 55, 0, 1);
+      const zFade = THREE.MathUtils.clamp(1 - Math.abs(bz + 10) / 280, 0, 1);
+      const bump = 1.8 + Math.sin(bz * 0.04) * 0.9 + Math.cos(bx * 0.05) * 0.7;
+      bermPos.setY(i, -0.35 + edgeT * zFade * bump);
+    }
+    bermGeo.computeVertexNormals();
+    const bermMat = new THREE.MeshStandardMaterial({ color: 0x456b3d, roughness: 0.96, metalness: 0.02 });
+    this.group.add(new THREE.Mesh(bermGeo, bermMat));
+
+    const outerTrees: PolyInstanceTransform[] = [];
+    const outerPalms: PolyInstanceTransform[] = [];
+    const outerCoconuts: PolyInstanceTransform[] = [];
+    const outerBushes: PolyInstanceTransform[] = [];
+
+    const pushForestUnit = (tx: number, tz: number, ty: number, dense: boolean): void => {
+      const rotY = rand() * Math.PI * 2;
+      const roll = rand();
+      if (roll < 0.65) {
+        outerTrees.push({ x: tx, y: ty, z: tz, rotY, scale: 1.4 + rand() * 0.65 });
+      } else if (roll < 0.8) {
+        outerPalms.push({ x: tx, y: ty, z: tz, rotY, scale: 1.0 + rand() * 0.35 });
+      } else {
+        outerCoconuts.push({ x: tx, y: ty, z: tz, rotY, scale: 1.0 + rand() * 0.35 });
+      }
+      if (dense && rand() < 0.55) {
+        outerBushes.push({
+          x: tx + (rand() - 0.5) * 8,
+          y: ty,
+          z: tz + (rand() - 0.5) * 8,
+          rotY: rand() * Math.PI * 2,
+          scale: 0.95 + rand() * 0.65,
+        });
+      }
+    };
+
+    // Deep Hutan Kota West/NW/SW forest wall
+    for (let i = 0; i < 160; i++) {
+      const tx = -610 + rand() * 134;
+      const tz = -340 + rand() * 650;
+      if (!isClearOfOutskirts(tx, tz, 10)) continue;
+      pushForestUnit(tx, tz, -0.35, true);
+    }
+
+    // Outer suburban greenbelt treeline (North, East, South 520-680m)
+    for (let i = 0; i < 180; i++) {
+      const ang = (i / 180) * Math.PI * 2 + (rand() - 0.5) * 0.05;
+      const dist = 530 + rand() * 145;
+      const tx = Math.cos(ang) * dist;
+      const tz = Math.sin(ang) * dist;
+      if (!isClearOfOutskirts(tx, tz, 12)) continue;
+      pushForestUnit(tx, tz, -0.35, false);
+    }
+
+    buildInstancedPolyModel(POLY_TREES.tree, outerTrees, this.group);
+    buildInstancedPolyModel(POLY_TREES.palm, outerPalms, this.group);
+    buildInstancedPolyModel(POLY_TREES.coconutPalm, outerCoconuts, this.group);
+    buildInstancedPolyModel(POLY_TREES.bush, outerBushes, this.group);
+
+    // 6. Distant Mountain & Hills Horizon Ring
+    buildHorizonHillsRing(this.group, 0, 0, 740, 980);
+  }
+
   private buildRppjGantries(): void {
     const poleGeo = new THREE.BoxGeometry(0.6, 8.2, 0.6);
     const barGeo = new THREE.BoxGeometry(18.0, 1.0, 0.8);
@@ -4875,10 +5315,10 @@ export class FreeRoamWorld {
       maxPos: number;
       variant: VehicleVariant;
     }> = [
-        { axis: 'x', dir: 1, fixedCoord: -2.6, minPos: -340, maxPos: 340, variant: 'ojol' },
-        { axis: 'x', dir: -1, fixedCoord: 2.6, minPos: -340, maxPos: 340, variant: 'angkot' },
-        { axis: 'x', dir: 1, fixedCoord: -3.5, minPos: -340, maxPos: 340, variant: 'transpatriot' },
-        { axis: 'x', dir: -1, fixedCoord: 3.5, minPos: -340, maxPos: 340, variant: 'mpv' },
+        { axis: 'x', dir: 1, fixedCoord: -2.6, minPos: -272, maxPos: 340, variant: 'ojol' },
+        { axis: 'x', dir: -1, fixedCoord: 2.6, minPos: -272, maxPos: 340, variant: 'angkot' },
+        { axis: 'x', dir: 1, fixedCoord: -3.5, minPos: -272, maxPos: 340, variant: 'transpatriot' },
+        { axis: 'x', dir: -1, fixedCoord: 3.5, minPos: -272, maxPos: 340, variant: 'mpv' },
         { axis: 'x', dir: 1, fixedCoord: 257.4, minPos: -340, maxPos: 340, variant: 'angkot' },
         { axis: 'x', dir: -1, fixedCoord: 262.6, minPos: -340, maxPos: 340, variant: 'emak' },
         { axis: 'x', dir: 1, fixedCoord: 256.5, minPos: -340, maxPos: 340, variant: 'taxi' },
@@ -4903,7 +5343,7 @@ export class FreeRoamWorld {
         { axis: 'z', dir: -1, fixedCoord: FLYOVER_X - 3.2, minPos: -250, maxPos: 230, variant: 'taxi' },
         { axis: 'z', dir: 1, fixedCoord: FLYOVER_X + 3.0, minPos: -250, maxPos: 230, variant: 'mpv' },
         { axis: 'z', dir: -1, fixedCoord: FLYOVER_X - 3.0, minPos: -250, maxPos: 230, variant: 'ojol' },
-        { axis: 'x', dir: 1, fixedCoord: -4.2, minPos: -320, maxPos: 320, variant: 'truk' },
+        { axis: 'x', dir: 1, fixedCoord: -4.2, minPos: -272, maxPos: 320, variant: 'truk' },
         { axis: 'x', dir: -1, fixedCoord: 263.8, minPos: -320, maxPos: 320, variant: 'truk' },
         { axis: 'z', dir: 1, fixedCoord: 283.8, minPos: -320, maxPos: 245, variant: 'truk' },
         { axis: 'z', dir: 1, fixedCoord: 2.6, minPos: -240, maxPos: 240, variant: 'patrol' },
@@ -5004,7 +5444,7 @@ export class FreeRoamWorld {
       void loadPolyAsset(hs.relPath)
         .then((tpl) => {
           const inst = instantiatePolyStatic(tpl, hs.scale);
-          inst.group.position.set(hs.x, 0, hs.z);
+          inst.group.position.set(hs.x, -0.32, hs.z);
           inst.group.rotation.y = hs.rotY;
           this.group.add(inst.group);
         })
@@ -5411,8 +5851,8 @@ export class FreeRoamWorld {
     // Elevated LRT Jabodebek trains
     for (const tr of this.lrtTrains) {
       tr.x += tr.dir * tr.speed * dt;
-      if (tr.x > 410) tr.x = -410;
-      if (tr.x < -410) tr.x = 410;
+      if (tr.x > 640) tr.x = -640;
+      if (tr.x < -640) tr.x = 640;
       tr.group.position.x = tr.x;
     }
 
@@ -5422,10 +5862,10 @@ export class FreeRoamWorld {
         this.krlTrain.waitTimer = Math.max(0, this.krlTrain.waitTimer - dt);
       } else {
         this.krlTrain.x += this.krlTrain.dir * this.krlTrain.speed * dt;
-        if (this.krlTrain.x > 410) {
+        if (this.krlTrain.x > 580) {
           this.krlTrain.dir = -1;
           this.krlTrain.waitTimer = 6.0;
-        } else if (this.krlTrain.x < -310) {
+        } else if (this.krlTrain.x < -210) {
           this.krlTrain.dir = 1;
           this.krlTrain.waitTimer = 6.0;
         }

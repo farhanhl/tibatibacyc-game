@@ -219,7 +219,7 @@ function main(): void {
     65,
     window.innerWidth / window.innerHeight,
     0.3,
-    1200
+    1550
   );
 
   const composer = new EffectComposer(renderer);
