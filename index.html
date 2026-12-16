@@ -232,7 +232,7 @@
   <!-- In-Race HUD -->
   <div id="hud" hidden>
     <div class="hud-top-left">
-      <header class="hud-brand">
+      <header id="hud-brand-btn" class="hud-brand" role="button" tabindex="0" title="Menu Jeda (Esc)">
         <img class="hud-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling" />
         <div>
           <strong>TIBA-TIBA CYCLING</strong>
@@ -259,59 +259,6 @@
     </div>
 
     <div class="hud-top-right">
-      <nav class="hud-actions">
-        <button id="btn-cam" type="button" aria-label="Ganti kamera" title="Kamera (C)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-            stroke-linejoin="round">
-            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-            <circle cx="12" cy="13" r="4" />
-          </svg>
-        </button>
-        <button id="btn-weather" type="button" aria-label="Ganti cuaca" title="Cuaca Pagi / Habis Hujan (T)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-            stroke-linejoin="round">
-            <g id="weather-sun">
-              <circle cx="12" cy="12" r="4" />
-              <path
-                d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-            </g>
-            <g id="weather-rain" hidden>
-              <path d="M16 13a4 4 0 0 0-1.2-7.8A5.5 5.5 0 0 0 4.5 9a3.5 3.5 0 0 0 .5 7h11z" />
-              <path d="M8 19l-1 3M12 19l-1 3M16 19l-1 3" />
-            </g>
-          </svg>
-        </button>
-        <button id="btn-time" type="button" aria-label="Ganti waktu" title="Waktu: Pagi / Sore / Malam (N)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-            stroke-linejoin="round">
-            <g id="time-pagi">
-              <path d="M12 3v3M5.6 5.6l2.1 2.1M18.4 5.6l-2.1 2.1M3 16h18" />
-              <path d="M7 16a5 5 0 0 1 10 0" />
-            </g>
-            <g id="time-sore" hidden>
-              <path d="M3 17h18M7 17a5 5 0 0 1 10 0" />
-              <path d="M5 13h2M17 13h2M12 7v2" />
-            </g>
-            <g id="time-malam" hidden>
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </g>
-          </svg>
-        </button>
-        <button id="btn-sound" type="button" aria-label="Suara" title="Suara (M)">
-          <svg viewBox="0 0 24 24">
-            <path d="M1 9H5L11 4V20L5 15H1Z" fill="currentColor" />
-            <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-              <path id="sound-waves" d="M14 9Q17 12 14 15M17 6.5Q22 12 17 17.5" />
-              <path id="sound-off" d="M15 9L21 15M15 15L21 9" hidden />
-            </g>
-          </svg>
-        </button>
-        <button id="btn-pause" type="button" aria-label="Jeda" title="Jeda (Esc)">
-          <svg viewBox="0 0 24 24" fill="currentColor">
-            <path d="M5 4H10V20H5ZM14 4H19V20H14Z" />
-          </svg>
-        </button>
-      </nav>
       <div class="minimap-box" aria-label="Peta sirkuit">
         <svg id="minimap-svg" viewBox="0 0 100 100">
           <g id="minimap-race">
@@ -323,6 +270,12 @@
           <g id="minimap-freeroam" hidden></g>
         </svg>
       </div>
+      <button id="btn-mobile-pause" type="button" aria-label="Jeda" title="Jeda">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <rect x="6" y="5" width="4" height="14" rx="1" />
+          <rect x="14" y="5" width="4" height="14" rx="1" />
+        </svg>
+      </button>
       <div id="roam-compass" hidden>
         <svg id="compass-arrow" viewBox="0 0 24 24" aria-hidden="true">
           <polygon points="12,3 19,20 12,16 5,20" fill="currentColor" />
@@ -400,12 +353,10 @@
           <button id="touch-dismount" type="button" hidden>TURUN</button>
           <button id="touch-bell" type="button">BEL</button>
           <button id="touch-wheelie" type="button">WLI</button>
-          <button id="touch-hop" type="button">HOP</button>
         </div>
         <div class="touch-row touch-row-main">
-          <button id="touch-brake" type="button">REM</button>
+          <button id="touch-hop" type="button">HOP</button>
           <button id="touch-sprint" type="button">SPRINT</button>
-          <button id="touch-pedal" type="button">KAYUH</button>
         </div>
       </div>
     </div>
@@ -421,6 +372,7 @@
       <div class="modal-actions">
         <button id="btn-resume" type="button" class="btn-primary">Lanjutkan</button>
         <button id="btn-finish-roam" type="button" class="btn-primary" hidden>Selesai Gowes</button>
+        <button id="btn-pause-controls" type="button" class="btn-secondary">Kontrol</button>
         <button id="btn-restart" type="button" class="btn-secondary">Ulangi Balapan</button>
         <button id="btn-mode" type="button" class="btn-secondary">Ganti Mode</button>
       </div>
@@ -452,12 +404,14 @@
             </li>
             <li><kbd>SHIFT</kbd> Sprint · <kbd>SPACE</kbd> Bunnyhop (naik trotoar, lompati cone, kucing &amp; polisi
               tidur!)</li>
-            <li><kbd>E</kbd> Wheelie · <kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>B</kbd> Bel · <kbd>T</kbd> Cuaca ·
-              <kbd>C</kbd> Kamera
+            <li><kbd>E</kbd> Wheelie · <kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>B</kbd> Bel · <kbd>C</kbd> Mode
+              Kamera · <kbd>ESC</kbd> Jeda
             </li>
+            <li><kbd>T</kbd> Cuaca · <kbd>N</kbd> Waktu · <kbd>M</kbd> Suara · <kbd>R</kbd> Ulang</li>
+            <li><strong>Kamera Mouse (Desktop):</strong> Gerakkan mouse untuk memutar kamera (klik layar agar kursor terkunci · <kbd>ESC</kbd> untuk Jeda).</li>
             <li><strong>Fotografer CFD &amp; Jalan Tikus:</strong> Sprint/Bunnyhop/Wheelie depan fotografer untuk bonus
               stamina, atau potong tikungan lewat gang!</li>
-            <li><strong>Mobile:</strong> Geser joystick kiri untuk belok, dorong atas untuk maju, tarik bawah untuk rem · Tahan <strong>SPRINT</strong> untuk langsung ngebut!</li>
+            <li><strong>Mobile:</strong> Joystick kiri untuk belok &amp; maju/rem · Geser layar sebelah kanan untuk memutar kamera · Ketuk logo kiri atas untuk Jeda · Tahan <strong>SPRINT</strong> untuk langsung ngebut!</li>
           </ul>
         </div>
       </div>

@@ -336,6 +336,17 @@ canvas#game {
   border-left: 3px solid var(--red);
   background: var(--panel);
   backdrop-filter: blur(8px);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: border-color 0.14s ease;
+}
+
+.hud-brand:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+canvas.cam-dragging {
+  cursor: grabbing;
 }
 
 .hud-brand strong {
@@ -422,34 +433,6 @@ canvas#game {
   gap: 10px;
 }
 
-.hud-actions {
-  display: flex;
-  gap: 8px;
-  pointer-events: auto;
-}
-
-.hud-actions button {
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  backdrop-filter: blur(8px);
-  color: var(--fg);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-
-.hud-actions button:hover {
-  border-color: var(--red-bright);
-}
-
-.hud-actions svg {
-  width: 16px;
-  height: 16px;
-}
-
 .minimap-box {
   width: 106px;
   height: 106px;
@@ -458,6 +441,10 @@ canvas#game {
   background: var(--panel);
   backdrop-filter: blur(8px);
   padding: 6px;
+}
+
+#btn-mobile-pause {
+  display: none;
 }
 
 #minimap-svg {
@@ -753,18 +740,6 @@ canvas#game {
   filter: brightness(1.18);
 }
 
-#touch #touch-pedal {
-  border-color: rgba(34, 197, 94, 0.75);
-  background: rgba(22, 163, 74, 0.28);
-  color: #dcfce7;
-}
-
-#touch #touch-brake {
-  border-color: rgba(251, 146, 60, 0.65);
-  background: rgba(180, 83, 9, 0.24);
-  color: #ffedd5;
-}
-
 #touch #touch-sprint {
   border-color: var(--red);
   background: var(--red);
@@ -779,6 +754,22 @@ canvas#game {
 #touch #touch-bell {
   border-color: rgba(250, 204, 21, 0.65);
   color: #facc15;
+}
+
+#touch #touch-wheelie {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+}
+
+#touch #touch-dismount {
+  border-color: rgba(148, 163, 184, 0.6);
+  color: #e2e8f0;
+}
+
+#touch #touch-interact {
+  border-color: rgba(250, 204, 21, 0.85);
+  background: rgba(234, 179, 8, 0.25);
+  color: #fef08a;
 }
 
 #flash-fx {
@@ -1635,6 +1626,10 @@ canvas#game {
   backdrop-filter: blur(10px);
 }
 
+#info-modal {
+  z-index: 38;
+}
+
 #modal[hidden],
 #info-modal[hidden],
 #ticket-modal[hidden] {
@@ -1903,6 +1898,28 @@ canvas#game {
     height: 62px;
     padding: 4px;
   }
+  #btn-mobile-pause {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    backdrop-filter: blur(8px);
+    color: var(--fg);
+    pointer-events: auto;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  #btn-mobile-pause:active {
+    transform: scale(0.94);
+    border-color: var(--red);
+  }
+  #btn-mobile-pause svg {
+    width: 15px;
+    height: 15px;
+  }
   #roam-compass {
     max-width: 136px;
     font-size: 0.56rem;
@@ -1945,31 +1962,30 @@ canvas#game {
     height: 44px;
   }
   .touch-right {
-    right: max(10px, env(safe-area-inset-right));
-    bottom: max(10px, env(safe-area-inset-bottom));
-    gap: 6px;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  .touch-row {
+    gap: 7px;
   }
   .touch-row-main button {
     height: 48px;
-    min-width: 58px;
-    padding: 0 12px;
+    min-width: 64px;
+    padding: 0 14px;
     font-size: 0.76rem;
     border-radius: 14px;
   }
-  #touch #touch-pedal {
-    min-width: 64px;
-    height: 50px;
-  }
   #touch #touch-sprint {
-    min-width: 68px;
+    min-width: 82px;
     height: 50px;
   }
   .touch-row-sub button {
-    height: 38px;
-    min-width: 46px;
-    padding: 0 9px;
-    font-size: 0.68rem;
-    border-radius: 12px;
+    height: 36px;
+    min-width: 48px;
+    padding: 0 10px;
+    font-size: 0.66rem;
+    border-radius: 11px;
   }
   .hud-dash {
     left: max(10px, env(safe-area-inset-left));

@@ -47,13 +47,13 @@ export class HudController {
   private readonly timerEl = el('timer');
   private readonly gapEl = el('gap');
   private readonly helpEl = el('help');
-  private readonly soundWavesEl = el('sound-waves');
-  private readonly soundOffEl = el('sound-off');
-  private readonly weatherSunEl = el('weather-sun');
-  private readonly weatherRainEl = el('weather-rain');
-  private readonly timePagiEl = el('time-pagi');
-  private readonly timeSoreEl = el('time-sore');
-  private readonly timeMalamEl = el('time-malam');
+  private readonly soundWavesEl = document.getElementById('sound-waves');
+  private readonly soundOffEl = document.getElementById('sound-off');
+  private readonly weatherSunEl = document.getElementById('weather-sun');
+  private readonly weatherRainEl = document.getElementById('weather-rain');
+  private readonly timePagiEl = document.getElementById('time-pagi');
+  private readonly timeSoreEl = document.getElementById('time-sore');
+  private readonly timeMalamEl = document.getElementById('time-malam');
   private readonly roamCompassEl = el('roam-compass');
   private readonly compassArrowEl = el('compass-arrow');
   private readonly compassLabelEl = el('compass-label');
@@ -79,6 +79,7 @@ export class HudController {
   private readonly flashFxEl = el('flash-fx');
   private readonly btnResumeEl = el<HTMLButtonElement>('btn-resume');
   private readonly btnFinishRoamEl = el<HTMLButtonElement>('btn-finish-roam');
+  private readonly btnPauseControlsEl = document.getElementById('btn-pause-controls') as HTMLButtonElement | null;
   private readonly btnRestartEl = el<HTMLButtonElement>('btn-restart');
   private readonly btnModeEl = el<HTMLButtonElement>('btn-mode');
   private readonly garageGoBtnEl = el<HTMLButtonElement>('garage-go-btn');
@@ -183,9 +184,9 @@ export class HudController {
   }
 
   setTimeOfDay(tod: TimeOfDay): void {
-    this.timePagiEl.toggleAttribute('hidden', tod !== 'pagi');
-    this.timeSoreEl.toggleAttribute('hidden', tod !== 'sore');
-    this.timeMalamEl.toggleAttribute('hidden', tod !== 'malam');
+    this.timePagiEl?.toggleAttribute('hidden', tod !== 'pagi');
+    this.timeSoreEl?.toggleAttribute('hidden', tod !== 'sore');
+    this.timeMalamEl?.toggleAttribute('hidden', tod !== 'malam');
   }
 
   setDismounted(onFoot: boolean): void {
@@ -513,6 +514,7 @@ export class HudController {
     this.btnResumeEl.hidden = false;
     this.btnResumeEl.textContent = 'Lanjutkan';
     this.btnFinishRoamEl.hidden = true;
+    if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = false;
     this.btnRestartEl.hidden = false;
     this.btnRestartEl.textContent = 'Ulangi Balapan';
     this.btnModeEl.hidden = false;
@@ -529,6 +531,7 @@ export class HudController {
     this.btnResumeEl.hidden = false;
     this.btnResumeEl.textContent = 'Lanjutkan';
     this.btnFinishRoamEl.hidden = false;
+    if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = false;
     this.btnRestartEl.hidden = true;
     this.btnModeEl.hidden = false;
     this.modalEl.hidden = false;
@@ -542,6 +545,7 @@ export class HudController {
     this.modalSubEl.textContent = `DURASI ${formatTime(sim.elapsedTime)}  ·  ${found}/${total} SPOT`;
     this.btnResumeEl.hidden = true;
     this.btnFinishRoamEl.hidden = true;
+    if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = true;
     this.btnRestartEl.hidden = false;
     this.btnRestartEl.textContent = 'Jalan-Jalan Lagi';
     this.btnModeEl.hidden = false;
@@ -594,6 +598,7 @@ export class HudController {
     this.modalSubEl.textContent = `WAKTU FINISH  ${formatTime(player.finishTime)}`;
     this.btnResumeEl.hidden = true;
     this.btnFinishRoamEl.hidden = true;
+    if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = true;
     this.btnRestartEl.hidden = false;
     this.btnRestartEl.textContent = 'Ulangi Balapan';
     this.btnModeEl.hidden = false;
@@ -648,14 +653,14 @@ export class HudController {
   }
 
   setMuted(muted: boolean): void {
-    this.soundWavesEl.toggleAttribute('hidden', muted);
-    this.soundOffEl.toggleAttribute('hidden', !muted);
+    this.soundWavesEl?.toggleAttribute('hidden', muted);
+    this.soundOffEl?.toggleAttribute('hidden', !muted);
   }
 
   setWeather(mode: WeatherMode): void {
     const isRain = mode === 'gerimis';
-    this.weatherSunEl.toggleAttribute('hidden', isRain);
-    this.weatherRainEl.toggleAttribute('hidden', !isRain);
+    this.weatherSunEl?.toggleAttribute('hidden', isRain);
+    this.weatherRainEl?.toggleAttribute('hidden', !isRain);
   }
 
   showToast(msg: string, duration = 2.0): void {

@@ -21,8 +21,6 @@ export class InputController {
   private joyEl: HTMLElement | null = null;
   private joyKnobEl: HTMLElement | null = null;
   private readonly touchButtons: HTMLElement[] = [];
-  private touchPedal = false;
-  private touchBrake = false;
   private touchSprint = false;
   private touchWheelie = false;
   private pendingHop = false;
@@ -98,8 +96,6 @@ export class InputController {
     window.addEventListener('blur', () => {
       this.held.clear();
       this.resetJoy();
-      this.touchPedal = false;
-      this.touchBrake = false;
       this.touchSprint = false;
       this.touchWheelie = false;
       for (const btn of this.touchButtons) {
@@ -108,8 +104,6 @@ export class InputController {
     });
 
     this.bindJoystick();
-    this.bindTouch('touch-pedal', (v) => (this.touchPedal = v));
-    this.bindTouch('touch-brake', (v) => (this.touchBrake = v));
     this.bindTouch('touch-sprint', (v) => (this.touchSprint = v));
     this.bindTouch('touch-wheelie', (v) => (this.touchWheelie = v));
 
@@ -240,13 +234,11 @@ export class InputController {
     const pedal =
       this.held.has('KeyW') ||
       this.held.has('ArrowUp') ||
-      this.touchPedal ||
       this.touchSprint ||
       joyPedal;
     const brake =
       this.held.has('KeyS') ||
       this.held.has('ArrowDown') ||
-      this.touchBrake ||
       joyBrake;
 
     let keySteer = 0;

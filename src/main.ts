@@ -620,6 +620,18 @@ function main(): void {
 
   let phase: GamePhase = 'title';
   let cameraMode: CameraMode = 'chase';
+  let camOrbitYaw = 0;
+  let camOrbitPitch = 0;
+  let camDragPointerId: number | null = null;
+  let camDragLastX = 0;
+  let camDragLastY = 0;
+  let camDragActive = false;
+  let camOrbitIdleTimer = 0;
+  const resetCameraOrbit = (): void => {
+    camOrbitYaw = 0;
+    camOrbitPitch = 0;
+    camOrbitIdleTimer = 0;
+  };
   let timeOfDay: TimeOfDay = 'pagi';
   let countdownTimer = 0;
   let lastBeep = 4;
@@ -630,6 +642,35 @@ function main(): void {
 
   const isMobileTouch = (): boolean =>
     window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+
+  let suppressPauseOnUnlock = false;
+  const isDesktopPointerLocked = (): boolean =>
+    document.pointerLockElement === renderer.domElement;
+  const requestDesktopPointerLock = (): void => {
+    if (isMobileTouch()) return;
+    if (phase !== 'racing' && phase !== 'countdown') return;
+    if (ticketModalOpen || (infoModal && !infoModal.hidden)) return;
+    if (isDesktopPointerLocked()) return;
+    try {
+      const maybePromise = renderer.domElement.requestPointerLock() as unknown as
+        | Promise<void>
+        | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        void maybePromise.catch(() => {});
+      }
+    } catch {
+      // ignore if pointer lock is blocked
+    }
+  };
+  const releaseDesktopPointerLock = (): void => {
+    if (!isDesktopPointerLocked()) return;
+    suppressPauseOnUnlock = true;
+    try {
+      document.exitPointerLock();
+    } catch {
+      suppressPauseOnUnlock = false;
+    }
+  };
 
   let qualityPreset: QualityPreset = loadQualityPreset(isMobileTouch());
   let cullDist = qualityPreset === 'ringan' ? 75 : qualityPreset === 'standar' ? 120 : 160;
@@ -688,7 +729,9 @@ function main(): void {
   });
 
   const infoModal = document.getElementById('info-modal');
+  const infoStartBtn = document.getElementById('info-start-btn');
   const openInfoModal = (): void => {
+    if (infoStartBtn) infoStartBtn.hidden = phase !== 'title';
     if (infoModal) infoModal.hidden = false;
   };
   const closeInfoModal = (): void => {
@@ -698,6 +741,7 @@ function main(): void {
   const ticketModal = document.getElementById('ticket-modal');
   let ticketModalOpen = false;
   const openTicketModal = (): void => {
+    releaseDesktopPointerLock();
     if (ticketModal) ticketModal.hidden = false;
     ticketModalOpen = true;
   };
@@ -837,6 +881,7 @@ function main(): void {
 
   const openGarage = (): void => {
     if (phase !== 'title' && phase !== 'paused' && phase !== 'finished') return;
+    releaseDesktopPointerLock();
     if (finishModalTimer !== null) {
       clearTimeout(finishModalTimer);
       finishModalTimer = null;
@@ -844,6 +889,7 @@ function main(): void {
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
     closeInfoModal();
+    resetCameraOrbit();
     hud.hideModal();
     tryEnterMobileFullscreen();
     audio.unlock();
@@ -876,6 +922,7 @@ function main(): void {
 
   const backToTitle = (): void => {
     if (phase !== 'garage') return;
+    releaseDesktopPointerLock();
     disconnectMultiplayer();
     if (gameMode !== 'race') {
       applyGameMode('race');
@@ -892,6 +939,7 @@ function main(): void {
     hud.enterCountdown();
     hud.setCountdownText(null);
     hud.showToast(toastMsg, 2.8);
+    requestDesktopPointerLock();
   };
 
   const resetFreeRoamSession = (): void => {
@@ -1028,6 +1076,7 @@ function main(): void {
   const launchPlay = (): void => {
     if (phase !== 'garage' && phase !== 'title') return;
     closeInfoModal();
+    resetCameraOrbit();
     tryEnterMobileFullscreen();
     audio.unlock();
     if (gameMode === 'freeroam') {
@@ -1056,9 +1105,11 @@ function main(): void {
     countdownTimer = 3.2;
     lastBeep = 4;
     hud.enterCountdown();
+    requestDesktopPointerLock();
   };
 
   const restartRace = (): void => {
+    resetCameraOrbit();
     tryEnterMobileFullscreen();
     if (finishModalTimer !== null) {
       clearTimeout(finishModalTimer);
@@ -1078,6 +1129,7 @@ function main(): void {
       hud.enterCountdown();
       hud.setCountdownText(null);
       hud.showToast('Jalan-Jalan Dimulai Ulang!', 2.0);
+      requestDesktopPointerLock();
       return;
     }
 
@@ -1099,6 +1151,7 @@ function main(): void {
     countdownTimer = 3.2;
     lastBeep = 4;
     hud.enterCountdown();
+    requestDesktopPointerLock();
   };
 
   const togglePause = (): void => {
@@ -1112,6 +1165,7 @@ function main(): void {
       return;
     }
     if (phase === 'racing') {
+      releaseDesktopPointerLock();
       phase = 'paused';
       if (gameMode === 'freeroam' && freeRoamSim) {
         hud.showFreeRoamPauseModal(freeRoamSim);
@@ -1121,6 +1175,7 @@ function main(): void {
     } else if (phase === 'paused') {
       phase = 'racing';
       hud.hideModal();
+      requestDesktopPointerLock();
     }
   };
 
@@ -1375,29 +1430,126 @@ function main(): void {
       );
     }
   });
-  document.getElementById('btn-cam')?.addEventListener('click', (e) => {
-    (e.currentTarget as HTMLElement).blur();
-    cycleCamera();
+  document.getElementById('btn-pause-controls')?.addEventListener('click', openInfoModal);
+  document.getElementById('btn-mobile-pause')?.addEventListener('click', () => {
+    if (phase === 'racing') togglePause();
   });
-  document.getElementById('btn-weather')?.addEventListener('click', (e) => {
-    (e.currentTarget as HTMLElement).blur();
-    toggleWeather();
+  const hudBrandBtn = document.getElementById('hud-brand-btn');
+  hudBrandBtn?.addEventListener('click', () => {
+    if (phase === 'racing') togglePause();
   });
-  document.getElementById('btn-time')?.addEventListener('click', (e) => {
-    (e.currentTarget as HTMLElement).blur();
-    cycleTimeOfDay();
+  hudBrandBtn?.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && phase === 'racing') {
+      e.preventDefault();
+      togglePause();
+    }
   });
-  document.getElementById('btn-sound')?.addEventListener('click', (e) => {
-    (e.currentTarget as HTMLElement).blur();
-    toggleMute();
+
+  // Desktop: Pointer Lock free mouse-look (cursor hidden); Mobile: right-half touch drag
+  const canvasEl = renderer.domElement;
+  document.addEventListener('pointerlockchange', () => {
+    const locked = isDesktopPointerLocked();
+    canvasEl.classList.toggle('cam-dragging', locked);
+    if (!locked) {
+      if (suppressPauseOnUnlock) {
+        suppressPauseOnUnlock = false;
+        return;
+      }
+      if (phase === 'racing') {
+        togglePause();
+      }
+    } else {
+      suppressPauseOnUnlock = false;
+    }
   });
-  document.getElementById('btn-pause')?.addEventListener('click', (e) => {
-    (e.currentTarget as HTMLElement).blur();
-    togglePause();
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isDesktopPointerLocked()) return;
+    if (phase !== 'racing' && phase !== 'countdown') return;
+    if (ticketModalOpen || (infoModal && !infoModal.hidden)) return;
+    if (Math.abs(e.movementX) > 250 || Math.abs(e.movementY) > 250) return;
+    camOrbitIdleTimer = 0;
+    camOrbitYaw -= e.movementX * 0.0032;
+    if (cameraMode === 'helmet') {
+      camOrbitYaw = THREE.MathUtils.clamp(camOrbitYaw, -1.35, 1.35);
+    } else {
+      while (camOrbitYaw > Math.PI) camOrbitYaw -= Math.PI * 2;
+      while (camOrbitYaw < -Math.PI) camOrbitYaw += Math.PI * 2;
+    }
+    camOrbitPitch = THREE.MathUtils.clamp(camOrbitPitch + e.movementY * 0.0024, -0.35, 0.65);
   });
+
+  canvasEl.addEventListener('pointerdown', (e) => {
+    if (phase !== 'racing' && phase !== 'countdown') return;
+    if (ticketModalOpen || (infoModal && !infoModal.hidden)) return;
+    if (e.pointerType === 'mouse') {
+      e.preventDefault();
+      if (!isDesktopPointerLocked()) {
+        requestDesktopPointerLock();
+      } else if (e.button === 2) {
+        resetCameraOrbit();
+      }
+      return;
+    }
+    if (camDragPointerId !== null) return;
+    if (e.clientX < window.innerWidth * 0.5) {
+      return;
+    }
+    e.preventDefault();
+    camDragPointerId = e.pointerId;
+    camDragActive = true;
+    camDragLastX = e.clientX;
+    camDragLastY = e.clientY;
+    camOrbitIdleTimer = 0;
+    try {
+      canvasEl.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture is unavailable
+    }
+    canvasEl.classList.add('cam-dragging');
+  });
+
+  canvasEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== camDragPointerId || !camDragActive) return;
+    e.preventDefault();
+    const dx = e.clientX - camDragLastX;
+    const dy = e.clientY - camDragLastY;
+    camDragLastX = e.clientX;
+    camDragLastY = e.clientY;
+    camOrbitIdleTimer = 0;
+    const yawSens = e.pointerType === 'mouse' ? 0.0052 : 0.0065;
+    const pitchSens = e.pointerType === 'mouse' ? 0.0038 : 0.0046;
+    camOrbitYaw -= dx * yawSens;
+    if (cameraMode === 'helmet') {
+      camOrbitYaw = THREE.MathUtils.clamp(camOrbitYaw, -1.35, 1.35);
+    } else {
+      while (camOrbitYaw > Math.PI) camOrbitYaw -= Math.PI * 2;
+      while (camOrbitYaw < -Math.PI) camOrbitYaw += Math.PI * 2;
+    }
+    camOrbitPitch = THREE.MathUtils.clamp(camOrbitPitch + dy * pitchSens, -0.35, 0.65);
+  });
+
+  const endCamDrag = (e?: PointerEvent): void => {
+    if (e && e.pointerId !== camDragPointerId) return;
+    camDragPointerId = null;
+    camDragActive = false;
+    canvasEl.classList.remove('cam-dragging');
+  };
+  canvasEl.addEventListener('pointerup', endCamDrag);
+  canvasEl.addEventListener('pointercancel', endCamDrag);
+  canvasEl.addEventListener('lostpointercapture', endCamDrag);
+  window.addEventListener('blur', () => endCamDrag());
+  canvasEl.addEventListener('dblclick', () => {
+    if (phase === 'racing' || phase === 'countdown') resetCameraOrbit();
+  });
+  canvasEl.addEventListener('contextmenu', (e) => {
+    if (phase === 'racing' || phase === 'countdown') e.preventDefault();
+  });
+
   document.getElementById('btn-resume')?.addEventListener('click', togglePause);
   document.getElementById('btn-finish-roam')?.addEventListener('click', () => {
     if (gameMode === 'freeroam' && freeRoamSim) {
+      releaseDesktopPointerLock();
       disconnectMultiplayer();
       audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
       phase = 'finished';
@@ -1505,6 +1657,7 @@ function main(): void {
     },
     onFinish: (rank, finishTime) => {
       if (phase === 'finished') return;
+      releaseDesktopPointerLock();
       phase = 'finished';
       if (rank <= 3) {
         audio.playCheer();
@@ -1814,6 +1967,49 @@ function main(): void {
   const roamRightTmp = new THREE.Vector3();
   const worldUpVec = new THREE.Vector3(0, 1, 0);
 
+  const roamLookTmp = new THREE.Vector3();
+  const orbitPivotTmp = new THREE.Vector3();
+  const applyOrbitChaseCamera = (
+    anchor: THREE.Vector3,
+    baseFwd: THREE.Vector3,
+    backDist: number,
+    heightUp: number,
+    focusH: number,
+    lookAhead: number,
+    pitchSlopeBias: number,
+    lean: number,
+    dt: number
+  ): void => {
+    const baseYaw = Math.atan2(baseFwd.x, baseFwd.z);
+    const orbitYaw = baseYaw + camOrbitYaw;
+    const radius = Math.hypot(backDist, heightUp - focusH);
+    const basePitch = Math.atan2(heightUp - focusH, backDist);
+    const pitch = THREE.MathUtils.clamp(basePitch + camOrbitPitch, 0.05, 1.08);
+    const cosP = Math.cos(pitch);
+
+    orbitPivotTmp.copy(anchor).addScaledVector(worldUpVec, focusH);
+    desiredCamPos.set(
+      orbitPivotTmp.x - Math.sin(orbitYaw) * cosP * radius,
+      Math.max(anchor.y + 0.45, orbitPivotTmp.y + Math.sin(pitch) * radius),
+      orbitPivotTmp.z - Math.cos(orbitYaw) * cosP * radius
+    );
+
+    const orbitBlend = THREE.MathUtils.clamp(Math.hypot(camOrbitYaw, camOrbitPitch) / 0.35, 0, 1);
+    desiredTarget
+      .copy(orbitPivotTmp)
+      .addScaledVector(baseFwd, lookAhead * (1 - orbitBlend))
+      .addScaledVector(worldUpVec, pitchSlopeBias * (1 - orbitBlend));
+
+    const camOrbitActive = camDragActive || isDesktopPointerLocked();
+    const posRate = camOrbitActive ? 18 : 10;
+    const tgtRate = camOrbitActive ? 20 : 12;
+    camPos.lerp(desiredCamPos, 1 - Math.exp(-posRate * dt));
+    camTarget.lerp(desiredTarget, 1 - Math.exp(-tgtRate * dt));
+    camera.position.copy(camPos);
+    camera.lookAt(camTarget);
+    camera.rotateZ(-lean * 0.16 * (1 - orbitBlend));
+  };
+
   const animate = (now: number): void => {
     requestAnimationFrame(animate);
     const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) * 0.001));
@@ -1947,18 +2143,35 @@ function main(): void {
         camera.position.copy(camPos);
         camera.lookAt(camTarget);
       } else if (cameraMode === 'helmet') {
+        const clampedYaw = THREE.MathUtils.clamp(camOrbitYaw, -1.35, 1.35);
+        roamLookTmp.copy(roamFwdTmp).applyAxisAngle(worldUpVec, clampedYaw);
         desiredCamPos
           .copy(roamPosTmp)
           .addScaledVector(roamFwdTmp, freeRoamSim.activeBoat ? 1.2 : freeRoamSim.onFoot ? 0.25 : 0.55)
           .addScaledVector(worldUpVec, freeRoamSim.activeBoat ? 1.85 : freeRoamSim.onFoot ? 1.68 : 1.62);
         desiredTarget
           .copy(roamPosTmp)
-          .addScaledVector(roamFwdTmp, 28)
-          .addScaledVector(worldUpVec, (freeRoamSim.onFoot ? 1.55 : 1.3) + freeRoamSim.pitchSlope * 20);
+          .addScaledVector(roamLookTmp, 28)
+          .addScaledVector(
+            worldUpVec,
+            (freeRoamSim.onFoot ? 1.55 : 1.3) + freeRoamSim.pitchSlope * 20 - Math.sin(camOrbitPitch) * 18
+          );
         camera.position.copy(desiredCamPos);
         camera.lookAt(desiredTarget);
         camera.rotateZ(-freeRoamSim.player.lean * 0.3);
       } else {
+        if (!camDragActive && !isDesktopPointerLocked() && (Math.abs(camOrbitYaw) > 0.001 || Math.abs(camOrbitPitch) > 0.001)) {
+          if (Math.abs(freeRoamSim.player.speed) > 11 && !freeRoamSim.onFoot) {
+            camOrbitIdleTimer += dt;
+            if (camOrbitIdleTimer > 5.5) {
+              const decay = Math.exp(-1.8 * dt);
+              camOrbitYaw *= decay;
+              camOrbitPitch *= decay;
+            }
+          } else {
+            camOrbitIdleTimer = 0;
+          }
+        }
         const isBanana = freeRoamSim.activeBoat === 'banana';
         const backDist = freeRoamSim.activeBoat
           ? cameraMode === 'low'
@@ -1986,20 +2199,19 @@ function main(): void {
             : cameraMode === 'low'
               ? 1.55
               : 2.95;
-        desiredCamPos
-          .copy(roamPosTmp)
-          .addScaledVector(roamFwdTmp, -backDist)
-          .addScaledVector(worldUpVec, heightUp);
-        desiredTarget
-          .copy(roamPosTmp)
-          .addScaledVector(roamFwdTmp, freeRoamSim.onFoot ? 8 : 14)
-          .addScaledVector(worldUpVec, (freeRoamSim.onFoot ? 1.25 : 1.15) + freeRoamSim.pitchSlope * 6);
-
-        camPos.lerp(desiredCamPos, 1 - Math.exp(-10 * dt));
-        camTarget.lerp(desiredTarget, 1 - Math.exp(-12 * dt));
-        camera.position.copy(camPos);
-        camera.lookAt(camTarget);
-        camera.rotateZ(-freeRoamSim.player.lean * 0.16);
+        const focusH = freeRoamSim.onFoot ? 1.25 : 1.15;
+        const lookAhead = freeRoamSim.onFoot ? 8 : 14;
+        applyOrbitChaseCamera(
+          roamPosTmp,
+          roamFwdTmp,
+          backDist,
+          heightUp,
+          focusH,
+          lookAhead,
+          freeRoamSim.pitchSlope * 6,
+          freeRoamSim.player.lean,
+          dt
+        );
       }
 
       const targetFov =
@@ -2159,34 +2371,45 @@ function main(): void {
       camera.position.copy(camPos);
       camera.lookAt(camTarget);
     } else if (cameraMode === 'helmet') {
+      const clampedYaw = THREE.MathUtils.clamp(camOrbitYaw, -1.35, 1.35);
+      roamLookTmp.copy(sampleTmp.tangent).applyAxisAngle(worldUpVec, clampedYaw);
       desiredCamPos
         .copy(riderPos)
         .addScaledVector(sampleTmp.tangent, 0.55)
         .addScaledVector(sampleTmp.up, 1.62);
       desiredTarget
         .copy(riderPos)
-        .addScaledVector(sampleTmp.tangent, 28)
-        .addScaledVector(sampleTmp.up, 1.3);
+        .addScaledVector(roamLookTmp, 28)
+        .addScaledVector(sampleTmp.up, 1.3 - Math.sin(camOrbitPitch) * 18);
       camera.position.copy(desiredCamPos);
       camera.lookAt(desiredTarget);
       camera.rotateZ(-player.lean * 0.3);
     } else {
+      if (!camDragActive && !isDesktopPointerLocked() && (Math.abs(camOrbitYaw) > 0.001 || Math.abs(camOrbitPitch) > 0.001)) {
+        if (player.speed > 5) {
+          camOrbitIdleTimer += dt;
+          if (camOrbitIdleTimer > 3.5) {
+            const decay = Math.exp(-2.2 * dt);
+            camOrbitYaw *= decay;
+            camOrbitPitch *= decay;
+          }
+        } else {
+          camOrbitIdleTimer = 0;
+        }
+      }
       const backDist = cameraMode === 'low' ? 4.4 : 6.4;
       const heightUp = cameraMode === 'low' ? 1.55 : 2.95;
-      desiredCamPos
-        .copy(riderPos)
-        .addScaledVector(sampleTmp.tangent, -backDist)
-        .addScaledVector(sampleTmp.up, heightUp);
-      desiredTarget
-        .copy(riderPos)
-        .addScaledVector(sampleTmp.tangent, 14)
-        .addScaledVector(sampleTmp.up, 1.15);
-
-      camPos.lerp(desiredCamPos, 1 - Math.exp(-10 * dt));
-      camTarget.lerp(desiredTarget, 1 - Math.exp(-12 * dt));
-      camera.position.copy(camPos);
-      camera.lookAt(camTarget);
-      camera.rotateZ(-player.lean * 0.16);
+      applyOrbitChaseCamera(
+        riderPos,
+        sampleTmp.tangent,
+        backDist,
+        heightUp,
+        1.15,
+        14,
+        0,
+        player.lean,
+        dt
+      );
     }
 
     const targetFov =
