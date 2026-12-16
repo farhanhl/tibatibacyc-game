@@ -1538,6 +1538,19 @@ function main(): void {
   const desiredCamPos = new THREE.Vector3();
   const desiredTarget = new THREE.Vector3();
 
+  const getGarageFraming = (): { rightDist: number; panFwd: number } => {
+    const w = Math.max(320, window.innerWidth);
+    const h = Math.max(240, window.innerHeight);
+    const isCompact = w <= 860 || h <= 500;
+    const rightDist = isCompact ? 3.45 : 3.1;
+    if (w <= 640) return { rightDist, panFwd: 0.25 };
+    const cardPx = Math.min(356, w * (isCompact ? 0.54 : 0.46)) + 24;
+    const cardFrac = THREE.MathUtils.clamp(cardPx / w, 0.18, 0.58);
+    const halfW =
+      rightDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.aspect;
+    return { rightDist, panFwd: halfW * cardFrac * 1.02 };
+  };
+
   const freeRoamCallbacks: FreeRoamCallbacks = {
     onSpotFound: (spot, foundCount, total) => {
       audio.playOvertake();
@@ -1823,15 +1836,16 @@ function main(): void {
       roamRightTmp.crossVectors(roamFwdTmp, worldUpVec).normalize();
 
       if (phase === 'garage') {
-        const sway = Math.sin(elapsed * 0.55) * 0.45;
+        const { rightDist, panFwd } = getGarageFraming();
+        const sway = Math.sin(elapsed * 0.55) * 0.35;
         desiredCamPos
           .copy(roamPosTmp)
-          .addScaledVector(roamRightTmp, 2.85)
-          .addScaledVector(roamFwdTmp, 1.35 + sway)
+          .addScaledVector(roamRightTmp, rightDist)
+          .addScaledVector(roamFwdTmp, panFwd + 0.85 + sway)
           .addScaledVector(worldUpVec, 1.05);
         desiredTarget
           .copy(roamPosTmp)
-          .addScaledVector(roamFwdTmp, 0.35)
+          .addScaledVector(roamFwdTmp, panFwd)
           .addScaledVector(worldUpVec, 0.78);
         camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
         camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));
@@ -2009,15 +2023,16 @@ function main(): void {
     city.skyDome.position.copy(riderPos);
 
     if (phase === 'garage') {
-      const sway = Math.sin(elapsed * 0.55) * 0.45;
+      const { rightDist, panFwd } = getGarageFraming();
+      const sway = Math.sin(elapsed * 0.55) * 0.35;
       desiredCamPos
         .copy(riderPos)
-        .addScaledVector(sampleTmp.right, 2.85)
-        .addScaledVector(sampleTmp.tangent, 1.35 + sway)
+        .addScaledVector(sampleTmp.right, rightDist)
+        .addScaledVector(sampleTmp.tangent, panFwd + 0.85 + sway)
         .addScaledVector(sampleTmp.up, 1.05);
       desiredTarget
         .copy(riderPos)
-        .addScaledVector(sampleTmp.tangent, 0.35)
+        .addScaledVector(sampleTmp.tangent, panFwd)
         .addScaledVector(sampleTmp.up, 0.78);
       camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
       camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));

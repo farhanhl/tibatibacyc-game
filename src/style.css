@@ -81,8 +81,10 @@ canvas#game {
 .loading-logo {
   width: 72px;
   height: 72px;
-  border-radius: 16px;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
   object-fit: cover;
+  border: 2px solid rgba(255, 255, 255, 0.25);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
 }
 
@@ -188,6 +190,7 @@ canvas#game {
 .title-logo {
   width: clamp(76px, 12vw, 112px);
   height: clamp(76px, 12vw, 112px);
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   object-fit: cover;
   border: 2px solid rgba(255, 255, 255, 0.25);
@@ -197,6 +200,7 @@ canvas#game {
 .hud-logo {
   width: 36px;
   height: 36px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
@@ -763,7 +767,7 @@ canvas#game {
   touch-action: pan-y;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 1.15rem 1.25rem 0.9rem;
+  padding: 1.15rem 1.25rem;
   border-radius: 10px;
   border: 1px solid var(--border);
   border-top: 3px solid var(--red);
@@ -1237,14 +1241,9 @@ canvas#game {
 }
 
 .garage-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
   display: flex;
   gap: 8px;
-  margin-top: auto;
-  padding-top: 8px;
-  background: linear-gradient(180deg, rgba(15, 18, 25, 0) 0%, rgba(15, 18, 25, 0.96) 28%);
+  margin-top: 0.2rem;
 }
 
 .garage-actions .btn-primary {
