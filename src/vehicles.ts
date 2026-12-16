@@ -796,7 +796,7 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
       variant,
       grp,
       wheels,
-      isMotoShadow ? a.motoShadowGeo : a.carShadowGeo,
+      isMotoShadow ? a.motoShadowGeo : variant === 'truk' ? a.busShadowGeo : a.carShadowGeo,
       a.shadowMat,
       relPath
     );
@@ -975,6 +975,13 @@ export function getPolyDriverSpecForVehiclePath(relPath: string): PolyDriverSpec
         pos: [-0.36, 0.04, 0.28],
         scale: 0.84,
       };
+    case POLY_VEHICLES.truck:
+      return {
+        charPath: POLY_CHARACTERS.constructionWorker,
+        clip: 'drive_low',
+        pos: [-0.40, 0.85, 2.65],
+        scale: 0.82,
+      };
     case POLY_VEHICLES.carBody:
     default:
       return {
@@ -1063,6 +1070,8 @@ function getPolyVehiclePath(variant: VehicleVariant): string | null {
       return POLY_VEHICLES.superbike;
     case 'chopper':
       return POLY_VEHICLES.chopper;
+    case 'truk':
+      return POLY_VEHICLES.truck;
     default:
       return null;
   }
@@ -1085,7 +1094,8 @@ export function attachPolyVehicleUpgrade(
       for (const ch of placeholderChildren) {
         grp.remove(ch);
       }
-      const inst = instantiatePolyStatic(tpl, 1.0);
+      const modelScale = relPath === POLY_VEHICLES.truck ? 0.85 : 1.0;
+      const inst = instantiatePolyStatic(tpl, modelScale);
       grp.add(inst.group);
 
       const shadow = new THREE.Mesh(shadowGeo, shadowMat);

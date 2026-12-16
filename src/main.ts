@@ -1102,6 +1102,7 @@ function main(): void {
   };
 
   const togglePause = (): void => {
+    clearKuntilanakScare();
     if (ticketModalOpen) {
       closeTicketModal();
       return;
@@ -1579,6 +1580,31 @@ function main(): void {
     return { rightDist, panFwd: halfW * cardFrac * 1.02 };
   };
 
+  const kuntiScareEl = document.getElementById('kuntilanak-scare');
+  const kuntiPreload = new Image();
+  kuntiPreload.src = './assets/images/kuntilanak.webp';
+  let kuntiTimer: number | null = null;
+  const clearKuntilanakScare = (): void => {
+    if (kuntiTimer !== null) {
+      window.clearTimeout(kuntiTimer);
+      kuntiTimer = null;
+    }
+    if (kuntiScareEl) {
+      kuntiScareEl.classList.remove('active');
+      kuntiScareEl.hidden = true;
+    }
+  };
+  const triggerKuntilanakScare = (): void => {
+    audio.playKuntilanakJumpscare();
+    if (!kuntiScareEl) return;
+    if (kuntiTimer !== null) window.clearTimeout(kuntiTimer);
+    kuntiScareEl.hidden = false;
+    kuntiScareEl.classList.remove('active');
+    void kuntiScareEl.offsetWidth;
+    kuntiScareEl.classList.add('active');
+    kuntiTimer = window.setTimeout(clearKuntilanakScare, 1900);
+  };
+
   const freeRoamCallbacks: FreeRoamCallbacks = {
     onSpotFound: (spot, foundCount, total) => {
       audio.playOvertake();
@@ -1771,13 +1797,12 @@ function main(): void {
       const tag = firstTime ? `EASTER EGG ${foundCount}/${total}` : 'EASTER EGG';
       hud.showToast(`${icon} ${tag}: ${label}! ${action} +Boost`, 3.0);
     },
+    onKuntilanakHit: () => {
+      triggerKuntilanakScare();
+    },
     onTelolet: () => {
       audio.playTelolet();
       hud.showToast('🎺 OM TELOLET OM!! Bus/Truk Bekasi Membalas!', 2.2);
-    },
-    onTrainCrossing: () => {
-      audio.playTrainCrossingBell();
-      hud.showToast('🚆 Hati-hati! KRL Commuter Line Bekasi Melintas!', 2.2);
     },
   };
 

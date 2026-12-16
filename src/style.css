@@ -626,8 +626,85 @@ canvas#game {
   left: max(14px, env(safe-area-inset-left));
   bottom: max(14px, env(safe-area-inset-bottom));
   display: flex;
-  gap: 10px;
+  align-items: center;
+  justify-content: center;
   pointer-events: auto;
+}
+
+#touch-joystick {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  user-select: none;
+  background: radial-gradient(circle, rgba(16, 19, 27, 0.52) 0%, rgba(16, 19, 27, 0.78) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(8px);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+#touch-joystick.active {
+  border-color: rgba(239, 68, 68, 0.78);
+  box-shadow: 0 0 18px rgba(200, 62, 55, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.joy-ring {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+.joy-dir {
+  position: absolute;
+  font-size: 0.56rem;
+  color: rgba(255, 255, 255, 0.34);
+  line-height: 1;
+}
+
+.joy-up {
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.joy-down {
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.joy-left {
+  left: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.joy-right {
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+#touch-joystick-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.92), rgba(203, 213, 225, 0.72));
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
+  will-change: transform;
+}
+
+#touch-joystick.active #touch-joystick-knob {
+  background: radial-gradient(circle at 35% 30%, #ff7b72, #c83e37);
+  border-color: #ffffff;
 }
 
 .touch-right {
@@ -654,9 +731,9 @@ canvas#game {
 
 #touch button {
   height: 52px;
-  min-width: 54px;
+  min-width: 56px;
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--panel);
   backdrop-filter: blur(8px);
@@ -665,6 +742,27 @@ canvas#game {
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.08em;
+  touch-action: none;
+  user-select: none;
+  transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
+}
+
+#touch button.pressed,
+#touch button:active {
+  transform: scale(0.92);
+  filter: brightness(1.18);
+}
+
+#touch #touch-pedal {
+  border-color: rgba(34, 197, 94, 0.75);
+  background: rgba(22, 163, 74, 0.28);
+  color: #dcfce7;
+}
+
+#touch #touch-brake {
+  border-color: rgba(251, 146, 60, 0.65);
+  background: rgba(180, 83, 9, 0.24);
+  color: #ffedd5;
 }
 
 #touch #touch-sprint {
@@ -696,6 +794,61 @@ canvas#game {
 #flash-fx.flash {
   opacity: 0.72;
   transition: none;
+}
+
+#kuntilanak-scare {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: #000000;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#kuntilanak-scare[hidden] {
+  display: none;
+}
+
+#kuntilanak-scare img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#kuntilanak-scare.active img {
+  animation: kunti-zoom 1.9s ease-out forwards, kunti-shake 0.12s linear infinite;
+}
+
+@keyframes kunti-zoom {
+  0% {
+    transform: scale(1.02);
+    filter: contrast(1.25) brightness(1.1);
+  }
+  15% {
+    transform: scale(1.14);
+    filter: contrast(1.4) brightness(1.25);
+  }
+  100% {
+    transform: scale(1.22);
+    filter: contrast(1.2) brightness(0.95);
+  }
+}
+
+@keyframes kunti-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: -10px 6px;
+  }
+  50% {
+    translate: 10px -8px;
+  }
+  75% {
+    translate: -6px -6px;
+  }
 }
 
 #bike-picker {
@@ -1780,42 +1933,53 @@ canvas#game {
     font-size: clamp(3rem, 10vw, 4.4rem);
   }
   .touch-left {
-    left: max(10px, env(safe-area-inset-left));
-    bottom: max(8px, env(safe-area-inset-bottom));
-    gap: 8px;
+    left: max(12px, env(safe-area-inset-left));
+    bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  #touch-joystick {
+    width: 112px;
+    height: 112px;
+  }
+  #touch-joystick-knob {
+    width: 44px;
+    height: 44px;
   }
   .touch-right {
     right: max(10px, env(safe-area-inset-right));
-    bottom: max(8px, env(safe-area-inset-bottom));
+    bottom: max(10px, env(safe-area-inset-bottom));
     gap: 6px;
   }
-  .touch-left button {
-    height: 48px;
-    min-width: 54px;
-    padding: 0 10px;
-    font-size: 0.78rem;
-  }
   .touch-row-main button {
-    height: 46px;
-    min-width: 56px;
-    padding: 0 10px;
-    font-size: 0.74rem;
+    height: 48px;
+    min-width: 58px;
+    padding: 0 12px;
+    font-size: 0.76rem;
+    border-radius: 14px;
+  }
+  #touch #touch-pedal {
+    min-width: 64px;
+    height: 50px;
+  }
+  #touch #touch-sprint {
+    min-width: 68px;
+    height: 50px;
   }
   .touch-row-sub button {
-    height: 36px;
-    min-width: 44px;
-    padding: 0 8px;
-    font-size: 0.66rem;
+    height: 38px;
+    min-width: 46px;
+    padding: 0 9px;
+    font-size: 0.68rem;
+    border-radius: 12px;
   }
   .hud-dash {
     left: max(10px, env(safe-area-inset-left));
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 58px);
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 124px);
     padding: 5px 8px;
     gap: 4px;
   }
   #roam-combo {
     left: max(10px, env(safe-area-inset-left));
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 114px);
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 178px);
     padding: 4px 8px;
     font-size: 0.75rem;
   }
@@ -1834,13 +1998,11 @@ canvas#game {
     height: 4px;
   }
   .hud-timer {
-    right: max(10px, env(safe-area-inset-right));
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 96px);
-    padding: 4px 8px;
+    display: none;
   }
   #roam-prompt {
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 98px);
-    max-width: 48vw;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 18px);
+    max-width: 40vw;
     white-space: normal;
     text-align: center;
     padding: 4px 9px;

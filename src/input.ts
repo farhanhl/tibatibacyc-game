@@ -15,8 +15,12 @@ export interface InputActions {
 
 export class InputController {
   private readonly held = new Set<string>();
-  private touchLeft = false;
-  private touchRight = false;
+  private joyPointerId: number | null = null;
+  private joyX = 0;
+  private joyY = 0;
+  private joyEl: HTMLElement | null = null;
+  private joyKnobEl: HTMLElement | null = null;
+  private readonly touchButtons: HTMLElement[] = [];
   private touchPedal = false;
   private touchBrake = false;
   private touchSprint = false;
@@ -93,79 +97,163 @@ export class InputController {
 
     window.addEventListener('blur', () => {
       this.held.clear();
-      this.touchLeft = false;
-      this.touchRight = false;
+      this.resetJoy();
       this.touchPedal = false;
       this.touchBrake = false;
       this.touchSprint = false;
       this.touchWheelie = false;
+      for (const btn of this.touchButtons) {
+        btn.classList.remove('pressed');
+      }
     });
 
-    this.bindTouch('touch-left', (v) => (this.touchLeft = v));
-    this.bindTouch('touch-right', (v) => (this.touchRight = v));
+    this.bindJoystick();
     this.bindTouch('touch-pedal', (v) => (this.touchPedal = v));
     this.bindTouch('touch-brake', (v) => (this.touchBrake = v));
     this.bindTouch('touch-sprint', (v) => (this.touchSprint = v));
     this.bindTouch('touch-wheelie', (v) => (this.touchWheelie = v));
 
-    const hopBtn = document.getElementById('touch-hop');
-    if (hopBtn) {
-      hopBtn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.pendingHop = true;
-      });
-    }
+    this.bindTap('touch-hop', () => {
+      this.pendingHop = true;
+    });
+    this.bindTap('touch-bell', () => {
+      this.pendingBell = true;
+    });
+    this.bindTap('touch-dismount', () => {
+      actions.onToggleDismount();
+    });
+    this.bindTap('touch-interact', () => {
+      actions.onInteract();
+    });
+  }
 
-    const bellBtn = document.getElementById('touch-bell');
-    if (bellBtn) {
-      bellBtn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.pendingBell = true;
-      });
-    }
+  private bindJoystick(): void {
+    this.joyEl = document.getElementById('touch-joystick');
+    this.joyKnobEl = document.getElementById('touch-joystick-knob');
+    const joy = this.joyEl;
+    if (!joy) return;
 
-    const dismountBtn = document.getElementById('touch-dismount');
-    if (dismountBtn) {
-      dismountBtn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        actions.onToggleDismount();
-      });
-    }
+    const updateJoy = (clientX: number, clientY: number): void => {
+      const rect = joy.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const maxR = Math.max(24, rect.width * 0.36);
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        const s = maxR / dist;
+        dx *= s;
+        dy *= s;
+      }
+      this.joyX = dx / maxR;
+      this.joyY = dy / maxR;
+      if (this.joyKnobEl) {
+        this.joyKnobEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      }
+    };
 
-    const interactBtn = document.getElementById('touch-interact');
-    if (interactBtn) {
-      interactBtn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        actions.onInteract();
-      });
+    joy.addEventListener('pointerdown', (e) => {
+      if (this.joyPointerId !== null) return;
+      e.preventDefault();
+      this.joyPointerId = e.pointerId;
+      joy.setPointerCapture(e.pointerId);
+      joy.classList.add('active');
+      updateJoy(e.clientX, e.clientY);
+    });
+
+    joy.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.joyPointerId) return;
+      e.preventDefault();
+      updateJoy(e.clientX, e.clientY);
+    });
+
+    const endJoy = (e: PointerEvent): void => {
+      if (e.pointerId !== this.joyPointerId) return;
+      this.resetJoy();
+    };
+    joy.addEventListener('pointerup', endJoy);
+    joy.addEventListener('pointercancel', endJoy);
+    joy.addEventListener('lostpointercapture', endJoy);
+  }
+
+  private resetJoy(): void {
+    this.joyPointerId = null;
+    this.joyX = 0;
+    this.joyY = 0;
+    if (this.joyKnobEl) {
+      this.joyKnobEl.style.transform = 'translate3d(0, 0, 0)';
     }
+    this.joyEl?.classList.remove('active');
+  }
+
+  private bindTap(id: string, onTap: () => void): void {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    this.touchButtons.push(btn);
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      btn.classList.add('pressed');
+      onTap();
+    });
+    const clear = (): void => btn.classList.remove('pressed');
+    btn.addEventListener('pointerup', clear);
+    btn.addEventListener('pointercancel', clear);
+    btn.addEventListener('pointerleave', clear);
   }
 
   private bindTouch(id: string, setter: (v: boolean) => void): void {
     const btn = document.getElementById(id);
     if (!btn) return;
+    this.touchButtons.push(btn);
+    let activePid: number | null = null;
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      activePid = e.pointerId;
       btn.setPointerCapture(e.pointerId);
+      btn.classList.add('pressed');
       setter(true);
     });
-    const end = (): void => setter(false);
+    const end = (e: PointerEvent): void => {
+      if (activePid !== null && e.pointerId !== activePid) return;
+      activePid = null;
+      btn.classList.remove('pressed');
+      setter(false);
+    };
     btn.addEventListener('pointerup', end);
     btn.addEventListener('pointercancel', end);
+    btn.addEventListener('lostpointercapture', end);
   }
 
   sample(): RaceInput {
-    const pedal =
-      this.held.has('KeyW') || this.held.has('ArrowUp') || this.touchPedal;
-    const brake =
-      this.held.has('KeyS') || this.held.has('ArrowDown') || this.touchBrake;
-    let steer = 0;
-    if (this.held.has('KeyD') || this.held.has('ArrowRight') || this.touchRight) steer += 1;
-    if (this.held.has('KeyA') || this.held.has('ArrowLeft') || this.touchLeft) steer -= 1;
+    const deadX = 0.12;
+    const absJX = Math.abs(this.joyX);
+    const joySteer =
+      absJX > deadX ? Math.sign(this.joyX) * ((absJX - deadX) / (1 - deadX)) : 0;
+    const joyPedal = this.joyY < -0.22;
+    const joyBrake = this.joyY > 0.38;
+
     const sprint =
       this.held.has('ShiftLeft') ||
       this.held.has('ShiftRight') ||
       this.touchSprint;
+    const pedal =
+      this.held.has('KeyW') ||
+      this.held.has('ArrowUp') ||
+      this.touchPedal ||
+      this.touchSprint ||
+      joyPedal;
+    const brake =
+      this.held.has('KeyS') ||
+      this.held.has('ArrowDown') ||
+      this.touchBrake ||
+      joyBrake;
+
+    let keySteer = 0;
+    if (this.held.has('KeyD') || this.held.has('ArrowRight')) keySteer += 1;
+    if (this.held.has('KeyA') || this.held.has('ArrowLeft')) keySteer -= 1;
+    const steer = Math.max(-1, Math.min(1, keySteer + joySteer));
+
     const wheelie = this.held.has('KeyE') || this.touchWheelie;
 
     const hop = this.pendingHop;

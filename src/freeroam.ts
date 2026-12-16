@@ -127,8 +127,8 @@ export interface FreeRoamCallbacks {
     total: number,
     firstTime: boolean
   ) => void;
+  onKuntilanakHit?: () => void;
   onTelolet?: () => void;
-  onTrainCrossing?: () => void;
   onOpenTicketBooth?: () => void;
   onNeedBoatTicket?: () => void;
   onBoardBoat?: (kind: BoatKind) => void;
@@ -631,40 +631,6 @@ function makeGlassTowerTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function makeRukoBekasiTexture(): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = 128;
-  cv.height = 128;
-  const ctx = cv.getContext('2d')!;
-  ctx.fillStyle = '#efe5d6';
-  ctx.fillRect(0, 0, 128, 128);
-
-  // Rolling door ground floor
-  ctx.fillStyle = '#64748b';
-  ctx.fillRect(10, 76, 108, 50);
-  ctx.fillStyle = '#475569';
-  for (let y = 82; y < 124; y += 6) ctx.fillRect(12, y, 104, 2);
-
-  // Shop canopy awning
-  ctx.fillStyle = '#c83e37';
-  ctx.fillRect(4, 66, 120, 12);
-
-  // Upper floor windows & AC units
-  for (const wx of [16, 50, 84]) {
-    ctx.fillStyle = '#3b6487';
-    ctx.fillRect(wx, 18, 26, 32);
-    ctx.fillStyle = '#7bb8e0';
-    ctx.fillRect(wx + 3, 21, 20, 14);
-  }
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(22, 54, 14, 8);
-  ctx.fillRect(90, 54, 14, 8);
-
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function makeSignTexture(
   title: string,
   sub: string,
@@ -791,20 +757,6 @@ export class FreeRoamWorld {
   private lampHeadMat: THREE.MeshBasicMaterial | null = null;
   private lampPoolMat: THREE.MeshBasicMaterial | null = null;
   private lampPoolsInst: THREE.InstancedMesh | null = null;
-  private krlTrain: {
-    group: THREE.Group;
-    x: number;
-    dir: 1 | -1;
-    speed: number;
-    waitTimer: number;
-  } | null = null;
-  private readonly railCrossings: Array<{
-    x: number;
-    z: number;
-    arms: THREE.Object3D[];
-    lampMats: THREE.MeshBasicMaterial[];
-    closed: boolean;
-  }> = [];
   private readonly smokePuffs: Array<{
     mesh: THREE.Mesh;
     baseX: number;
@@ -960,6 +912,7 @@ export class FreeRoamWorld {
     this.buildCityOutskirts();
     this.buildRppjGantries();
     this.buildTrafficLights();
+    this.buildParkBenches();
     this.buildPolesAndWires();
 
     // 6 Discovery Spots, Segments, Racks, Drama & Roaming Peloton
@@ -992,9 +945,6 @@ export class FreeRoamWorld {
 
     // Kanal Kalimalang & Waterfront
     if (z > 270 - pad && z < 358 + pad) return false;
-
-    // KRL track & Stasiun KRL Bekasi
-    if (x > -265 - pad && z > -226 - pad && z < -204 + pad) return false;
 
     // Elevated LRT Jabodebek corridor
     if (z > 224 - pad && z < 244 + pad) return false;
@@ -2620,136 +2570,6 @@ export class FreeRoamWorld {
       this.addInteractionMarker(dx - 9.2, dz, 2.5);
     }
 
-    // 3. PERLINTASAN SEBIDANG, STASIUN TERMINUS & KRL COMMUTER LINE BEKASI (z = -212)
-    {
-      const kz = -212;
-      const bed = new THREE.Mesh(
-        new THREE.BoxGeometry(1095, 0.08, 4.6),
-        new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.96 })
-      );
-      bed.position.set(292.5, 0.04, kz);
-      this.group.add(bed);
-
-      const sleeperGeo = new THREE.BoxGeometry(0.32, 0.1, 2.8);
-      const sleeperInst = new THREE.InstancedMesh(sleeperGeo, woodMat, 456);
-      sleeperInst.frustumCulled = false;
-      for (let i = 0; i < 456; i++) {
-        this.dummy.position.set(-254 + i * 2.4, 0.06, kz);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(1, 1, 1);
-        this.dummy.updateMatrix();
-        sleeperInst.setMatrixAt(i, this.dummy.matrix);
-      }
-      sleeperInst.instanceMatrix.needsUpdate = true;
-      this.group.add(sleeperInst);
-
-      const railGeo = new THREE.BoxGeometry(1095, 0.09, 0.12);
-      for (const rz of [-0.72, 0.72]) {
-        const rail = new THREE.Mesh(railGeo, darkSteelMat);
-        rail.position.set(292.5, 0.1, kz + rz);
-        this.group.add(rail);
-      }
-
-      // Buffer stop + compact Stasiun KRL Bekasi terminus at western end
-      const bufBlock = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.35, 3.2), yellowMat);
-      bufBlock.position.set(-255, 0.7, kz);
-      const bufFace = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.95, 2.8), redMat);
-      bufFace.position.set(-254.1, 0.85, kz);
-      const krlPlat = new THREE.Mesh(
-        new THREE.BoxGeometry(56, 0.95, 5.2),
-        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.78 })
-      );
-      krlPlat.position.set(-224, 0.48, kz - 6.0);
-      const krlCanopy = new THREE.Mesh(
-        new THREE.BoxGeometry(54, 0.35, 5.6),
-        redMat
-      );
-      krlCanopy.position.set(-224, 4.4, kz - 6.0);
-      const krlSign = new THREE.Mesh(
-        new THREE.PlaneGeometry(16, 1.8),
-        new THREE.MeshBasicMaterial({
-          map: makeSignTexture('STASIUN KRL BEKASI', 'COMMUTER LINE · JALUR 1', '#111827', '#ffffff', '#ef4444'),
-        })
-      );
-      krlSign.position.set(-224, 3.55, kz - 3.15);
-      for (const px of [-246, -231, -216, -201]) {
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 3.6, 6), darkSteelMat);
-        col.position.set(px, 2.6, kz - 6.0);
-        this.group.add(col);
-      }
-      this.group.add(bufBlock, bufFace, krlPlat, krlCanopy, krlSign);
-      this.aabbs.push({ minX: -256, maxX: -194, minZ: kz - 10, maxZ: kz + 3 });
-
-      // 4-Car KRL Commuter Line Bekasi (Red-White-Yellow)
-      const krlGroup = new THREE.Group();
-      krlGroup.position.set(-220, 0.12, kz);
-      const krlBodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.38 });
-      const krlRedMat = new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.4 });
-      const krlWinMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18 });
-      for (let c = 0; c < 4; c++) {
-        const cx = (c - 1.5) * 16.5;
-        const car = new THREE.Mesh(new THREE.BoxGeometry(15.6, 3.2, 2.75), krlBodyMat);
-        car.position.set(cx, 1.9, 0);
-        const band = new THREE.Mesh(new THREE.BoxGeometry(15.65, 0.8, 2.78), krlRedMat);
-        band.position.set(cx, 0.9, 0);
-        const win = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.95, 2.8), krlWinMat);
-        win.position.set(cx, 2.15, 0);
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.35, 2.1), darkSteelMat);
-        roof.position.set(cx, 3.65, 0);
-        krlGroup.add(car, band, win, roof);
-      }
-      const krlFront = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.2, 2.2), yellowMat);
-      krlFront.position.set(31.8, 1.0, 0);
-      krlGroup.add(krlFront);
-      this.group.add(krlGroup);
-      this.krlTrain = { group: krlGroup, x: -220, dir: 1, speed: 24, waitTimer: 0 };
-
-      // 2 Automated Crossings at x = 0 and x = 280
-      for (const cx of [0, 280]) {
-        const arms: THREE.Object3D[] = [];
-        const lampMats: THREE.MeshBasicMaterial[] = [];
-        for (const [sx, sz, rotY] of [
-          [-10.5, -3.5, 0],
-          [10.5, 3.5, Math.PI],
-        ] as const) {
-          const postGrp = new THREE.Group();
-          postGrp.position.set(cx + sx, 0, kz + sz);
-          postGrp.rotation.y = rotY;
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 3.2, 8), yellowMat);
-          post.position.y = 1.6;
-          const armPivot = new THREE.Group();
-          armPivot.position.set(0, 1.15, 0);
-          for (let b = 0; b < 6; b++) {
-            const seg = new THREE.Mesh(
-              new THREE.BoxGeometry(1.4, 0.14, 0.1),
-              b % 2 === 0 ? redMat : whiteMat
-            );
-            seg.position.set(0.7 + b * 1.4, 0, 0);
-            armPivot.add(seg);
-          }
-          armPivot.rotation.z = Math.PI * 0.42;
-          const lampMat = new THREE.MeshBasicMaterial({ color: 0x450a0a });
-          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), lampMat);
-          lamp.position.set(0, 3.2, 0);
-          const x1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.16, 0.08), redMat);
-          x1.position.set(0, 2.55, 0.12);
-          x1.rotation.z = 0.72;
-          const x2 = x1.clone();
-          x2.rotation.z = -0.72;
-          postGrp.add(post, armPivot, lamp, x1, x2);
-          this.group.add(postGrp);
-          arms.push(armPivot);
-          lampMats.push(lampMat);
-        }
-        const booth = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 2.6), whiteMat);
-        booth.position.set(cx - 12.8, 1.3, kz - 5.5);
-        const bRoof = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.4, 3.1), redMat);
-        bRoof.position.set(cx - 12.8, 2.75, kz - 5.5);
-        this.group.add(booth, bRoof);
-        this.railCrossings.push({ x: cx, z: kz, arms, lampMats, closed: false });
-      }
-    }
-
     // 4. GERBANG TOL BEKASI BARAT (335, 0)
     {
       const tx = 335;
@@ -3391,28 +3211,10 @@ export class FreeRoamWorld {
   }
 
   private buildDenseBekasiStreetscape(): void {
-    // 1. Dense 2-3 Story Ruko Bekasi rows along main boulevards
-    const rukoGeo = new THREE.BoxGeometry(1, 1, 1);
-    const rukoFrontMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: makeRukoBekasiTexture(),
-      roughness: 0.78,
-    });
-    const rukoSideMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-    const rukoMats = [rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoFrontMat, rukoSideMat];
-    const roofGeo = new THREE.ConeGeometry(0.75, 0.45, 4);
-    roofGeo.rotateY(Math.PI * 0.25);
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
-
+    // 1. Dense 1-2 Story Ruko Bekasi rows along main boulevards (PolyMolly pit-garage & pit-garage-2)
     const maxRukos = 160;
-    const rukoInst = new THREE.InstancedMesh(rukoGeo, rukoMats, maxRukos);
-    const roofInst = new THREE.InstancedMesh(roofGeo, roofMat, maxRukos);
-    rukoInst.frustumCulled = false;
-    roofInst.frustumCulled = false;
-
-    const rukoColors = ['#f5ebe0', '#e6ccb2', '#d7e3d4', '#f4d3b8', '#dce6f2', '#fef3c7'];
-    const roofColors = ['#b85335', '#9e442c', '#3b5266', '#3a6b54'];
-    const tint = new THREE.Color();
+    const pitGarage2List: PolyInstanceTransform[] = [];
+    const pitGarage1List: PolyInstanceTransform[] = [];
 
     let seed = 739182;
     const rand = (): number => {
@@ -3475,7 +3277,7 @@ export class FreeRoamWorld {
         const side = (Math.abs(p) + midAptTransforms.length) % 2 === 0 ? -1 : 1;
         const ax = cor.axis === 'x' ? p : cor.fixed + side * 22.5;
         const az = cor.axis === 'z' ? p : cor.fixed + side * 22.5;
-        if (Math.abs(az + 212) < 12 || Math.abs(az - 234) < 12) continue;
+        if (Math.abs(az - 234) < 12) continue;
         if (!this.isClearOfLayout(ax, az, 7.5)) continue;
         if (!isClearOfRukos(ax, az, 9.5)) continue;
         const rotY = cor.axis === 'x' ? (side > 0 ? Math.PI : 0) : side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
@@ -3506,12 +3308,10 @@ export class FreeRoamWorld {
           const off = isGangHarapan ? side * 10.5 : side * 22.5;
           const rx = cor.axis === 'x' ? p : cor.fixed + off;
           const rz = cor.axis === 'z' ? p : cor.fixed + off;
-          const w = isGangHarapan ? 7.2 + rand() * 2.2 : 9 + rand() * 3.5;
-          const d = isGangHarapan ? 6.8 + rand() * 2.0 : 9 + rand() * 3.0;
           const h = isGangHarapan ? 4.2 + rand() * 1.8 : 7.5 + rand() * 4.5;
 
           if (!this.isClearOfLayout(rx, rz, isGangHarapan ? 4.0 : 6.2, isGangHarapan)) continue;
-          if (!isClearOfRukos(rx, rz, isGangHarapan ? 4.8 : 6.0)) continue;
+          if (!isClearOfRukos(rx, rz, isGangHarapan ? 4.8 : 7.2)) continue;
 
           const yaw = cor.axis === 'x' ? (side > 0 ? Math.PI : 0) : side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
           if (isGangHarapan) {
@@ -3527,38 +3327,28 @@ export class FreeRoamWorld {
             continue;
           }
 
-          this.dummy.position.set(rx, h * 0.5 - 0.35, rz);
-          this.dummy.rotation.set(0, yaw, 0);
-          this.dummy.scale.set(w, h, d);
-          this.dummy.updateMatrix();
-          rukoInst.setMatrixAt(rIdx, this.dummy.matrix);
+          const sc = 0.78 + rand() * 0.10;
+          const targetList = h >= 9.6 ? pitGarage2List : pitGarage1List;
+          targetList.push({
+            x: rx,
+            y: -0.32,
+            z: rz,
+            rotY: yaw,
+            scale: sc,
+          });
 
-          const roofH = 5.0 + rand() * 1.8;
-          this.dummy.position.set(rx, h - 0.35 + 0.45 * roofH * 0.5, rz);
-          this.dummy.scale.set(w * 1.12, roofH, d * 1.12);
-          this.dummy.updateMatrix();
-          roofInst.setMatrixAt(rIdx, this.dummy.matrix);
-
-          tint.set(rukoColors[rIdx % rukoColors.length]);
-          rukoInst.setColorAt(rIdx, tint);
-          tint.set(roofColors[(rIdx + 1) % roofColors.length]);
-          roofInst.setColorAt(rIdx, tint);
-
-          placedRukos.push({ x: rx, z: rz, r: 6.2 });
-          const halfX = (cor.axis === 'z' ? d : w) * 0.5;
-          const halfZ = (cor.axis === 'z' ? w : d) * 0.5;
+          const rw = 12.42 * sc;
+          const rd = 15.04 * sc;
+          placedRukos.push({ x: rx, z: rz, r: Math.max(rw, rd) * 0.52 });
+          const halfX = (cor.axis === 'z' ? rd : rw) * 0.5;
+          const halfZ = (cor.axis === 'z' ? rw : rd) * 0.5;
           this.aabbs.push({ minX: rx - halfX, maxX: rx + halfX, minZ: rz - halfZ, maxZ: rz + halfZ });
           rIdx++;
         }
       }
     }
-    rukoInst.count = rIdx;
-    roofInst.count = rIdx;
-    rukoInst.instanceMatrix.needsUpdate = true;
-    roofInst.instanceMatrix.needsUpdate = true;
-    if (rukoInst.instanceColor) rukoInst.instanceColor.needsUpdate = true;
-    if (roofInst.instanceColor) roofInst.instanceColor.needsUpdate = true;
-    this.group.add(rukoInst, roofInst);
+    buildInstancedPolyModel(POLY_BUILDINGS.pitGarage2, pitGarage2List, this.group);
+    buildInstancedPolyModel(POLY_BUILDINGS.pitGarage, pitGarage1List, this.group);
     buildInstancedPolyModel(POLY_BUILDINGS.house, kampungHouses, this.group);
 
     // 2. Urban Office & Apartment Towers (PolyMolly large-building.glb)
@@ -4532,8 +4322,6 @@ export class FreeRoamWorld {
       if (z > 274 - pad && z < 354 + pad) return false;
       // Elevated LRT Jabodebek
       if (Math.abs(z - 234) < 10 + pad) return false;
-      // KRL track
-      if (x > -265 - pad && Math.abs(z + 212) < 10 + pad) return false;
       // GT Bekasi Barat
       if (x > 322 - pad && x < 350 + pad && Math.abs(z) < 18 + pad) return false;
       // Hero Malls
@@ -4920,23 +4708,22 @@ export class FreeRoamWorld {
   }
 
   private buildTrafficLights(): void {
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x2c3440, roughness: 0.4, metalness: 0.5 });
-    const plinthMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
-    const plinthGeo = new THREE.BoxGeometry(0.62, 0.75, 0.62);
-    const vPoleGeo = new THREE.CylinderGeometry(0.14, 0.18, 6.7, 6);
-    const hArmGeo = new THREE.CylinderGeometry(0.1, 0.12, 4.4, 6);
-    const boxGeo = new THREE.BoxGeometry(0.5, 1.35, 0.42);
-    const lensGeo = new THREE.SphereGeometry(0.14, 8, 8);
-    const visorGeo = new THREE.BoxGeometry(0.32, 0.06, 0.16);
+    const lensGeo = new THREE.SphereGeometry(0.11, 8, 8);
     const coords: Array<[number, number, number]> = [
-      [10, 10, 0],
-      [-270, 10, 0],
-      [290, 10, 0],
-      [10, 270, 0],
-      [290, 270, 0],
+      [11.5, 11.5, 0],
+      [-11.5, -11.5, Math.PI],
+      [-268.5, 11.5, 0],
+      [-291.5, -11.5, Math.PI],
+      [291.5, 11.5, 0],
+      [268.5, -11.5, Math.PI],
+      [11.5, 271.5, 0],
+      [291.5, 271.5, 0],
     ];
 
+    const tlTransforms: PolyInstanceTransform[] = [];
     coords.forEach(([px, pz, rotY], idx) => {
+      tlTransforms.push({ x: px, y: 0, z: pz, rotY, scale: 1.45 });
+
       const rMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
       const yMat = new THREE.MeshBasicMaterial({ color: 0x332908 });
       const gMat = new THREE.MeshBasicMaterial({ color: 0x112a1a });
@@ -4944,32 +4731,86 @@ export class FreeRoamWorld {
       const grp = new THREE.Group();
       grp.position.set(px, 0, pz);
       grp.rotation.y = rotY;
-      const plinth = new THREE.Mesh(plinthGeo, plinthMat);
-      plinth.position.set(0, -0.02, 0);
-      const vPole = new THREE.Mesh(vPoleGeo, poleMat);
-      vPole.position.set(0, 2.95, 0);
-      const hArm = new THREE.Mesh(hArmGeo, poleMat);
-      hArm.rotation.z = Math.PI / 2;
-      hArm.position.set(-2.1, 6.1, 0);
-      const box = new THREE.Mesh(boxGeo, poleMat);
-      box.position.set(-3.2, 5.7, 0);
 
       const rLens = new THREE.Mesh(lensGeo, rMat);
-      rLens.position.set(-3.2, 6.1, 0.22);
+      rLens.position.set(0, 4.52, 0.50);
       const yLens = new THREE.Mesh(lensGeo, yMat);
-      yLens.position.set(-3.2, 5.7, 0.22);
+      yLens.position.set(0, 4.06, 0.50);
       const gLens = new THREE.Mesh(lensGeo, gMat);
-      gLens.position.set(-3.2, 5.3, 0.22);
-      for (const vy of [6.22, 5.82, 5.42]) {
-        const visor = new THREE.Mesh(visorGeo, poleMat);
-        visor.position.set(-3.2, vy, 0.26);
-        grp.add(visor);
-      }
+      gLens.position.set(0, 3.60, 0.50);
 
-      grp.add(plinth, vPole, hArm, box, rLens, yLens, gLens);
+      grp.add(rLens, yLens, gLens);
       this.group.add(grp);
       this.trafficLights.push({ rMat, yMat, gMat, phase: idx * 2.4 });
     });
+
+    buildInstancedPolyModel(POLY_UTILITIES.trafficLight, tlTransforms, this.group);
+  }
+
+  private buildParkBenches(): void {
+    const benches: PolyInstanceTransform[] = [];
+    const addBench = (x: number, y: number, z: number, rotY: number): void => {
+      benches.push({ x, y, z, rotY, scale: 1.15 });
+    };
+
+    // 1. Alun-Alun M. Hasibuan: central fountain plaza ring
+    const ax = -140;
+    const az = 130;
+    for (let i = 0; i < 8; i++) {
+      const ang = Math.PI * 0.25 + (i * Math.PI) / 4;
+      const bx = ax + Math.cos(ang) * 16.5;
+      const bz = az + Math.sin(ang) * 16.5;
+      addBench(bx, 0.06, bz, Math.atan2(ax - bx, az - bz));
+    }
+
+    // Alun-Alun 6 white umbrella canopies
+    for (const [ux, uz] of [
+      [-115, 105],
+      [-165, 105],
+      [-115, 155],
+      [-165, 155],
+      [-140, 82],
+      [-140, 178],
+    ]) {
+      addBench(ux - 2.6, 0.02, uz, Math.PI * 0.5);
+      addBench(ux + 2.6, 0.02, uz, -Math.PI * 0.5);
+    }
+
+    // Alun-Alun E-W & N-S conblock walkways
+    for (const bx of [-215, -195, -85, -65]) {
+      addBench(bx, 0.05, 123.2, 0);
+      addBench(bx, 0.05, 136.8, Math.PI);
+    }
+    for (const bz of [55, 205]) {
+      addBench(-146.8, 0.05, bz, Math.PI * 0.5);
+      addBench(-133.2, 0.05, bz, -Math.PI * 0.5);
+    }
+
+    // 2. Kalimalang Waterfront Promenades
+    for (const bx of [-175, -135, -95, -55, 15, 95, 135, 175]) {
+      addBench(bx, 0.06, 335.5, Math.PI);
+    }
+    for (const bx of [-165, -110, -45, 45, 110, 165]) {
+      addBench(bx, 0.06, 276.5, 0);
+    }
+
+    // 3. Tugu Patriot Plaza (-44, -44)
+    addBench(-35, 0.04, -44, -Math.PI * 0.5);
+    addBench(-53, 0.04, -44, Math.PI * 0.5);
+    addBench(-44, 0.04, -35, Math.PI);
+    addBench(-44, 0.04, -53, 0);
+
+    // 4. Hutan Kota Gravel Park Rest Spots
+    for (const [bx, bz, rotY] of [
+      [-322, -62, -Math.PI * 0.5],
+      [-322, 42, -Math.PI * 0.5],
+      [-435, -18, Math.PI * 0.5],
+      [-435, 108, Math.PI * 0.5],
+    ] as const) {
+      addBench(bx, getForestTerrainY(bx, bz), bz, rotY);
+    }
+
+    buildInstancedPolyModel(POLY_UTILITIES.streetBench, benches, this.group);
   }
 
   private buildPolesAndWires(): void {
@@ -5398,10 +5239,6 @@ export class FreeRoamWorld {
       this.planetTempMat.needsUpdate = true;
       oldMap?.dispose();
     }
-  }
-
-  getActiveCrossings(): ReadonlyArray<{ x: number; z: number; closed: boolean }> {
-    return this.railCrossings;
   }
 
   isNearLrtTrain(px: number, pz: number): boolean {
@@ -6014,36 +5851,6 @@ export class FreeRoamWorld {
       tr.group.position.x = tr.x;
     }
 
-    // KRL Commuter Line Bekasi + Automated Railway Crossings
-    if (this.krlTrain) {
-      if (this.krlTrain.waitTimer > 0) {
-        this.krlTrain.waitTimer = Math.max(0, this.krlTrain.waitTimer - dt);
-      } else {
-        this.krlTrain.x += this.krlTrain.dir * this.krlTrain.speed * dt;
-        if (this.krlTrain.x > 580) {
-          this.krlTrain.dir = -1;
-          this.krlTrain.waitTimer = 6.0;
-        } else if (this.krlTrain.x < -210) {
-          this.krlTrain.dir = 1;
-          this.krlTrain.waitTimer = 6.0;
-        }
-        this.krlTrain.group.position.x = this.krlTrain.x;
-      }
-
-      const blink = Math.sin(elapsed * 14) > 0;
-      for (const rc of this.railCrossings) {
-        const nearKrl = Math.abs(this.krlTrain.x - rc.x) < 115 && this.krlTrain.waitTimer <= 0;
-        rc.closed = nearKrl;
-        const targetRot = nearKrl ? 0 : Math.PI * 0.42;
-        for (const arm of rc.arms) {
-          arm.rotation.z += (targetRot - arm.rotation.z) * Math.min(1, 5 * dt);
-        }
-        for (const lm of rc.lampMats) {
-          lm.color.setHex(nearKrl && blink ? 0xef4444 : 0x450a0a);
-        }
-      }
-    }
-
     // Sate Madura grill smoke puffs
     for (const sp of this.smokePuffs) {
       const cyc = (elapsed * 0.55 + sp.phase) % 1;
@@ -6514,7 +6321,7 @@ export class FreeRoamSimulation {
   private splashCooldown = 0;
   private segmentCooldown = 0;
   private missionIndex = 0;
-  private trainAlertCooldown = 0;
+  private kuntilanakScareCooldown = 0;
 
   constructor(bikeType: BikeType = 'roadbike') {
     this.player = this.makeInitialPlayer(bikeType);
@@ -6639,6 +6446,7 @@ export class FreeRoamSimulation {
     this.missionProgress = 0;
     this.missionIndex = 0;
     this.secretTurbo = false;
+    this.kuntilanakScareCooldown = 0;
     this.ownedBoatTicket = null;
     this.activeBoat = null;
     this.boatRoll = 0;
@@ -7042,7 +6850,7 @@ export class FreeRoamSimulation {
     if (this.coffeeBuffTimer > 0) this.coffeeBuffTimer = Math.max(0, this.coffeeBuffTimer - dt);
     if (this.poseTimer > 0) this.poseTimer = Math.max(0, this.poseTimer - dt);
     if (this.segmentCooldown > 0) this.segmentCooldown = Math.max(0, this.segmentCooldown - dt);
-    if (this.trainAlertCooldown > 0) this.trainAlertCooldown = Math.max(0, this.trainAlertCooldown - dt);
+    if (this.kuntilanakScareCooldown > 0) this.kuntilanakScareCooldown = Math.max(0, this.kuntilanakScareCooldown - dt);
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - dt);
       if (this.comboTimer === 0) {
@@ -7592,21 +7400,11 @@ export class FreeRoamSimulation {
       }
     }
 
-    // KRL Crossing Warning Bell
-    if (!this.onFlyover && this.trainAlertCooldown <= 0) {
-      for (const rc of world.getActiveCrossings()) {
-        if (rc.closed && Math.hypot(this.x - rc.x, this.z - rc.z) < 48) {
-          this.trainAlertCooldown = 4.5;
-          callbacks.onTrainCrossing?.();
-          break;
-        }
-      }
-    }
-
     // Forest Easter Eggs (Bigfoot, Pocong, Kuntilanak)
     if (isInForest(this.x, this.z)) {
       for (const eg of world.easterEggs) {
-        if (eg.cooldown <= 0 && Math.hypot(this.x - eg.x, this.z - eg.z) < 20) {
+        const dist = Math.hypot(this.x - eg.x, this.z - eg.z);
+        if (eg.cooldown <= 0 && dist < 20) {
           eg.cooldown = 16.0;
           eg.alertTimer = 4.5;
           const firstTime = !eg.discovered;
@@ -7615,6 +7413,16 @@ export class FreeRoamSimulation {
           r.boostTimer = Math.max(r.boostTimer, 2.4);
           const foundCount = world.easterEggs.filter((item) => item.discovered).length;
           callbacks.onEasterEggSpot?.(eg.kind, eg.label, foundCount, world.easterEggs.length, firstTime);
+        }
+        if (
+          eg.kind === 'kuntilanak' &&
+          this.kuntilanakScareCooldown <= 0 &&
+          dist < 3.4
+        ) {
+          this.kuntilanakScareCooldown = 8.0;
+          eg.alertTimer = 5.0;
+          r.wobbleTimer = Math.max(r.wobbleTimer, 0.55);
+          callbacks.onKuntilanakHit?.();
         }
       }
     }

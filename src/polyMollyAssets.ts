@@ -25,6 +25,8 @@ export const POLY_BUILDINGS = {
   hospital: 'buildings/hospital.glb',
   house: 'buildings/house.glb',
   largeBuilding: 'buildings/large-building.glb',
+  pitGarage: 'buildings/pit-garage.glb',
+  pitGarage2: 'buildings/pit-garage-2.glb',
   reedMarketStall: 'buildings/reed-market-stall.glb',
   streetKiosk: 'buildings/street-kiosk.glb',
   ticketBooth: 'buildings/ticket-booth.glb',
@@ -64,6 +66,8 @@ export const POLY_UTILITIES = {
   busShelter: 'utilities/bus-shelter.glb',
   carriage: 'utilities/carriage.glb',
   rock: 'utilities/rock.glb',
+  streetBench: 'utilities/street-bench.glb',
+  trafficLight: 'utilities/traffic-light.glb',
 } as const;
 
 export const POLY_ANIMALS = {
@@ -117,6 +121,7 @@ export const POLY_VEHICLES = {
   patrolCar: 'vehicles/patrol-car.glb',
   policeMoto: 'vehicles/police-motorcycle.glb',
   superbike: 'vehicles/superbike.glb',
+  truck: 'vehicles/truck.glb',
 } as const;
 
 export const POLY_WATERCRAFT = {

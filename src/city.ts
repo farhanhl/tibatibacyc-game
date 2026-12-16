@@ -16,42 +16,6 @@ import { createContactShadowMaterial } from './shadows';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { TrackSample } from './types';
 
-function createRukoFacadeTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#efe5d6';
-  ctx.fillRect(0, 0, 128, 128);
-
-  // Ground-floor rolling door & colorful shop awning
-  ctx.fillStyle = '#64748b';
-  ctx.fillRect(10, 78, 108, 48);
-  ctx.fillStyle = '#475569';
-  for (let y = 84; y < 124; y += 6) {
-    ctx.fillRect(12, y, 104, 2);
-  }
-  ctx.fillStyle = '#c83e37';
-  ctx.fillRect(4, 68, 120, 12);
-
-  // Upper 2nd-story windows + AC boxes
-  ctx.fillStyle = '#3b6487';
-  for (const wx of [16, 50, 84]) {
-    ctx.fillRect(wx, 20, 26, 32);
-    ctx.fillStyle = '#7bb8e0';
-    ctx.fillRect(wx + 3, 23, 20, 14);
-    ctx.fillStyle = '#3b6487';
-  }
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(22, 56, 14, 8);
-  ctx.fillRect(90, 56, 14, 8);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 export function buildHorizonHillsRing(
   parent: THREE.Object3D,
   centerX = 0,
@@ -205,7 +169,6 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   };
 
   const dummy = new THREE.Object3D();
-  const tint = new THREE.Color();
   const sample: TrackSample = {
     pos: new THREE.Vector3(),
     tangent: new THREE.Vector3(),
@@ -220,28 +183,11 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     return seed / 4294967296;
   };
 
-  // 3. Sudirman & Flyover Office Towers (PolyMolly large-building.glb)
-  const bldgGeo = new THREE.BoxGeometry(1, 1, 1);
+  // 3. Sudirman & Flyover Office Towers (PolyMolly large-building.glb) & Ruko (pit-garage / pit-garage-2)
   const raceTowers: PolyInstanceTransform[] = [];
-
-  // Indonesian Ruko (shophouses with terracotta genteng roofs & Bekasi rolling-door facade on street faces)
+  const racePitGarage2: PolyInstanceTransform[] = [];
+  const racePitGarage1: PolyInstanceTransform[] = [];
   const maxRuko = 80;
-  const rukoFrontMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: createRukoFacadeTexture(),
-    roughness: 0.78,
-  });
-  const rukoSideMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-  const rukoBodyMats = [rukoSideMat, rukoSideMat, rukoSideMat, rukoSideMat, rukoFrontMat, rukoSideMat];
-  const rukoRoofGeo = new THREE.ConeGeometry(0.75, 0.45, 4);
-  rukoRoofGeo.rotateY(Math.PI * 0.25);
-  const rukoRoofMat = new THREE.MeshStandardMaterial({ color: 0xb85335, roughness: 0.8 });
-
-  const rukoInst = new THREE.InstancedMesh(bldgGeo, rukoBodyMats, maxRuko);
-  const roofInst = new THREE.InstancedMesh(rukoRoofGeo, rukoRoofMat, maxRuko);
-  rukoInst.frustumCulled = false;
-  roofInst.frustumCulled = false;
-
   let rCount = 0;
 
   for (let i = 0; i < 160; i++) {
@@ -251,32 +197,21 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
 
     for (const side of [-1, 1]) {
       if (district.id === 2 && rCount < maxRuko) {
-        // Indonesian Ruko row in Kota Tua - Menteng
-        const w = 9 + rand() * 5;
-        const d = 10 + rand() * 4;
+        // Indonesian Ruko row in Kota Tua - Menteng (pit-garage-2 / pit-garage)
+        const sc = 0.76 + rand() * 0.12;
+        const rw = 12.42 * sc;
+        const rd = 15.04 * sc;
         const h = 8 + rand() * 6;
-        const offset = ROAD_HALF_WIDTH + 10.5 + rand() * 8;
+        const offset = ROAD_HALF_WIDTH + 11.5 + rand() * 7.5;
         const bx = sample.pos.x + sample.right.x * side * offset;
         const bz = sample.pos.z + sample.right.z * side * offset;
-        if (!isClearOfRoad(bx, bz, ROAD_HALF_WIDTH + 9.5)) continue;
-        if (!isClearOfBuildings(bx, bz, Math.max(w, d) * 0.58) || !track.isClearOfShortcuts(bx, bz, 8.0)) continue;
+        if (!isClearOfRoad(bx, bz, ROAD_HALF_WIDTH + rd * 0.5 + 3.5)) continue;
+        if (!isClearOfBuildings(bx, bz, Math.max(rw, rd) * 0.58) || !track.isClearOfShortcuts(bx, bz, 8.5)) continue;
 
         const yaw = Math.atan2(sample.pos.x - bx, sample.pos.z - bz);
-        dummy.position.set(bx, h * 0.5 - 0.35, bz);
-        dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(w, h, d);
-        dummy.updateMatrix();
-        rukoInst.setMatrixAt(rCount, dummy.matrix);
-
-        dummy.position.set(bx, h - 0.35 + 0.45 * 5.2 * 0.5, bz);
-        dummy.scale.set(w * 1.12, 5.2, d * 1.12);
-        dummy.updateMatrix();
-        roofInst.setMatrixAt(rCount, dummy.matrix);
-
-        const rukoColors = ['#f2e5d0', '#e6ccb2', '#d7e3d4', '#f4d3b8', '#dce6f2'];
-        tint.set(rukoColors[rCount % rukoColors.length]);
-        rukoInst.setColorAt(rCount, tint);
-        placedBuildings.push({ x: bx, z: bz, r: Math.max(w, d) * 0.55 });
+        const list = h >= 11 ? racePitGarage2 : racePitGarage1;
+        list.push({ x: bx, y: -0.35, z: bz, rotY: yaw, scale: sc });
+        placedBuildings.push({ x: bx, z: bz, r: Math.max(rw, rd) * 0.56 });
         rCount++;
       } else if (raceTowers.length < 180) {
         const w = 15 + rand() * 18;
@@ -303,13 +238,8 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     }
   }
   buildInstancedPolyModel(POLY_BUILDINGS.largeBuilding, raceTowers, scene);
-
-  rukoInst.count = rCount;
-  roofInst.count = rCount;
-  rukoInst.instanceMatrix.needsUpdate = true;
-  roofInst.instanceMatrix.needsUpdate = true;
-  if (rukoInst.instanceColor) rukoInst.instanceColor.needsUpdate = true;
-  scene.add(rukoInst, roofInst);
+  buildInstancedPolyModel(POLY_BUILDINGS.pitGarage2, racePitGarage2, scene);
+  buildInstancedPolyModel(POLY_BUILDINGS.pitGarage, racePitGarage1, scene);
 
   // 4. Streetlamps (Daytime metallic poles along curb)
   const lampCount = 96;
@@ -765,17 +695,21 @@ function buildTrafficLights(scene: THREE.Object3D, track: CityTrack): TrafficLig
     up: new THREE.Vector3(),
     slope: 0,
   };
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x2c3440, roughness: 0.4, metalness: 0.5 });
+  const lensGeo = new THREE.SphereGeometry(0.11, 8, 8);
   const rigs: TrafficLightRig[] = [];
+  const tlTransforms: PolyInstanceTransform[] = [];
 
   for (let i = 0; i < 5; i++) {
     const s = ((i * 360 + 344) % track.length);
     track.sampleTrack(s, sample);
     if (sample.pos.y > 1.2) continue;
 
-    const px = sample.pos.x + sample.right.x * (ROAD_HALF_WIDTH + 0.7);
-    const pz = sample.pos.z + sample.right.z * (ROAD_HALF_WIDTH + 0.7);
+    const px = sample.pos.x + sample.right.x * (ROAD_HALF_WIDTH + 1.2);
+    const pz = sample.pos.z + sample.right.z * (ROAD_HALF_WIDTH + 1.2);
     if (!track.isClearOfShortcuts(px, pz, 4.0)) continue;
+
+    const rotY = Math.atan2(-sample.tangent.x, -sample.tangent.z);
+    tlTransforms.push({ x: px, y: sample.pos.y, z: pz, rotY, scale: 1.45 });
 
     const rMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const yMat = new THREE.MeshBasicMaterial({ color: 0x332908 });
@@ -783,31 +717,20 @@ function buildTrafficLights(scene: THREE.Object3D, track: CityTrack): TrafficLig
 
     const grp = new THREE.Group();
     grp.position.set(px, sample.pos.y, pz);
-    grp.lookAt(
-      px - sample.tangent.x * 10,
-      sample.pos.y,
-      pz - sample.tangent.z * 10
-    );
+    grp.rotation.y = rotY;
 
-    const vPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.7, 6), poleMat);
-    vPole.position.set(0, 3.1, 0);
-    const hArm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.4, 6), poleMat);
-    hArm.rotation.z = Math.PI / 2;
-    hArm.position.set(-2.1, 6.1, 0);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.35, 0.42), poleMat);
-    box.position.set(-3.2, 5.7, 0);
+    const rLens = new THREE.Mesh(lensGeo, rMat);
+    rLens.position.set(0, 4.52, 0.50);
+    const yLens = new THREE.Mesh(lensGeo, yMat);
+    yLens.position.set(0, 4.06, 0.50);
+    const gLens = new THREE.Mesh(lensGeo, gMat);
+    gLens.position.set(0, 3.60, 0.50);
 
-    const rLens = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), rMat);
-    rLens.position.set(-3.2, 6.1, 0.22);
-    const yLens = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), yMat);
-    yLens.position.set(-3.2, 5.7, 0.22);
-    const gLens = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), gMat);
-    gLens.position.set(-3.2, 5.3, 0.22);
-
-    grp.add(vPole, hArm, box, rLens, yLens, gLens);
+    grp.add(rLens, yLens, gLens);
     scene.add(grp);
     rigs.push({ rMat, yMat, gMat, phase: i * 2.7 });
   }
+  buildInstancedPolyModel(POLY_UTILITIES.trafficLight, tlTransforms, scene);
   return rigs;
 }
 
@@ -844,6 +767,25 @@ function buildHalteShelters(
     });
   });
   buildInstancedPolyModel(POLY_UTILITIES.busShelter, halteTransforms, scene);
+
+  const raceBenches: PolyInstanceTransform[] = [];
+  for (let i = 0; i < 12; i++) {
+    const s = ((i / 12) + 0.025) * track.length;
+    track.sampleTrack(s % track.length, sample);
+    if (sample.pos.y > 0.9) continue;
+    const side = i % 2 === 0 ? -1 : 1;
+    const bx = sample.pos.x + sample.right.x * side * (ROAD_HALF_WIDTH + 3.6);
+    const bz = sample.pos.z + sample.right.z * side * (ROAD_HALF_WIDTH + 3.6);
+    if (!isClearOfShops(bx, bz, 2.5) || !track.isClearOfShortcuts(bx, bz, 3.5)) continue;
+    raceBenches.push({
+      x: bx,
+      y: 0.02,
+      z: bz,
+      rotY: Math.atan2(sample.pos.x - bx, sample.pos.z - bz),
+      scale: 1.15,
+    });
+  }
+  buildInstancedPolyModel(POLY_UTILITIES.streetBench, raceBenches, scene);
 }
 
 function makeLandmarkSignMat(

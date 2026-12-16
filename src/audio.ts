@@ -1,5 +1,7 @@
 import { WeatherMode } from './types';
 
+export const KUNTILANAK_AUDIO_URL = './assets/audio/kuntilanak.mp3';
+
 export class ProceduralAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -12,6 +14,8 @@ export class ProceduralAudio {
   private gravelGain: GainNode | null = null;
   private anomalyBuffer: AudioBuffer | null = null;
   private anomalyFallback: HTMLAudioElement | null = null;
+  private kuntilanakBuffer: AudioBuffer | null = null;
+  private kuntilanakFallback: HTMLAudioElement | null = null;
   private muted = false;
   private initialized = false;
   private ratchetTimer = 0;
@@ -156,6 +160,21 @@ export class ProceduralAudio {
       .then((buf) => ctx.decodeAudioData(buf))
       .then((decoded) => {
         this.anomalyBuffer = decoded;
+      })
+      .catch(() => {});
+
+    // Prepared hook for Kuntilanak jumpscare audio (drop file at public/assets/audio/kuntilanak.mp3)
+    fetch(KUNTILANAK_AUDIO_URL)
+      .then((res) => {
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || ct.includes('text/html')) return null;
+        this.kuntilanakFallback = new Audio(KUNTILANAK_AUDIO_URL);
+        this.kuntilanakFallback.preload = 'auto';
+        return res.arrayBuffer();
+      })
+      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+      .then((decoded) => {
+        if (decoded) this.kuntilanakBuffer = decoded;
       })
       .catch(() => {});
 
@@ -562,6 +581,57 @@ export class ProceduralAudio {
       osc.start(now);
       osc.stop(now + 0.76);
     }
+  }
+
+  playKuntilanakJumpscare(): void {
+    if (this.muted) return;
+    if (this.ctx && this.masterGain && this.kuntilanakBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.kuntilanakBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.95;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+      return;
+    }
+    if (this.kuntilanakFallback && this.kuntilanakFallback.readyState >= 2) {
+      this.kuntilanakFallback.currentTime = 0;
+      this.kuntilanakFallback.volume = 0.9;
+      void this.kuntilanakFallback.play().catch(() => {});
+      return;
+    }
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const screech = this.ctx.createOscillator();
+    const screechGain = this.ctx.createGain();
+    screech.type = 'sawtooth';
+    screech.frequency.setValueAtTime(1120, now);
+    screech.frequency.linearRampToValueAtTime(620, now + 0.18);
+    screech.frequency.linearRampToValueAtTime(940, now + 0.38);
+    screech.frequency.exponentialRampToValueAtTime(380, now + 1.05);
+    screechGain.gain.setValueAtTime(0.0001, now);
+    screechGain.gain.exponentialRampToValueAtTime(0.24, now + 0.04);
+    screechGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+    screech.connect(screechGain);
+    screechGain.connect(this.masterGain);
+    screech.start(now);
+    screech.stop(now + 1.15);
+
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(90, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.45);
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.exponentialRampToValueAtTime(0.32, now + 0.02);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    sub.connect(subGain);
+    subGain.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 0.6);
+
+    this.playNoiseBurst(780, 0.14, 0.35);
   }
 
   playTelolet(): void {

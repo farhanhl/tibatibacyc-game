@@ -17,7 +17,7 @@ Follow these rules whenever editing world geometry, 3D assets, UI, or gameplay i
   Before placing any new GLB from `public/assets/object/`, inspect its mesh/node bounds (`door`, `entrance`, `porch`, `window`, `counter`, `awning`). If its native front faces `-Z` or `±X`, register it in `POLY_FRONT_YAW_OFFSET` in `src/polyMollyAssets.ts` so `loadPolyAsset()` normalizes it to `+Z` globally rather than adding ad-hoc rotation offsets at call sites.
 - **Verified GLB front-axis reference**:
   - Normalized to `+Z` via `POLY_FRONT_YAW_OFFSET`: `large-building.glb` (native `-Z`), `house.glb` (native `-Z`).
-  - Native `+Z` front: `apartment.glb`, `convenience-store.glb`, `street-kiosk.glb`, `reed-market-stall.glb`, `factory.glb`, `ticket-booth.glb`, `hospital.glb`, `cape-cod-house.glb`, `cottage.glb`, `craftsman-house.glb`, `split-level-house.glb`, `bus-shelter.glb`, `carriage.glb`, `banana-boat.glb`, `speedboat.glb`, `boat.glb`.
+  - Native `+Z` front: `apartment.glb`, `convenience-store.glb`, `street-kiosk.glb`, `reed-market-stall.glb`, `factory.glb`, `ticket-booth.glb`, `hospital.glb`, `cape-cod-house.glb`, `cottage.glb`, `craftsman-house.glb`, `split-level-house.glb`, `bus-shelter.glb`, `carriage.glb`, `banana-boat.glb`, `speedboat.glb`, `boat.glb`, `street-bench.glb`, `traffic-light.glb`, `pit-garage.glb`, `pit-garage-2.glb`, `truck.glb`.
   - Dual-corner frontage (`+X` & `+Z`): `corner-apartement.glb`.
 
 ## 2. Zero-Overlap Layout & Footprint Registration

@@ -22,6 +22,9 @@
 <body>
   <canvas id="game" aria-label="Tiba-Tiba Cycling"></canvas>
   <div id="flash-fx" aria-hidden="true"></div>
+  <div id="kuntilanak-scare" aria-hidden="true" hidden>
+    <img src="./assets/images/kuntilanak.webp" alt="" />
+  </div>
 
   <div id="loading">
     <div class="loading-card">
@@ -381,8 +384,15 @@
     <!-- Mobile Touch Controls -->
     <div id="touch">
       <div class="touch-left">
-        <button id="touch-left" type="button" aria-label="Belok kiri">◀</button>
-        <button id="touch-right" type="button" aria-label="Belok kanan">▶</button>
+        <div id="touch-joystick" role="application" aria-label="Joystick kemudi dan kayuh">
+          <div class="joy-ring">
+            <span class="joy-dir joy-up">▲</span>
+            <span class="joy-dir joy-down">▼</span>
+            <span class="joy-dir joy-left">◀</span>
+            <span class="joy-dir joy-right">▶</span>
+          </div>
+          <div id="touch-joystick-knob"></div>
+        </div>
       </div>
       <div class="touch-right">
         <div class="touch-row touch-row-sub">
@@ -447,6 +457,7 @@
             </li>
             <li><strong>Fotografer CFD &amp; Jalan Tikus:</strong> Sprint/Bunnyhop/Wheelie depan fotografer untuk bonus
               stamina, atau potong tikungan lewat gang!</li>
+            <li><strong>Mobile:</strong> Geser joystick kiri untuk belok, dorong atas untuk maju, tarik bawah untuk rem · Tahan <strong>SPRINT</strong> untuk langsung ngebut!</li>
           </ul>
         </div>
       </div>
