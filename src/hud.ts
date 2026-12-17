@@ -710,7 +710,7 @@ export class HudController {
     if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = true;
     this.btnRestartEl.hidden = false;
     this.btnRestartEl.textContent = t('modal_restart');
-    this.btnModeEl.hidden = false;
+    this.btnModeEl.hidden = true;
 
     const bikeLabel = localizeBikeLabel(stats.bikeType).toUpperCase();
     const titleBadge = this.getFunnyTitle(player.rank, stats);
@@ -1272,7 +1272,7 @@ export class HudController {
     if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = true;
     this.btnRestartEl.hidden = false;
     this.btnRestartEl.textContent = t('finish_dh_again');
-    this.btnModeEl.hidden = false;
+    this.btnModeEl.hidden = true;
 
     const bikeLabel = localizeBikeLabel(sim.stats.bikeType).toUpperCase();
     this.stravaCardEl.innerHTML = `
