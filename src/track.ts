@@ -12,7 +12,7 @@ const SHORTCUT_SPECS = [
 export const DISTRICTS: DistrictInfo[] = [
   { id: 0, label: '01  /  JL. AHMAD YANI BEKASI', title: 'Jl. Ahmad Yani Bekasi', startRatio: 0.0 },
   { id: 1, label: '02  /  FLYOVER SUMMARECON', title: 'Flyover Summarecon', startRatio: 0.33 },
-  { id: 2, label: '03  /  HARAPAN INDAH — NGOPI', title: 'Harapan Indah — Ngopi', startRatio: 0.64 },
+  { id: 2, label: '03  /  HARAPAN INDAH · NGOPI', title: 'Harapan Indah, Ngopi', startRatio: 0.64 },
 ];
 
 export class CityTrack {
@@ -391,7 +391,7 @@ export class CityTrack {
     const rippSigns: Array<{ main: string; next: string; badge: string }> = [
       { main: 'JL. AHMAD YANI  ↑', next: 'FLYOVER SUMMARECON  ↗', badge: 'BEKASI 01' },
       { main: 'FLYOVER SUMMARECON  ↑', next: 'HARAPAN INDAH  ↗', badge: 'BEKASI 02' },
-      { main: 'HARAPAN INDAH — NGOPI  ↑', next: 'FINIS AHMAD YANI  →', badge: 'BEKASI 03' },
+      { main: 'HARAPAN INDAH · NGOPI  ↑', next: 'FINIS AHMAD YANI  →', badge: 'BEKASI 03' },
     ];
 
     const createHighwaySignMat = (spec: { main: string; next: string; badge: string }): THREE.MeshBasicMaterial => {

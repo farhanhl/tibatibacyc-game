@@ -2617,7 +2617,7 @@ export class FreeRoamWorld {
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(18, 2.2),
         new THREE.MeshBasicMaterial({
-          map: makeSignTexture('GT BEKASI BARAT', 'TOL JAKARTA – CIKAMPEK · E-TOLL', '#065f46', '#ffffff', '#facc15'),
+          map: makeSignTexture('GT BEKASI BARAT', 'TOL JAKARTA - CIKAMPEK · E-TOLL', '#065f46', '#ffffff', '#facc15'),
         })
       );
       sign.position.set(0, 6.2, 4.55);

@@ -1,6 +1,7 @@
 {
-  "name": "TIBA-TIBA CYCLING",
-  "short_name": "TIBA-TIBA",
+  "name": "Tiba-Tiba Cycling",
+  "short_name": "Tiba-Tiba",
+  "description": "Tiba-Tiba Cycling Game",
   "start_url": "./",
   "display": "fullscreen",
   "orientation": "landscape",

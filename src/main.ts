@@ -2448,7 +2448,7 @@ function main(): void {
     },
     onSegmentFinish: (seg, timeSec, medal, isPb) => {
       audio.playMedal(medal === 'GOLD');
-      const medalTag = medal ? ` · 🏅 ${medal}` : '';
+      const medalTag = medal ? ` · ${medal}` : '';
       const pbTag = isPb ? t('toast_new_pb') : '';
       hud.showToast(
         t('toast_seg_finish', {
@@ -2558,7 +2558,6 @@ function main(): void {
     },
     onEasterEggSpot: (kind, _label, foundCount, total, firstTime) => {
       audio.playEasterEggSound(kind);
-      const icon = kind === 'bigfoot' ? '🦶' : '👻';
       const action =
         kind === 'bigfoot'
           ? t('easter_act_bigfoot')
@@ -2570,7 +2569,6 @@ function main(): void {
         : t('easter_tag_repeat');
       hud.showToast(
         t('toast_easter_egg', {
-          icon,
           tag,
           label: localizeEasterEggLabel(kind),
           action,
