@@ -91,6 +91,16 @@ export function buildHorizonHillsRing(
   parent.add(mesh);
 }
 
+const RACE_LRT_Z = -150;
+const RACE_LRT_HALF_WIDTH = 3.6;
+const RACE_LRT_MIN_X = -690;
+const RACE_LRT_MAX_X = 1110;
+
+function isClearOfRaceLRT(x: number, z: number, extraRadius: number): boolean {
+  if (x < RACE_LRT_MIN_X - extraRadius || x > RACE_LRT_MAX_X + extraRadius) return true;
+  return Math.abs(z - RACE_LRT_Z) >= RACE_LRT_HALF_WIDTH + extraRadius;
+}
+
 export interface CityEnvironment {
   skyMat: THREE.ShaderMaterial;
   skyDome: THREE.Mesh;
@@ -153,7 +163,9 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   shopZones.push(...localZones);
 
   const placedBuildings: Array<{ x: number; z: number; r: number }> = [
-    { x: 250, z: -145, r: 42 }, // Summarecon Mall Bekasi
+    { x: 255, z: -210, r: 44 }, // Summarecon Mall Bekasi
+    { x: 225, z: -95, r: 22 },  // Piramida Terbalik Summarecon
+    { x: -105, z: -35, r: 16 }, // Tugu Patriot
     { x: -72, z: 165, r: 44 },  // Grand Metropolitan
     { x: -68, z: -80, r: 24 },  // Masjid Agung Al-Barkah
   ];
@@ -206,6 +218,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
         const bx = sample.pos.x + sample.right.x * side * offset;
         const bz = sample.pos.z + sample.right.z * side * offset;
         if (!isClearOfRoad(bx, bz, ROAD_HALF_WIDTH + rd * 0.5 + 3.5)) continue;
+        if (!isClearOfRaceLRT(bx, bz, Math.hypot(rw, rd) * 0.5 + 3.0)) continue;
         if (!isClearOfBuildings(bx, bz, Math.max(rw, rd) * 0.58) || !track.isClearOfShortcuts(bx, bz, 8.5)) continue;
 
         const yaw = Math.atan2(sample.pos.x - bx, sample.pos.z - bz);
@@ -221,6 +234,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
         const bx = sample.pos.x + sample.right.x * side * offset;
         const bz = sample.pos.z + sample.right.z * side * offset;
         if (!isClearOfRoad(bx, bz, ROAD_HALF_WIDTH + Math.max(w, d) * 0.65 + 5)) continue;
+        if (!isClearOfRaceLRT(bx, bz, Math.hypot(w, d) * 0.5 + 4.0)) continue;
         if (!isClearOfBuildings(bx, bz, Math.max(w, d) * 0.58) || !track.isClearOfShortcuts(bx, bz, 9.0)) continue;
 
         placedBuildings.push({ x: bx, z: bz, r: Math.max(w, d) * 0.55 });
@@ -391,7 +405,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     (x, z, extra) => track.isClearOfShortcuts(x, z, extra),
     polyActors
   );
-  const lrtTrain = buildRaceLRT(scene);
+  const lrtTrain = buildRaceLRT(scene, track, isClearOfRoad, isClearOfBuildings, placedBuildings);
   buildRaceOutskirts(
     scene,
     track,
@@ -816,7 +830,7 @@ function makeLandmarkSignMat(
 function buildRaceBekasiLandmarks(scene: THREE.Object3D): void {
   // 1. Summarecon Mall Bekasi (midground near Flyover)
   const smb = new THREE.Group();
-  smb.position.set(250, -0.35, -145);
+  smb.position.set(255, -0.35, -210);
   smb.lookAt(395, -0.35, -235);
   const smbBody = new THREE.Mesh(
     new THREE.BoxGeometry(72, 22, 36),
@@ -934,21 +948,34 @@ function buildCafeAndHalteCrowds(
   });
 }
 
-function buildRaceLRT(scene: THREE.Object3D): { group: THREE.Group; pos: number; dir: 1 | -1 } {
+function buildRaceLRT(
+  scene: THREE.Object3D,
+  track: CityTrack,
+  isClearOfRoad: (x: number, z: number, minClearance: number) => boolean,
+  isClearOfBuildings: (x: number, z: number, extraRadius: number) => boolean,
+  placedBuildings: Array<{ x: number; z: number; r: number }>
+): { group: THREE.Group; pos: number; dir: 1 | -1 } {
   const viaductMat = new THREE.MeshStandardMaterial({ color: 0xb6bec8, roughness: 0.7 });
   const deck = new THREE.Mesh(new THREE.BoxGeometry(1800, 1.4, 7.2), viaductMat);
-  deck.position.set(210, 22.0, -150);
+  deck.position.set(210, 22.0, RACE_LRT_Z);
   scene.add(deck);
 
   for (let px = -660; px <= 1060; px += 90) {
-    if (Math.abs(px) < 40) continue;
+    if (
+      !isClearOfRoad(px, RACE_LRT_Z, ROAD_HALF_WIDTH + 6.0) ||
+      !isClearOfBuildings(px, RACE_LRT_Z, 3.5) ||
+      !track.isClearOfShortcuts(px, RACE_LRT_Z, 4.0)
+    ) {
+      continue;
+    }
     const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 22, 2.2), viaductMat);
-    pillar.position.set(px, 11, -150);
+    pillar.position.set(px, 11, RACE_LRT_Z);
     scene.add(pillar);
+    placedBuildings.push({ x: px, z: RACE_LRT_Z, r: 3.5 });
   }
 
   const train = new THREE.Group();
-  train.position.set(0, 23.6, -150);
+  train.position.set(0, 23.6, RACE_LRT_Z);
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
   const redMat = new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.4 });
   const winMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
@@ -1000,7 +1027,7 @@ function buildRaceOutskirts(
     const dist = 385 + (i % 3) * 32 + rand() * 14;
     const hx = cx + Math.cos(ang) * dist;
     const hz = cz + Math.sin(ang) * dist;
-    if (Math.abs(hz + 150) < 18) continue;
+    if (!isClearOfRaceLRT(hx, hz, 14.5)) continue;
     if (!isClearOfRoad(hx, hz, 36) || !isClearOfShops(hx, hz, 16) || !track.isClearOfShortcuts(hx, hz, 18)) continue;
 
     const bucket = i % houseModels.length;
@@ -1036,7 +1063,7 @@ function buildRaceOutskirts(
     const side = idx % 2 === 0 ? -1 : 1;
     const ax = sample.pos.x + sample.right.x * side * (ROAD_HALF_WIDTH + 13.5);
     const az = sample.pos.z + sample.right.z * side * (ROAD_HALF_WIDTH + 13.5);
-    if (Math.abs(az + 150) < 16) return;
+    if (!isClearOfRaceLRT(ax, az, 14.5)) return;
     if (!isClearOfRoad(ax, az, ROAD_HALF_WIDTH + 10.5)) return;
     if (!isClearOfShops(ax, az, 9.0) || !track.isClearOfShortcuts(ax, az, 10.0)) return;
     const rotY = Math.atan2(sample.pos.x - ax, sample.pos.z - az);
@@ -1056,7 +1083,7 @@ function buildRaceOutskirts(
     const dist = 450 + rand() * 170;
     const tx = cx + Math.cos(ang) * dist;
     const tz = cz + Math.sin(ang) * dist;
-    if (Math.abs(tz + 150) < 18) continue;
+    if (!isClearOfRaceLRT(tx, tz, 14.5)) continue;
     if (!isClearOfRoad(tx, tz, 28) || !isClearOfShops(tx, tz, 12) || !track.isClearOfShortcuts(tx, tz, 14)) continue;
 
     const rotY = rand() * Math.PI * 2;

@@ -3,6 +3,7 @@ import { buildHorizonHillsRing } from './city';
 import { CyclistMesh } from './cyclist';
 import {
   ALL_POLY_CHARACTER_PATHS,
+  attachPolyPhotographer,
   attachSeatedPolyCharacter,
   buildInstancedPolyModel,
   instantiatePolyCharacter,
@@ -1745,16 +1746,27 @@ export class FreeRoamWorld {
     const buildKapalWisata = (): THREE.Group => {
       const g = new THREE.Group();
       attachWatercraftModel(g, POLY_WATERCRAFT.boat, 1.0, -0.14);
-      const captain = buildSeatedRider(0xf8fafc, navyMat);
-      captain.position.set(0, 1.02, -2.1);
-      g.add(captain);
+      attachSeatedPolyCharacter(g, {
+        charPath: POLY_CHARACTERS.deckhand,
+        clip: 'sit',
+        pos: [0, 0.29, -3.12],
+        scale: 0.85,
+      });
 
-      for (const pz of [1.4, -0.1]) {
-        for (const px of [-0.38, 0.38]) {
-          const p = buildSeatedRider(0, orangeVestMat);
-          p.position.set(px, 1.02, pz);
-          g.add(p);
-        }
+      const ambientTourists: Array<{ path: string; pos: [number, number, number]; rotY: number }> = [
+        { path: POLY_CHARACTERS.femaleTraveller, pos: [-0.42, 0.33, -0.8], rotY: 0.12 },
+        { path: POLY_CHARACTERS.maleTraveller, pos: [0.42, 0.27, -0.8], rotY: -0.1 },
+        { path: POLY_CHARACTERS.arcadeTeen, pos: [-0.42, 0.32, 0.8], rotY: 0.1 },
+        { path: POLY_CHARACTERS.studentF, pos: [0.42, 0.29, 0.8], rotY: -0.12 },
+      ];
+      for (const pax of ambientTourists) {
+        attachSeatedPolyCharacter(g, {
+          charPath: pax.path,
+          clip: 'sit',
+          pos: pax.pos,
+          rotY: pax.rotY,
+          scale: 0.85,
+        });
       }
 
       return g;
@@ -1823,20 +1835,32 @@ export class FreeRoamWorld {
     pBananaSeat.position.set(0, 0.56, 0.05);
     pBanana.add(bTowRope, bTug.grp, pBananaSeat);
 
-    // C) Perahu Wisata (PolyMolly boat.glb)
+    // C) Perahu Wisata (PolyMolly boat.glb — driven autonomously by NPC captain)
     const pKapal = new THREE.Group();
     attachWatercraftModel(pKapal, POLY_WATERCRAFT.boat, 1.0, -0.14);
-    const kCapSeat = new THREE.Group();
-    kCapSeat.position.set(0, 1.02, -2.1);
-    attachSeatedPolyCharacter(kCapSeat, {
+    attachSeatedPolyCharacter(pKapal, {
       charPath: POLY_CHARACTERS.deckhand,
-      clip: 'drive_low',
-      pos: [0, -0.42, 0],
+      clip: 'sit',
+      pos: [0, 0.29, -3.12],
       scale: 0.85,
     });
+    const kapalTourists: Array<{ path: string; pos: [number, number, number]; rotY: number }> = [
+      { path: POLY_CHARACTERS.femaleTraveller, pos: [-0.42, 0.33, -2.4], rotY: 0.12 },
+      { path: POLY_CHARACTERS.maleTraveller, pos: [0.42, 0.27, -0.8], rotY: -0.1 },
+      { path: POLY_CHARACTERS.arcadeTeen, pos: [-0.42, 0.32, 0.8], rotY: 0.1 },
+    ];
+    for (const pax of kapalTourists) {
+      attachSeatedPolyCharacter(pKapal, {
+        charPath: pax.path,
+        clip: 'sit',
+        pos: pax.pos,
+        rotY: pax.rotY,
+        scale: 0.85,
+      });
+    }
     const pKapalSeat = new THREE.Group();
-    pKapalSeat.position.set(0.32, 1.02, 0.55);
-    pKapal.add(kCapSeat, pKapalSeat);
+    pKapalSeat.position.set(0, 0.83, 1.65);
+    pKapal.add(pKapalSeat);
 
     pBoatGroup.add(pSb.grp, pBanana, pKapal);
     this.group.add(pBoatGroup);
@@ -2607,35 +2631,280 @@ export class FreeRoamWorld {
       this.photoLandmarks.push({ name: 'Gerbang Tol Bekasi Barat', x: tx, z: tz, radius: 22 });
     }
 
-    // 5. JPO JL. AHMAD YANI (0, 48)
+    // 5. JPO JL. AHMAD YANI (0, 48) — Realistic Bekasi Steel-Truss + Curved Canopy + 2-Flight Stairs
     {
       const jz = 48;
       const grp = new THREE.Group();
       grp.position.set(0, 0, jz);
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(26, 0.45, 2.8), darkSteelMat);
-      deck.position.set(0, 5.7, 0);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.22, 3.2), blueMat);
-      roof.position.set(0, 8.2, 0);
-      const banner = new THREE.Mesh(
-        new THREE.PlaneGeometry(14.5, 1.4),
-        new THREE.MeshBasicMaterial({
-          map: makeSignTexture('JPO AHMAD YANI', 'KOTA BEKASI · KOTA PATRIOT', '#0f172a', '#ffffff', '#38bdf8'),
-        })
-      );
-      banner.position.set(0, 6.85, 1.46);
-      const bannerBack = banner.clone();
-      bannerBack.rotation.y = Math.PI;
-      bannerBack.position.z = -1.46;
-      grp.add(deck, roof, banner, bannerBack);
-      for (const sx of [-12.6, 12.6]) {
-        const col = new THREE.Mesh(new THREE.BoxGeometry(0.65, 8.2, 2.4), darkSteelMat);
-        col.position.set(sx, 4.1, 0);
-        const stair = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.35, 7.2), darkSteelMat);
-        stair.position.set(sx + (sx > 0 ? 1.1 : -1.1), 2.85, 3.2);
-        stair.rotation.x = 0.72;
-        grp.add(col, stair);
+
+      const steelSilverMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.38, metalness: 0.65 });
+      const bekasiBlueMat = new THREE.MeshStandardMaterial({ color: 0x0c356a, roughness: 0.42, metalness: 0.35 });
+      const bekasiTealMat = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.45, metalness: 0.25 });
+      const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 });
+      const deckFloorMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+      const tactileYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
+      const parapetGlassMat = new THREE.MeshStandardMaterial({
+        color: 0xbae6fd,
+        roughness: 0.15,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide,
+      });
+      const canopyPolyMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        roughness: 0.22,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+      });
+      const ledStripMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+
+      // Main bridge deck (clear height y = 5.20m, top surface y = 5.75m)
+      const deckSlab = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.18, 2.8), deckFloorMat);
+      deckSlab.position.set(0, 5.66, 0);
+      const tactileStrip = new THREE.Mesh(new THREE.BoxGeometry(25.8, 0.03, 0.32), tactileYellowMat);
+      tactileStrip.position.set(0, 5.76, 0);
+      grp.add(deckSlab, tactileStrip);
+
+      // Main girders, top chords, teal accents, handrails & glass parapets on both sides (z = ±1.42)
+      const girderGeo = new THREE.BoxGeometry(26.8, 0.42, 0.22);
+      const topChordGeo = new THREE.BoxGeometry(26.8, 0.22, 0.22);
+      const tealTrimGeo = new THREE.BoxGeometry(26.8, 0.14, 0.08);
+      const handrailGeo = new THREE.BoxGeometry(25.8, 0.07, 0.07);
+      const glassGeo = new THREE.BoxGeometry(25.4, 1.15, 0.05);
+      for (const zSide of [-1, 1]) {
+        const girder = new THREE.Mesh(girderGeo, steelSilverMat);
+        girder.position.set(0, 5.45, zSide * 1.42);
+        const topChord = new THREE.Mesh(topChordGeo, steelSilverMat);
+        topChord.position.set(0, 8.05, zSide * 1.42);
+        const tealTrim = new THREE.Mesh(tealTrimGeo, bekasiTealMat);
+        tealTrim.position.set(0, 8.18, zSide * 1.48);
+        const railLow = new THREE.Mesh(handrailGeo, steelSilverMat);
+        railLow.position.set(0, 6.35, zSide * 1.32);
+        const railHigh = new THREE.Mesh(handrailGeo, steelSilverMat);
+        railHigh.position.set(0, 6.85, zSide * 1.32);
+        const glass = new THREE.Mesh(glassGeo, parapetGlassMat);
+        glass.position.set(0, 6.3, zSide * 1.35);
+        grp.add(girder, topChord, tealTrim, railLow, railHigh, glass);
       }
+
+      // Warren steel truss verticals + alternating diagonal braces across bays
+      const bayW = 2.6;
+      const trussX = [-10.4, -7.8, -5.2, -2.6, 0, 2.6, 5.2, 7.8, 10.4];
+      const stanchionGeo = new THREE.BoxGeometry(0.14, 2.55, 0.14);
+      const diagLen = Math.hypot(bayW, 2.45);
+      const diagGeo = new THREE.BoxGeometry(0.09, diagLen, 0.09);
+      const diagAng = Math.atan2(bayW, 2.45);
+
+      for (const zSide of [-1, 1]) {
+        for (const tx of trussX) {
+          const st = new THREE.Mesh(stanchionGeo, steelSilverMat);
+          st.position.set(tx, 6.85, zSide * 1.42);
+          grp.add(st);
+        }
+        for (let b = 0; b < 10; b++) {
+          const x0 = -12.9 + b * 2.58;
+          const xMid = x0 + 1.29;
+          const diag = new THREE.Mesh(diagGeo, steelSilverMat);
+          diag.position.set(xMid, 6.82, zSide * 1.42);
+          diag.rotation.z = b % 2 === 0 ? diagAng : -diagAng;
+          grp.add(diag);
+        }
+      }
+
+      // Curved translucent polycarbonate canopy + arched steel ribs + overhead LED strip
+      const canopyLen = 27.2;
+      const canopySideGeo = new THREE.BoxGeometry(canopyLen, 0.06, 1.22);
+      const canopyCenterGeo = new THREE.BoxGeometry(canopyLen, 0.06, 1.24);
+      const canopyEaveGeo = new THREE.BoxGeometry(canopyLen, 0.16, 0.12);
+      for (const zSide of [-1, 1]) {
+        const slopeSheet = new THREE.Mesh(canopySideGeo, canopyPolyMat);
+        slopeSheet.position.set(0, 8.39, zSide * 1.16);
+        slopeSheet.rotation.x = zSide * 0.44;
+        const eave = new THREE.Mesh(canopyEaveGeo, bekasiBlueMat);
+        eave.position.set(0, 8.08, zSide * 1.72);
+        grp.add(slopeSheet, eave);
+      }
+      const centerSheet = new THREE.Mesh(canopyCenterGeo, canopyPolyMat);
+      centerSheet.position.set(0, 8.66, 0);
+      const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(25.4, 0.07, 0.22), ledStripMat);
+      ledStrip.position.set(0, 8.56, 0);
+      grp.add(centerSheet, ledStrip);
+
+      const ribStations = [-12.9, -10.4, -7.8, -5.2, -2.6, 0, 2.6, 5.2, 7.8, 10.4, 12.9];
+      const ribSideGeo = new THREE.BoxGeometry(0.11, 0.12, 1.24);
+      const ribTopGeo = new THREE.BoxGeometry(0.11, 0.12, 1.26);
+      for (const rx of ribStations) {
+        for (const zSide of [-1, 1]) {
+          const ribSide = new THREE.Mesh(ribSideGeo, steelSilverMat);
+          ribSide.position.set(rx, 8.35, zSide * 1.14);
+          ribSide.rotation.x = zSide * 0.44;
+          grp.add(ribSide);
+        }
+        const ribTop = new THREE.Mesh(ribTopGeo, steelSilverMat);
+        ribTop.position.set(rx, 8.61, 0);
+        grp.add(ribTop);
+      }
+
+      // Bekasi Municipal Signage (North & South faces)
+      const mainSignMat = new THREE.MeshBasicMaterial({
+        map: makeSignTexture(
+          'JPO AHMAD YANI',
+          'PEMERINTAH KOTA BEKASI · KOTA PATRIOT',
+          '#0c2d57',
+          '#ffffff',
+          '#2dd4bf'
+        ),
+      });
+      const plaqueMat = new THREE.MeshBasicMaterial({
+        map: makeSignTexture(
+          'DISHUB KOTA BEKASI',
+          'UTAMAKAN PENYEBERANG JALAN',
+          '#0f3b6e',
+          '#ffffff',
+          '#facc15'
+        ),
+      });
+      const signFrameGeo = new THREE.BoxGeometry(12.2, 1.28, 0.08);
+      const signFaceGeo = new THREE.PlaneGeometry(11.8, 1.14);
+      const plaqueFrameGeo = new THREE.BoxGeometry(4.3, 1.0, 0.08);
+      const plaqueFaceGeo = new THREE.PlaneGeometry(4.1, 0.88);
+      for (const zSide of [-1, 1]) {
+        const frame = new THREE.Mesh(signFrameGeo, bekasiBlueMat);
+        frame.position.set(0, 7.42, zSide * 1.54);
+        const face = new THREE.Mesh(signFaceGeo, mainSignMat);
+        face.position.set(0, 7.42, zSide * 1.59);
+        if (zSide < 0) face.rotation.y = Math.PI;
+        grp.add(frame, face);
+
+        for (const px of [-8.8, 8.8]) {
+          const pFrame = new THREE.Mesh(plaqueFrameGeo, bekasiBlueMat);
+          pFrame.position.set(px, 7.42, zSide * 1.52);
+          const pFace = new THREE.Mesh(plaqueFaceGeo, plaqueMat);
+          pFace.position.set(px, 7.42, zSide * 1.57);
+          if (zSide < 0) pFace.rotation.y = Math.PI;
+          grp.add(pFrame, pFace);
+        }
+      }
+
+      // Portal piers + two-flight stepped staircases with mid-landing & handrails on both sides
+      const buildFlight = (
+        sx: number,
+        zTop: number,
+        yTop: number,
+        zBot: number,
+        yBot: number,
+        stepCount: number
+      ): void => {
+        const dz = zBot - zTop;
+        const dy = yTop - yBot;
+        const len = Math.hypot(dz, dy);
+        const ang = Math.atan2(dy, dz);
+        const zMid = (zTop + zBot) * 0.5;
+        const yMid = (yTop + yBot) * 0.5;
+
+        const soffit = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.18, len), concreteMat);
+        soffit.position.set(sx, yMid - 0.08, zMid);
+        soffit.rotation.x = ang;
+        grp.add(soffit);
+
+        const stringerGeo = new THREE.BoxGeometry(0.12, 0.28, len + 0.12);
+        const railGeo = new THREE.BoxGeometry(0.06, 0.06, len + 0.12);
+        const canopyGeo = new THREE.BoxGeometry(2.15, 0.05, len + 0.35);
+        for (const xSide of [-1, 1]) {
+          const stringer = new THREE.Mesh(stringerGeo, steelSilverMat);
+          stringer.position.set(sx + xSide * 0.88, yMid, zMid);
+          stringer.rotation.x = ang;
+          const rail = new THREE.Mesh(railGeo, steelSilverMat);
+          rail.position.set(sx + xSide * 0.88, yMid + 0.92, zMid);
+          rail.rotation.x = ang;
+          grp.add(stringer, rail);
+        }
+        const stairRoof = new THREE.Mesh(canopyGeo, canopyPolyMat);
+        stairRoof.position.set(sx, yMid + 2.35, zMid);
+        stairRoof.rotation.x = ang;
+        grp.add(stairRoof);
+
+        const stepGeo = new THREE.BoxGeometry(1.66, 0.12, dz / stepCount + 0.04);
+        const postGeo = new THREE.BoxGeometry(0.05, 0.92, 0.05);
+        for (let i = 0; i < stepCount; i++) {
+          const t = (i + 0.5) / stepCount;
+          const stZ = THREE.MathUtils.lerp(zTop, zBot, t);
+          const stY = THREE.MathUtils.lerp(yTop, yBot, t);
+          const step = new THREE.Mesh(stepGeo, concreteMat);
+          step.position.set(sx, stY, stZ);
+          grp.add(step);
+          if (i % 2 === 0) {
+            for (const xSide of [-1, 1]) {
+              const post = new THREE.Mesh(postGeo, steelSilverMat);
+              post.position.set(sx + xSide * 0.88, stY + 0.46, stZ);
+              grp.add(post);
+            }
+          }
+        }
+      };
+
+      const footingGeo = new THREE.BoxGeometry(1.15, 0.75, 3.2);
+      const colGeo = new THREE.BoxGeometry(0.36, 7.75, 0.36);
+      const tieGeo = new THREE.BoxGeometry(0.34, 0.28, 2.8);
+      const upperConnGeo = new THREE.BoxGeometry(1.9, 0.24, 3.0);
+      const midLandingGeo = new THREE.BoxGeometry(1.9, 0.24, 1.65);
+      const midLegGeo = new THREE.BoxGeometry(0.24, 2.82, 0.24);
+      const midFootingGeo = new THREE.BoxGeometry(1.95, 0.3, 1.7);
+      const entryPadGeo = new THREE.BoxGeometry(2.05, 0.18, 1.4);
+
+      for (const side of [-1, 1]) {
+        const px = side * 12.9;
+        const footing = new THREE.Mesh(footingGeo, concreteMat);
+        footing.position.set(px, 0.375, 0);
+        grp.add(footing);
+
+        for (const zSide of [-1, 1]) {
+          const col = new THREE.Mesh(colGeo, steelSilverMat);
+          col.position.set(px, 4.45, zSide * 1.25);
+          grp.add(col);
+        }
+        const tieLow = new THREE.Mesh(tieGeo, bekasiBlueMat);
+        tieLow.position.set(px, 5.42, 0);
+        const tieHigh = new THREE.Mesh(tieGeo, bekasiBlueMat);
+        tieHigh.position.set(px, 8.15, 0);
+        grp.add(tieLow, tieHigh);
+
+        const sx = side * 13.7;
+        const upperConn = new THREE.Mesh(upperConnGeo, concreteMat);
+        upperConn.position.set(sx, 5.62, 0);
+        grp.add(upperConn);
+
+        // Upper flight (z: 1.5 -> 5.2, y: 5.65 -> 2.85)
+        buildFlight(sx, 1.5, 5.65, 5.2, 2.85, 9);
+
+        // Mid-landing platform (z: 5.95, y: 2.82) + support legs + guardrails
+        const midLand = new THREE.Mesh(midLandingGeo, concreteMat);
+        midLand.position.set(sx, 2.82, 5.95);
+        const midFoot = new THREE.Mesh(midFootingGeo, concreteMat);
+        midFoot.position.set(sx, 0.15, 5.95);
+        grp.add(midLand, midFoot);
+        for (const xSide of [-1, 1]) {
+          const leg = new THREE.Mesh(midLegGeo, steelSilverMat);
+          leg.position.set(sx + xSide * 0.72, 1.41, 5.95);
+          const mRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.65), steelSilverMat);
+          mRail.position.set(sx + xSide * 0.88, 3.74, 5.95);
+          grp.add(leg, mRail);
+        }
+
+        // Lower flight (z: 6.75 -> 10.25, y: 2.85 -> 0.22) + entry pad flush with sidewalk
+        buildFlight(sx, 6.75, 2.85, 10.25, 0.22, 8);
+        const entryPad = new THREE.Mesh(entryPadGeo, concreteMat);
+        entryPad.position.set(sx, 0.13, 10.75);
+        grp.add(entryPad);
+      }
+
       this.group.add(grp);
+      this.aabbs.push({ minX: -15.0, maxX: -12.3, minZ: jz - 1.8, maxZ: jz + 11.4 });
+      this.aabbs.push({ minX: 12.3, maxX: 15.0, minZ: jz - 1.8, maxZ: jz + 11.4 });
+      this.circles.push({ x: -13.6, z: jz + 5.0, r: 6.2 }, { x: 13.6, z: jz + 5.0, r: 6.2 });
     }
 
     // 6. TUGU "BEKASI" 3D + PAPAN SUHU "PLANET BEKASI"
@@ -2731,12 +3000,16 @@ export class FreeRoamWorld {
     // 7b. HALTE TRANSPATRIOT BEKASI (PolyMolly bus-shelter.glb)
     const busShelterSpecs: Array<[number, number, number]> = [
       [-15, -55, Math.PI * 0.5],
-      [15, 55, -Math.PI * 0.5],
+      [14.5, 98, -Math.PI * 0.5],
       [-85, 274, Math.PI],
       [85, -295, 0],
     ];
     const busShelters: PolyInstanceTransform[] = busShelterSpecs.map(([bx, bz, rotY]) => {
-      this.circles.push({ x: bx, z: bz, r: 2.2 });
+      const swapped = Math.abs(Math.sin(rotY)) > 0.5;
+      const hx = swapped ? 1.6 : 3.4;
+      const hz = swapped ? 3.4 : 1.6;
+      this.aabbs.push({ minX: bx - hx, maxX: bx + hx, minZ: bz - hz, maxZ: bz + hz });
+      this.circles.push({ x: bx, z: bz, r: 3.8 });
       return { x: bx, y: -0.32, z: bz, rotY, scale: 1.25 };
     });
     buildInstancedPolyModel(POLY_UTILITIES.busShelter, busShelters, this.group);
@@ -5077,6 +5350,13 @@ export class FreeRoamWorld {
 
   private buildPhotographers(): void {
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: 0x1e3a5f,
+      emissiveIntensity: 0.35,
+      roughness: 0.15,
+      metalness: 0.8,
+    });
     const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
     const spots: Array<{ x: number; z: number; lookX: number; lookZ: number }> = [
@@ -5090,30 +5370,23 @@ export class FreeRoamWorld {
       grp.position.set(sp.x, 0.06, sp.z);
       grp.lookAt(sp.lookX, 0.06, sp.lookZ);
 
-      void loadPolyAsset(POLY_CHARACTERS.referee)
-        .then((tpl) => {
-          const ch = instantiatePolyCharacter(tpl, 'idle', 0.96, 1.0);
-          grp.add(ch.group);
-          this.polyActors.push({
-            group: grp,
-            mixer: ch.mixer,
-            x: sp.x,
-            z: sp.z,
-            accum: Math.random() * 0.05,
-          });
-        })
-        .catch(() => { });
+      attachPolyPhotographer(grp, POLY_CHARACTERS.referee, 0.96);
 
-      const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.14), darkMat);
-      camBody.position.set(0, 1.32, 0.3);
-      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.26, 8), darkMat);
+      const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.13), darkMat);
+      camBody.position.set(0, 1.43, 0.27);
+      const viewfinder = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.045, 0.09), darkMat);
+      viewfinder.position.set(0, 1.5, 0.26);
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.056, 0.26, 10), darkMat);
       lens.rotation.x = Math.PI / 2;
-      lens.position.set(0, 1.32, 0.44);
+      lens.position.set(0, 1.42, 0.42);
+      const lensGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.015, 10), glassMat);
+      lensGlass.rotation.x = Math.PI / 2;
+      lensGlass.position.set(0, 1.42, 0.55);
       const flashMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), flashMat);
-      flashMesh.position.set(0, 1.44, 0.42);
+      flashMesh.position.set(0, 1.54, 0.46);
       flashMesh.visible = false;
 
-      grp.add(camBody, lens, flashMesh);
+      grp.add(camBody, viewfinder, lens, lensGlass, flashMesh);
       this.group.add(grp);
       this.photographers.push({ x: sp.x, z: sp.z, cooldown: 0, flashTimer: 0, flashMesh });
     }
@@ -5559,7 +5832,7 @@ export class FreeRoamWorld {
         { path: POLY_CHARACTERS.jogger, clip: 'jog', x: -120, z: 130, rotY: Math.PI * 0.5 },
         { path: POLY_CHARACTERS.gymMember, clip: 'jog', x: -160, z: 130, rotY: -Math.PI * 0.5 },
         // Marshals (referee)
-        { path: POLY_CHARACTERS.referee, clip: 'wave', x: -12, z: 48, rotY: Math.PI * 0.5 },
+        { path: POLY_CHARACTERS.referee, clip: 'wave', x: -11.3, z: 44.5, rotY: Math.PI * 0.5 },
         { path: POLY_CHARACTERS.referee, clip: 'idle', x: -304, z: -6, rotY: Math.PI * 0.5 },
         // Visitors at Kopdes, Dapur MBG, RSUD & Warung
         { path: POLY_CHARACTERS.suburbanMom, clip: 'talk', x: -22, z: -94, rotY: -Math.PI * 0.5 },
@@ -6490,13 +6763,13 @@ export class FreeRoamSimulation {
     this.onFlyover = false;
     this.x = 55;
     this.y = -0.14;
-    this.z = kind === 'banana' ? 307.5 : 312.5;
+    this.z = kind === 'banana' ? 307.5 : kind === 'kapal' ? 313.0 : 312.5;
     this.yaw = -Math.PI * 0.5;
     this.pitchSlope = 0;
     this.boatRoll = 0;
     this.bananaAutoDir = -1;
     this.bananaAutoPhase = 0;
-    this.player.speed = kind === 'banana' ? 6.5 : 0;
+    this.player.speed = kind === 'banana' ? 6.5 : kind === 'kapal' ? 4.5 : 0;
     this.player.hopY = 0;
     this.player.hopVel = 0;
     this.player.lean = 0;
@@ -6837,7 +7110,8 @@ export class FreeRoamSimulation {
     input: RaceInput,
     world: FreeRoamWorld,
     callbacks: FreeRoamCallbacks,
-    dt: number
+    dt: number,
+    isWet = false
   ): void {
     const r = this.player;
     this.elapsedTime += dt;
@@ -6860,40 +7134,62 @@ export class FreeRoamSimulation {
     }
 
     if (this.activeBoat !== null) {
-      if (this.activeBoat === 'banana') {
-        // Banana Boat runs autonomously, towed by the NPC-driven speedboat ahead
+      if (this.activeBoat === 'banana' || this.activeBoat === 'kapal') {
+        // Banana Boat & Perahu Wisata run autonomously (NPC-driven); player rides as passenger
+        const isKapal = this.activeBoat === 'kapal';
         r.sprinting = false;
         r.stamina = Math.min(1, r.stamina + 0.25 * dt);
         this.bananaAutoPhase += dt;
 
-        if (this.bananaAutoDir === -1 && this.x < -270) this.bananaAutoDir = 1;
-        else if (this.bananaAutoDir === 1 && this.x > 270) this.bananaAutoDir = -1;
+        const turnLimitX = isKapal ? 285 : 270;
+        if (this.bananaAutoDir === -1 && this.x < -turnLimitX) this.bananaAutoDir = 1;
+        else if (this.bananaAutoDir === 1 && this.x > turnLimitX) this.bananaAutoDir = -1;
 
-        const laneZ = this.bananaAutoDir === -1 ? 301.5 : 310.5;
-        const targetZ = laneZ + Math.sin(this.bananaAutoPhase * 0.85) * 4.8;
-        const lookAheadX = this.x + this.bananaAutoDir * 28;
+        const laneZ = isKapal
+          ? this.bananaAutoDir === -1
+            ? 303.5
+            : 312.5
+          : this.bananaAutoDir === -1
+            ? 301.5
+            : 310.5;
+        const targetZ =
+          laneZ +
+          (isKapal
+            ? Math.sin(this.bananaAutoPhase * 0.35) * 1.4
+            : Math.sin(this.bananaAutoPhase * 0.85) * 4.8);
+        const lookAheadX = this.x + this.bananaAutoDir * (isKapal ? 32 : 28);
         const desiredYaw = Math.atan2(lookAheadX - this.x, targetZ - this.z);
         let yawDiff = desiredYaw - this.yaw;
         while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
         while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
 
-        const turnStep = THREE.MathUtils.clamp(yawDiff, -1.55 * dt, 1.55 * dt);
+        const maxTurn = (isKapal ? 0.85 : 1.55) * dt;
+        const turnStep = THREE.MathUtils.clamp(yawDiff, -maxTurn, maxTurn);
         this.yaw += turnStep;
 
-        const autoTargetSpd =
-          Math.abs(yawDiff) > 0.45 ? 9.5 : 14.5 + Math.sin(this.bananaAutoPhase * 0.9) * 1.6;
-        r.speed += (autoTargetSpd - r.speed) * Math.min(1, 2.6 * dt);
+        const autoTargetSpd = isKapal
+          ? Math.abs(yawDiff) > 0.45
+            ? 4.2
+            : 6.8 + Math.sin(this.bananaAutoPhase * 0.4) * 0.4
+          : Math.abs(yawDiff) > 0.45
+            ? 9.5
+            : 14.5 + Math.sin(this.bananaAutoPhase * 0.9) * 1.6;
+        r.speed += (autoTargetSpd - r.speed) * Math.min(1, (isKapal ? 1.8 : 2.6) * dt);
 
-        const targetRoll =
-          THREE.MathUtils.clamp(-yawDiff * 0.55, -0.26, 0.26) +
-          Math.sin(this.bananaAutoPhase * 2.5) * 0.08;
-        this.boatRoll += (targetRoll - this.boatRoll) * Math.min(1, 6.5 * dt);
+        const targetRoll = isKapal
+          ? THREE.MathUtils.clamp(-yawDiff * 0.16, -0.08, 0.08) +
+            Math.sin(this.bananaAutoPhase * 1.4) * 0.025
+          : THREE.MathUtils.clamp(-yawDiff * 0.55, -0.26, 0.26) +
+            Math.sin(this.bananaAutoPhase * 2.5) * 0.08;
+        this.boatRoll += (targetRoll - this.boatRoll) * Math.min(1, (isKapal ? 4.5 : 6.5) * dt);
 
         const fwdX = Math.sin(this.yaw);
         const fwdZ = Math.cos(this.yaw);
         this.x = THREE.MathUtils.clamp(this.x + fwdX * r.speed * dt, -350, 350);
         this.z = THREE.MathUtils.clamp(this.z + fwdZ * r.speed * dt, 289.5, 320.5);
-        this.y = -0.14 + Math.abs(Math.sin(this.bananaAutoPhase * 3.8)) * 0.075;
+        this.y = isKapal
+          ? -0.14 + Math.sin(this.bananaAutoPhase * 2.2) * 0.04
+          : -0.14 + Math.abs(Math.sin(this.bananaAutoPhase * 3.8)) * 0.075;
         this.pitchSlope = 0;
         this.currentZone = '06 / WISATA AIR KALIMALANG';
 
@@ -6906,10 +7202,10 @@ export class FreeRoamSimulation {
         return;
       }
 
-      const topBoat = this.activeBoat === 'speedboat' ? 20.0 : 10.5;
-      const sprintBoat = this.activeBoat === 'speedboat' ? 27.0 : 14.0;
-      const accel = this.activeBoat === 'kapal' ? 7.0 : 14.5;
-      const steerRate = this.activeBoat === 'speedboat' ? 1.85 : 1.05;
+      const topBoat = 20.0;
+      const sprintBoat = 27.0;
+      const accel = 14.5;
+      const steerRate = 1.85;
 
       r.sprinting = input.sprint && input.pedal && r.stamina > 0.05;
       if (r.sprinting) r.stamina = Math.max(0, r.stamina - 0.06 * dt);
@@ -6927,7 +7223,7 @@ export class FreeRoamSimulation {
 
       const steerFactor = THREE.MathUtils.clamp(Math.abs(r.speed) / 4.0, 0.25, 1.0);
       this.yaw -= input.steer * steerRate * steerFactor * dt;
-      const targetRoll = input.steer * (this.activeBoat === 'kapal' ? 0.06 : 0.18) * steerFactor;
+      const targetRoll = input.steer * 0.18 * steerFactor;
       this.boatRoll += (targetRoll - this.boatRoll) * Math.min(1, 8 * dt);
 
       const fwdX = Math.sin(this.yaw);
@@ -6947,22 +7243,6 @@ export class FreeRoamSimulation {
       return;
     }
 
-    const bikeTopMult =
-      r.bikeType === 'roadbike'
-        ? 1.07
-        : r.bikeType === 'gravel'
-          ? 1.02
-          : r.bikeType === 'fixie'
-            ? 0.99
-            : 0.94;
-    const bikeAccelMult =
-      r.bikeType === 'fixie'
-        ? 1.2
-        : r.bikeType === 'seli'
-          ? 1.12
-          : r.bikeType === 'gravel'
-            ? 1.08
-            : 1.0;
     const bikeSteerMult =
       r.bikeType === 'seli'
         ? 1.24
@@ -7101,32 +7381,24 @@ export class FreeRoamSimulation {
         this.wheelieBonusTimer = 0;
       }
 
+      const slope = THREE.MathUtils.clamp(this.pitchSlope, -0.22, 0.22);
       const wantsSprint = input.sprint && input.pedal && r.stamina > 0.05;
       r.sprinting = wantsSprint || this.secretTurbo;
+      r.coasting =
+        r.bikeType === 'fixie'
+          ? false
+          : !this.secretTurbo && !input.pedal && !input.brake && r.speed > 1.0;
+
       if (this.secretTurbo) {
         r.stamina = 1.0;
       } else if (wantsSprint) {
-        r.stamina = Math.max(0, r.stamina - 0.22 * dt);
+        const climbDrain = 1 + THREE.MathUtils.clamp(slope, 0, 0.18) * 2.5;
+        r.stamina = Math.max(0, r.stamina - 0.22 * climbDrain * dt);
       } else {
-        r.stamina = Math.min(1, r.stamina + 0.16 * dt);
+        const regen = r.coasting && slope < -0.02 ? 0.26 : r.coasting ? 0.21 : 0.16;
+        r.stamina = Math.min(1, r.stamina + regen * dt);
       }
-
-      r.coasting = !this.secretTurbo && !input.pedal && !input.brake && r.speed > 1.0;
-      if (input.brake) {
-        if (r.speed > 0.5) {
-          r.speed = Math.max(0, r.speed - 22.0 * dt);
-        } else {
-          r.speed = Math.max(-3.5, r.speed - 7.5 * dt);
-        }
-      } else if (this.secretTurbo) {
-        const accel = (input.pedal || input.sprint ? 34.0 : 18.0) * bikeAccelMult;
-        r.speed += accel * dt;
-      } else if (input.pedal) {
-        const accel = (r.sprinting ? 14.5 : 10.2) * bikeAccelMult;
-        r.speed += accel * dt;
-      } else {
-        r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), (1.35 + Math.abs(r.speed) * 0.09) * dt);
-      }
+      const fatigueMult = !this.secretTurbo && !wantsSprint && r.stamina < 0.14 ? 0.9 : 1.0;
 
       // Slipstream Drafting behind Roaming Peloton Anomali on Jl. Ahmad Yani
       r.drafting = false;
@@ -7150,20 +7422,8 @@ export class FreeRoamSimulation {
       }
 
       this.currentSurface = getFreeRoamSurface(this.x, this.z, this.onFlyover);
-      const surfaceMult =
-        this.currentSurface === 'gravel'
-          ? r.bikeType === 'gravel'
-            ? 1.08
-            : 0.82
-          : this.currentSurface === 'mud'
-            ? r.bikeType === 'gravel'
-              ? 0.96
-              : 0.65
-            : this.currentSurface === 'river'
-              ? r.bikeType === 'gravel'
-                ? 0.82
-                : 0.54
-              : 1.0;
+      const onSidewalk =
+        !this.onFlyover && this.currentSurface === 'asphalt' && world.isOnSidewalk(this.x, this.z);
       if (
         (this.currentSurface === 'river' || this.currentSurface === 'mud') &&
         Math.abs(r.speed) > 4.2 &&
@@ -7173,16 +7433,124 @@ export class FreeRoamSimulation {
         callbacks.onWaterSplash(this.currentSurface === 'mud');
       }
 
-      const baseCruiseMax = 19.0 * bikeTopMult * surfaceMult;
-      const sprintMax = 25.0 * bikeTopMult * surfaceMult;
-      const buffExtra =
-        (r.boostTimer > 0 ? 4.5 : 0) +
-        (this.coffeeBuffTimer > 0 ? 2.2 : 0) +
-        (r.drafting ? 2.4 : 0);
-      const maxCap = this.secretTurbo ? 45.0 : (r.sprinting ? sprintMax : baseCruiseMax) + buffExtra;
-      if (r.speed > maxCap) {
-        r.speed = Math.max(maxCap, r.speed - 14.0 * dt);
+      const bikeProf =
+        r.bikeType === 'roadbike'
+          ? { pMult: 1.0, cdaMult: 0.86, climbMult: 3.3, rollAsph: 0.28, topFlat: 26.8 }
+          : r.bikeType === 'gravel'
+            ? { pMult: 1.04, cdaMult: 0.96, climbMult: 3.5, rollAsph: 0.34, topFlat: 25.8 }
+            : r.bikeType === 'fixie'
+              ? { pMult: 1.06, cdaMult: 1.0, climbMult: 4.4, rollAsph: 0.32, topFlat: 25.4 }
+              : { pMult: 0.96, cdaMult: 1.12, climbMult: 3.8, rollAsph: 0.36, topFlat: 24.0 };
+
+      let driveEff = 1.0;
+      let roll = bikeProf.rollAsph + (isWet ? 0.09 : 0);
+      let linDrag = 0;
+      let quadDrag = 0;
+
+      if (this.currentSurface === 'gravel') {
+        if (r.bikeType === 'gravel') {
+          driveEff = 1.02;
+          roll = 0.4;
+        } else if (r.bikeType === 'roadbike') {
+          driveEff = 0.72;
+          roll = 1.45;
+          linDrag = 0.08;
+        } else {
+          driveEff = 0.78;
+          roll = 1.15;
+          linDrag = 0.05;
+        }
+      } else if (this.currentSurface === 'mud') {
+        if (r.bikeType === 'gravel') {
+          driveEff = 0.96;
+          roll = 0.55;
+          linDrag = 0.03;
+        } else if (r.bikeType === 'roadbike') {
+          driveEff = 0.46;
+          roll = 2.6;
+          linDrag = isWet ? 0.44 : 0.36;
+          if (input.pedal && r.speed > 3.0) r.wobbleTimer = Math.max(r.wobbleTimer, 0.14);
+        } else {
+          driveEff = 0.52;
+          roll = 2.2;
+          linDrag = isWet ? 0.34 : 0.28;
+          if (input.pedal && r.speed > 3.0) r.wobbleTimer = Math.max(r.wobbleTimer, 0.14);
+        }
+      } else if (this.currentSurface === 'river') {
+        if (r.bikeType === 'gravel') {
+          driveEff = 0.84;
+          roll = 0.8;
+          linDrag = 0.06;
+          quadDrag = 0.014;
+        } else {
+          driveEff = 0.44;
+          roll = 2.0;
+          linDrag = 0.18;
+          quadDrag = 0.045;
+        }
+      } else if (this.currentSurface === 'bridge') {
+        driveEff = r.bikeType === 'gravel' ? 1.0 : 0.95;
+        roll = r.bikeType === 'gravel' ? 0.4 : 0.52;
+      } else if (onSidewalk) {
+        driveEff = r.bikeType === 'gravel' ? 0.99 : 0.94;
+        roll = r.bikeType === 'gravel' ? 0.38 : 0.56;
       }
+
+      if (input.brake) {
+        if (r.speed > 0.35) {
+          const brakeDecel = (isWet ? 13.5 : 19.0) + (r.skidding ? 3.2 : 0);
+          r.speed = Math.max(0, r.speed - brakeDecel * dt);
+        } else {
+          r.speed = Math.max(-3.5, r.speed - 7.5 * dt);
+        }
+      } else {
+        const basePower = this.secretTurbo
+          ? input.pedal || input.sprint
+            ? 560
+            : 300
+          : (wantsSprint ? 248 : input.pedal ? 112 : 0) * bikeProf.pMult * fatigueMult * driveEff;
+        const pickupFloor = r.bikeType === 'fixie' ? 2.8 : 3.2;
+        const driveForce = basePower > 0 ? basePower / Math.max(Math.abs(r.speed), pickupFloor) : 0;
+        const boostForce = (r.boostTimer > 0 ? 4.8 : 0) + (this.coffeeBuffTimer > 0 ? 1.8 : 0);
+        const gradeForce = -9.81 * slope * (slope > 0 ? bikeProf.climbMult : 3.1);
+        const cda =
+          0.0155 *
+          bikeProf.cdaMult *
+          (r.drafting ? 0.66 : 1.0) *
+          (r.wheelieAngle > 0.12 ? 1.22 : 1.0);
+        const aeroForce = (cda + quadDrag) * r.speed * Math.abs(r.speed);
+        const rollingForce = Math.abs(r.speed) > 0.1 ? Math.sign(r.speed) * roll : 0;
+        const mudForce = linDrag * r.speed;
+        const cornerDrag =
+          Math.abs(r.lean) *
+          Math.abs(r.lean) *
+          Math.abs(r.speed) *
+          (isWet || this.currentSurface === 'mud' ? 1.15 : 0.72);
+
+        r.speed +=
+          (driveForce +
+            boostForce +
+            gradeForce -
+            aeroForce -
+            rollingForce -
+            mudForce -
+            cornerDrag * Math.sign(r.speed)) *
+          dt;
+
+        if (!input.pedal && !wantsSprint && !this.secretTurbo && Math.abs(r.speed) < 0.12 && Math.abs(slope) < 0.015) {
+          r.speed = 0;
+        }
+      }
+
+      const downhillBonus = slope < -0.01 ? Math.min(6.5, -slope * 55) : 0;
+      const maxCap = this.secretTurbo
+        ? 45.0
+        : bikeProf.topFlat +
+          downhillBonus +
+          (r.boostTimer > 0 ? 3.5 : 0) +
+          (this.coffeeBuffTimer > 0 ? 1.6 : 0) +
+          (r.drafting ? 2.0 : 0);
+      r.speed = THREE.MathUtils.clamp(r.speed, -3.2, maxCap);
 
       if (r.bikeType === 'fixie' && input.brake && Math.abs(input.steer) > 0.25 && r.speed > 7 && r.hopY <= 0.02) {
         r.skidding = true;
@@ -7538,10 +7906,11 @@ export class FreeRoamSimulation {
     this.speedSamples++;
     this.stats.avgSpeedKmh = this.speedSum / Math.max(1, this.speedSamples);
 
-    r.wheelAngle += (r.speed / 0.42) * dt;
+    r.wheelAngle += (r.speed / (r.bikeType === 'seli' ? 0.27 : 0.42)) * dt;
     if (!r.coasting && Math.abs(r.speed) > 0.3) {
       const cadenceMult = r.sprinting ? 1.2 : 0.95;
-      const pedalRate = Math.min(11.5, Math.max(2.0, Math.abs(r.speed) * 0.52 * cadenceMult));
+      const climbCadence = 1 - THREE.MathUtils.clamp(this.pitchSlope, 0, 0.16) * 2.2;
+      const pedalRate = Math.min(11.5, Math.max(2.0, Math.abs(r.speed) * 0.52 * cadenceMult * climbCadence));
       r.pedalPhase += pedalRate * dt;
     }
   }

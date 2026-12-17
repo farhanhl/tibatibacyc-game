@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  instantiatePolyCharacter,
+  attachPolyPhotographer,
   instantiatePolyStatic,
   loadPolyAsset,
   POLY_ANIMALS,
@@ -100,6 +100,13 @@ export class StreetEvents {
     isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
   ): void {
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: 0x1e3a5f,
+      emissiveIntensity: 0.35,
+      roughness: 0.15,
+      metalness: 0.8,
+    });
     const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
     const specs: Array<{ ratio: number; side: -1 | 1 }> = [
@@ -127,31 +134,24 @@ export class StreetEvents {
         this.tmpSample.pos.z - this.tmpSample.tangent.z * 8
       );
 
-      void loadPolyAsset(POLY_CHARACTERS.referee)
-        .then((tpl) => {
-          const ch = instantiatePolyCharacter(tpl, 'idle', 0.96, 1.0);
-          grp.add(ch.group);
-          this.polyActors.push({
-            group: grp,
-            mixer: ch.mixer,
-            x: px,
-            z: pz,
-            accum: Math.random() * 0.05,
-          });
-        })
-        .catch(() => {});
+      attachPolyPhotographer(grp, POLY_CHARACTERS.referee, 0.96);
 
-      const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.14), darkMat);
-      camBody.position.set(0, 1.32, 0.3);
-      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.26, 8), darkMat);
+      const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.13), darkMat);
+      camBody.position.set(0, 1.43, 0.27);
+      const viewfinder = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.045, 0.09), darkMat);
+      viewfinder.position.set(0, 1.5, 0.26);
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.056, 0.26, 10), darkMat);
       lens.rotation.x = Math.PI / 2;
-      lens.position.set(0, 1.32, 0.44);
+      lens.position.set(0, 1.42, 0.42);
+      const lensGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.015, 10), glassMat);
+      lensGlass.rotation.x = Math.PI / 2;
+      lensGlass.position.set(0, 1.42, 0.55);
 
       const flashMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), flashMat);
-      flashMesh.position.set(0, 1.44, 0.42);
+      flashMesh.position.set(0, 1.54, 0.46);
       flashMesh.visible = false;
 
-      grp.add(camBody, lens, flashMesh);
+      grp.add(camBody, viewfinder, lens, lensGlass, flashMesh);
       scene.add(grp);
 
       this.photographers.push({ s, side: sp.side, cooldown: 0, flashTimer: 0, flashMesh });

@@ -125,6 +125,8 @@ export interface RacerState {
   finishTime: number;
   targetLat: number;
   aiBasePace: number;
+  aiPaceTarget?: number;
+  aiPaceTimer?: number;
   aiLaneTimer: number;
   aiSkill: number;
   rank: number;

@@ -121,9 +121,13 @@ export class HudController {
   private lastCompassDist = '';
   private lastCompassKind = '';
   private lastSpotDiscovered: boolean[] = [];
+  private isFreeRoamMode = false;
+  private lastDismountHidden: boolean | null = null;
+  private lastDismountLabel = '';
 
   setMode(mode: GameMode): void {
     const isRoam = mode === 'freeroam';
+    this.isFreeRoamMode = isRoam;
     this.minimapRaceEl.toggleAttribute('hidden', isRoam);
     this.minimapFreeroamEl.toggleAttribute('hidden', !isRoam);
     this.garageGoBtnEl.textContent = isRoam ? 'GAS JALAN-JALAN!' : 'GAS BALAPAN!';
@@ -134,6 +138,8 @@ export class HudController {
     this.helpDismountEl.toggleAttribute('hidden', !isRoam);
     this.helpInteractEl.toggleAttribute('hidden', !isRoam);
     this.touchDismountEl.toggleAttribute('hidden', !isRoam);
+    this.lastDismountHidden = !isRoam;
+    this.lastDismountLabel = '';
     this.roamCompassEl.toggleAttribute('hidden', !isRoam);
     this.roamNetPanelEl.toggleAttribute('hidden', !isRoam);
     if (!isRoam) {
@@ -190,7 +196,13 @@ export class HudController {
   }
 
   setDismounted(onFoot: boolean): void {
-    this.touchDismountEl.textContent = onFoot ? 'NAIK' : 'TURUN';
+    const label = onFoot ? 'NAIK' : 'TURUN';
+    this.touchDismountEl.textContent = label;
+    this.lastDismountLabel = label;
+    if (this.isFreeRoamMode && !onFoot) {
+      this.touchDismountEl.hidden = false;
+      this.lastDismountHidden = false;
+    }
   }
 
   initFreeRoamMinimap(world: FreeRoamWorld): void {
@@ -688,7 +700,20 @@ export class HudController {
 
     const kmh = Math.round(player.speed * 3.6);
     this.speedEl.textContent = String(kmh).padStart(2, '0');
-    const rpm = Math.round(player.speed * 5.2 + (player.sprinting ? 18 : 0));
+    track.sampleRacerPose(player, this.tmpSample);
+    const rpm =
+      player.coasting && player.bikeType !== 'fixie'
+        ? 0
+        : player.speed < 0.3
+          ? 0
+          : Math.round(
+              THREE.MathUtils.clamp(
+                (44 + player.speed * 3.2 + (player.sprinting ? 18 : 0)) *
+                  (1 - THREE.MathUtils.clamp(this.tmpSample.slope, 0, 0.14) * 2.0),
+                0,
+                130
+              )
+            );
     this.cadenceEl.textContent = String(rpm).padStart(2, '0');
     this.staminaFillEl.style.transform = `scaleX(${player.stamina.toFixed(3)})`;
 
@@ -751,7 +776,17 @@ export class HudController {
       this.lastSpeed = speedStr;
       this.speedEl.textContent = speedStr;
     }
-    const rpm = sim.onFoot || sim.activeBoat ? 0 : Math.round(Math.abs(r.speed) * 5.2 + (r.sprinting ? 18 : 0));
+    const rpm =
+      sim.onFoot || sim.activeBoat || (r.coasting && r.bikeType !== 'fixie') || Math.abs(r.speed) < 0.3
+        ? 0
+        : Math.round(
+            THREE.MathUtils.clamp(
+              (44 + Math.abs(r.speed) * 3.2 + (r.sprinting ? 18 : 0)) *
+                (1 - THREE.MathUtils.clamp(sim.pitchSlope, 0, 0.16) * 2.2),
+              0,
+              130
+            )
+          );
     const rpmStr = String(rpm).padStart(2, '0');
     if (rpmStr !== this.lastRpm) {
       this.lastRpm = rpmStr;
@@ -787,21 +822,34 @@ export class HudController {
       this.timerEl.textContent = timerStr;
     }
 
+    const bikeDist = sim.getDistanceToBike();
+    const canMountBike = sim.onFoot && !sim.activeBoat && bikeDist <= 4.4 && sim.onFlyover === sim.bikeOnFlyover;
     let gapStr = '';
     if (sim.activeBoat) {
       gapStr =
         sim.activeBoat === 'banana'
           ? 'BANANA BOAT (DIKEMUDIKAN NPC) · TEKAN [F] TURUN'
-          : 'WISATA AIR · TEKAN [F] TURUN KE DERMAGA';
+          : sim.activeBoat === 'kapal'
+            ? 'PERAHU WISATA (DIKEMUDIKAN NPC) · TEKAN [F] TURUN'
+            : 'WISATA AIR · TEKAN [F] TURUN KE DERMAGA';
     } else if (sim.onFoot) {
-      const bikeDist = sim.getDistanceToBike();
-      gapStr =
-        bikeDist <= 4.4 && sim.onFlyover === sim.bikeOnFlyover
-          ? 'TEKAN [F] NAIK SEPEDA'
-          : `JALAN KAKI · SEPEDA ${Math.round(bikeDist)}M`;
+      gapStr = canMountBike
+        ? 'TEKAN [F] NAIK SEPEDA'
+        : `JALAN KAKI · SEPEDA ${Math.round(bikeDist)}M`;
     } else {
       const nearest = sim.getNearestUndiscoveredDist(world);
-      gapStr = nearest ? `SPOT TERDEKAT  ${nearest.dist}M` : 'SEMUA SPOT LENGKAP!';
+      if (sim.currentSurface === 'mud') {
+        gapStr = r.bikeType === 'gravel' ? 'LUMPUR · GRAVEL STABIL' : 'LUMPUR · BAN SELIP & BERAT!';
+      } else if (sim.currentSurface === 'river') {
+        gapStr = r.bikeType === 'gravel' ? 'SUNGAI · GRAVEL TERJANG' : 'SUNGAI · ARUS BERAT!';
+      } else if (sim.currentSurface === 'gravel') {
+        gapStr = r.bikeType === 'gravel' ? 'TRAIL GRAVEL · STABIL' : 'TRAIL GRAVEL · BAN KERIKIL';
+      } else if (Math.abs(sim.pitchSlope) >= 0.035) {
+        const pctGrade = Math.round(Math.abs(sim.pitchSlope) * 100);
+        gapStr = sim.pitchSlope > 0 ? `TANJAKAN +${pctGrade}%` : `TURUNAN -${pctGrade}%`;
+      } else {
+        gapStr = nearest ? `SPOT TERDEKAT  ${nearest.dist}M` : 'SEMUA SPOT LENGKAP!';
+      }
     }
     if (gapStr !== this.lastGap) {
       this.lastGap = gapStr;
@@ -894,6 +942,19 @@ export class HudController {
       this.roamPromptEl.textContent = promptText;
       this.roamPromptEl.hidden = !prompt;
       this.touchInteractEl.hidden = !prompt;
+    }
+
+    // Mobile Dismount / Mount Button: show TURUN on bike or boat, NAIK only when near parked bike
+    const showDismount = Boolean(sim.activeBoat) || !sim.onFoot || canMountBike;
+    const dismountHidden = !showDismount;
+    if (dismountHidden !== this.lastDismountHidden) {
+      this.lastDismountHidden = dismountHidden;
+      this.touchDismountEl.hidden = dismountHidden;
+    }
+    const dismountLabel = sim.activeBoat || !sim.onFoot ? 'TURUN' : 'NAIK';
+    if (dismountLabel !== this.lastDismountLabel) {
+      this.lastDismountLabel = dismountLabel;
+      this.touchDismountEl.textContent = dismountLabel;
     }
   }
 }

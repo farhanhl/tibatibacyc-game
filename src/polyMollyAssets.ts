@@ -841,3 +841,52 @@ export function attachPolyTwoWheelerRider(
     })
     .catch(() => { });
 }
+
+export function attachPolyPhotographer(
+  parent: THREE.Object3D,
+  charPath: string,
+  scale = 0.96,
+  leftGrip: [number, number, number] = [0.035, 1.37, 0.37],
+  rightGrip: [number, number, number] = [-0.095, 1.41, 0.26]
+): void {
+  void loadPolyAsset(charPath)
+    .then((tpl) => {
+      const group = cloneSkeleton(tpl.scene) as THREE.Group;
+      group.scale.setScalar(scale);
+      const rig = extractPolyMixamoRig(group);
+
+      if (rig.spine) rig.spine.rotation.set(0.06, 0, 0);
+      if (rig.spine1) rig.spine1.rotation.set(0.05, 0, 0);
+      if (rig.neck) rig.neck.rotation.set(-0.04, 0, 0);
+      if (rig.head) rig.head.rotation.set(-0.04, 0, 0);
+      if (rig.leftShoulder) rig.leftShoulder.rotation.set(0, -0.22, 0);
+      if (rig.rightShoulder) rig.rightShoulder.rotation.set(0, 0.22, 0);
+
+      parent.add(group);
+      syncLocalMatrices(group, true);
+
+      solveChain2Bone(
+        rig.leftArm,
+        rig.leftForeArm,
+        rig.leftHand,
+        new THREE.Vector3(...leftGrip),
+        REST_ARM_L,
+        rig.upperArmLen * scale,
+        rig.foreArmLen * scale,
+        POLE_ARM_L,
+        false
+      );
+      solveChain2Bone(
+        rig.rightArm,
+        rig.rightForeArm,
+        rig.rightHand,
+        new THREE.Vector3(...rightGrip),
+        REST_ARM_R,
+        rig.upperArmLen * scale,
+        rig.foreArmLen * scale,
+        POLE_ARM_R,
+        false
+      );
+    })
+    .catch(() => { });
+}

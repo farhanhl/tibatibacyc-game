@@ -38,22 +38,26 @@ export interface RaceCallbacks {
   onFinish: (playerRank: number, finishTime: number) => void;
 }
 
+// Clear randomized NPC base pace range: 14.50 - 17.50 m/s (52.2 - 63.0 km/h)
+export const NPC_PACE_MIN = 14.5;
+export const NPC_PACE_MAX = 17.5;
+const NPC_SKILL_MIN = 0.68;
+const NPC_SKILL_MAX = 0.94;
+
 const NPC_ROSTER: Array<{
   name: string;
   jersey: string;
   accent: string;
-  pace: number;
-  skill: number;
   prefLat: number;
   bikeType: BikeType;
 }> = [
-  { name: 'Bandot', jersey: '#2563eb', accent: '#dbeafe', pace: 16.75, skill: 0.92, prefLat: -6.4, bikeType: 'roadbike' },
-  { name: 'Ariman', jersey: '#06b6d4', accent: '#cffafe', pace: 16.35, skill: 0.88, prefLat: -4.4, bikeType: 'fixie' },
-  { name: 'Farhan', jersey: '#ff4da6', accent: '#ffd4eb', pace: 15.90, skill: 0.85, prefLat: -2.0, bikeType: 'roadbike' },
-  { name: 'Kelvin', jersey: '#ffd23f', accent: '#fff5c2', pace: 15.40, skill: 0.80, prefLat: 0.4, bikeType: 'seli' },
-  { name: 'Fai', jersey: '#9b6bff', accent: '#e2d4ff', pace: 14.90, skill: 0.76, prefLat: -5.4, bikeType: 'fixie' },
-  { name: 'Ryan', jersey: '#39e59c', accent: '#c9ffea', pace: 14.40, skill: 0.72, prefLat: 2.4, bikeType: 'seli' },
-  { name: 'Arga', jersey: '#ff9248', accent: '#ffe1c8', pace: 13.95, skill: 0.68, prefLat: -3.2, bikeType: 'gravel' },
+  { name: 'Bandot', jersey: '#2563eb', accent: '#dbeafe', prefLat: -6.4, bikeType: 'roadbike' },
+  { name: 'Ariman', jersey: '#06b6d4', accent: '#cffafe', prefLat: -4.4, bikeType: 'fixie' },
+  { name: 'Farhan', jersey: '#ff4da6', accent: '#ffd4eb', prefLat: -2.0, bikeType: 'roadbike' },
+  { name: 'Kelvin', jersey: '#ffd23f', accent: '#fff5c2', prefLat: 0.4, bikeType: 'seli' },
+  { name: 'Fai', jersey: '#9b6bff', accent: '#e2d4ff', prefLat: -5.4, bikeType: 'fixie' },
+  { name: 'Ryan', jersey: '#39e59c', accent: '#c9ffea', prefLat: 2.4, bikeType: 'seli' },
+  { name: 'Arga', jersey: '#ff9248', accent: '#ffe1c8', prefLat: -3.2, bikeType: 'gravel' },
 ];
 
 export function createInitialRacers(
@@ -61,6 +65,18 @@ export function createInitialRacers(
   playerCyclist: CyclistId = 'cyclist-1'
 ): RacerState[] {
   const racers: RacerState[] = [];
+  // Stratified random paces across [NPC_PACE_MIN, NPC_PACE_MAX] shuffled per race
+  const npcCount = NPC_ROSTER.length;
+  const paceStep = (NPC_PACE_MAX - NPC_PACE_MIN) / npcCount;
+  const shuffledPaces = Array.from({ length: npcCount }, (_, i) => {
+    const lo = NPC_PACE_MIN + i * paceStep;
+    return lo + Math.random() * paceStep;
+  });
+  for (let i = shuffledPaces.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffledPaces[i], shuffledPaces[j]] = [shuffledPaces[j], shuffledPaces[i]];
+  }
+
   // Staggered 2x4 starting grid behind s = 0
   // Player starts in P6 (index 5) for exciting early overtakes!
   const gridSlots: Array<{ isPlayer: boolean; npcIdx: number }> = [
@@ -128,6 +144,13 @@ export function createInitialRacers(
     } else {
       const npc = NPC_ROSTER[slot.npcIdx];
       const npcCyclist = ALL_CYCLIST_IDS[(slot.npcIdx + 1) % ALL_CYCLIST_IDS.length];
+      const initialPace = shuffledPaces[slot.npcIdx];
+      const paceNorm = (initialPace - NPC_PACE_MIN) / (NPC_PACE_MAX - NPC_PACE_MIN);
+      const initialSkill = THREE.MathUtils.clamp(
+        THREE.MathUtils.lerp(NPC_SKILL_MIN, NPC_SKILL_MAX, paceNorm) + (Math.random() - 0.5) * 0.06,
+        NPC_SKILL_MIN,
+        NPC_SKILL_MAX
+      );
       racers.push({
         id: idx,
         name: npc.name,
@@ -168,9 +191,11 @@ export function createInitialRacers(
         finished: false,
         finishTime: 0,
         targetLat: col,
-        aiBasePace: npc.pace,
+        aiBasePace: initialPace,
+        aiPaceTarget: initialPace,
+        aiPaceTimer: 3 + Math.random() * 5,
         aiLaneTimer: 1 + idx * 0.4,
-        aiSkill: npc.skill,
+        aiSkill: initialSkill,
         rank: idx + 1,
       });
     }
@@ -232,7 +257,8 @@ export class RaceSimulation {
     track: CityTrack,
     cityLife: CityLife,
     callbacks: RaceCallbacks,
-    dt: number
+    dt: number,
+    isWet = false
   ): void {
     const clamped = Math.min(dt, 0.05);
     const substeps = Math.max(1, Math.ceil(clamped / FIXED_DT));
@@ -245,7 +271,8 @@ export class RaceSimulation {
         track,
         cityLife,
         callbacks,
-        stepDt
+        stepDt,
+        isWet
       );
     }
   }
@@ -256,7 +283,8 @@ export class RaceSimulation {
     track: CityTrack,
     cityLife: CityLife,
     callbacks: RaceCallbacks,
-    dt: number
+    dt: number,
+    isWet = false
   ): void {
     this.raceTime += dt;
     const totalRaceDist = track.length * TOTAL_LAPS;
@@ -354,14 +382,24 @@ export class RaceSimulation {
         // Realistic Cycling Physics: Power / Drag / Grade / Rolling Resistance
         const wantsSprint = input.sprint && r.stamina > 0.03;
         r.sprinting = wantsSprint || this.secretTurbo;
-        r.coasting = !this.secretTurbo && !input.pedal && !wantsSprint && !input.brake && r.speed > 5.0;
+        r.coasting =
+          r.bikeType === 'fixie'
+            ? false
+            : !this.secretTurbo && !input.pedal && !wantsSprint && !input.brake && r.speed > 5.0;
 
         if (this.secretTurbo) {
           r.stamina = 1.0;
         } else if (wantsSprint) {
-          r.stamina = Math.max(0, r.stamina - 0.27 * dt);
+          const climbDrain = 1 + THREE.MathUtils.clamp(this.tmpSample.slope, 0, 0.15) * 2.0;
+          r.stamina = Math.max(0, r.stamina - 0.27 * climbDrain * dt);
         } else {
-          const regen = r.drafting ? 0.35 : r.coasting ? 0.16 : 0.11;
+          const regen = r.drafting
+            ? 0.35
+            : r.coasting && this.tmpSample.slope < -0.02
+              ? 0.24
+              : r.coasting
+                ? 0.16
+                : 0.11;
           r.stamina = Math.min(1, r.stamina + regen * dt);
         }
 
@@ -375,7 +413,9 @@ export class RaceSimulation {
               : r.bikeType === 'fixie'
                 ? 28.2
                 : 27.6;
-        const topSpeed = this.secretTurbo ? 45.0 : baseTopSpeed;
+        const downhillExtra =
+          this.tmpSample.slope < -0.01 ? Math.min(3.5, -this.tmpSample.slope * 55) : 0;
+        const topSpeed = this.secretTurbo ? 45.0 : baseTopSpeed + downhillExtra;
         const powerMult =
           r.bikeType === 'fixie'
             ? 1.13
@@ -401,7 +441,8 @@ export class RaceSimulation {
                 ? 1.08
                 : 1.0;
 
-        const basePower = wantsSprint ? 156 : input.pedal ? 84 : 0;
+        const fatigueMult = !this.secretTurbo && !wantsSprint && r.stamina < 0.14 ? 0.91 : 1.0;
+        const basePower = wantsSprint ? 156 : input.pedal ? 84 * fatigueMult : 0;
         const drivePower = this.secretTurbo
           ? input.brake
             ? 0
@@ -410,15 +451,40 @@ export class RaceSimulation {
               : 280
           : basePower * powerMult;
         const driveForce = drivePower / Math.max(r.speed, 3.8);
-        const cda = (r.drafting ? 0.0115 : 0.0175) * cdaMult;
+        const cda =
+          (r.drafting ? 0.0115 : 0.0175) * cdaMult * (r.wheelieAngle > 0.12 ? 1.18 : 1.0);
         const dragForce = cda * r.speed * r.speed;
-        const rollingRes = r.speed > 0.2 ? (onSidewalk ? 0.46 : 0.34) : 0;
-        const gradeForce = -9.81 * this.tmpSample.slope * 1.65;
+        const baseRoll =
+          r.shortcutId >= 0
+            ? r.bikeType === 'gravel'
+              ? 0.34
+              : r.bikeType === 'roadbike'
+                ? 0.56
+                : 0.44
+            : onSidewalk
+              ? r.bikeType === 'gravel'
+                ? 0.35
+                : r.bikeType === 'roadbike'
+                  ? 0.64
+                  : 0.5
+              : 0.34;
+        const rollingRes = r.speed > 0.2 ? baseRoll + (isWet ? 0.08 : 0) : 0;
+        const climbMult =
+          r.bikeType === 'roadbike'
+            ? 3.1
+            : r.bikeType === 'gravel'
+              ? 3.3
+              : r.bikeType === 'seli'
+                ? 3.5
+                : 4.0;
+        const gradeForce =
+          -9.81 * this.tmpSample.slope * (this.tmpSample.slope > 0 ? climbMult : 3.1);
         const boostForce = r.boostTimer > 0 ? 4.8 : 0;
-        const brakeForce = input.brake ? 10.5 : 0;
+        const brakeForce = input.brake ? (isWet ? 7.6 : 10.5) + (r.skidding ? 2.2 : 0) : 0;
+        const cornerDrag = Math.abs(r.lean) * Math.abs(r.lean) * r.speed * (isWet ? 0.65 : 0.38);
 
         const netAccel =
-          driveForce + boostForce + gradeForce - dragForce - rollingRes - brakeForce;
+          driveForce + boostForce + gradeForce - dragForce - rollingRes - brakeForce - cornerDrag;
         r.speed = THREE.MathUtils.clamp(r.speed + netAccel * dt, 0, topSpeed);
         this.stats.maxSpeedKmh = Math.max(this.stats.maxSpeedKmh, r.speed * 3.6);
         this.stats.bikeType = r.bikeType;
@@ -716,7 +782,25 @@ export class RaceSimulation {
           r.stamina = Math.min(1, r.stamina + regen * dt);
         }
 
-        const slopeEffect = -this.tmpSample.slope * 15.0;
+        if (!r.finished) {
+          r.aiPaceTimer = (r.aiPaceTimer ?? 0) - dt;
+          if (r.aiPaceTimer <= 0) {
+            r.aiPaceTimer = 4.5 + Math.random() * 5.5;
+            r.aiPaceTarget = THREE.MathUtils.clamp(
+              r.aiBasePace + (Math.random() - 0.5) * 2.2,
+              NPC_PACE_MIN,
+              NPC_PACE_MAX
+            );
+          }
+          const paceTarget = r.aiPaceTarget ?? r.aiBasePace;
+          r.aiBasePace = THREE.MathUtils.clamp(
+            r.aiBasePace + (paceTarget - r.aiBasePace) * Math.min(1, 0.65 * dt),
+            NPC_PACE_MIN,
+            NPC_PACE_MAX
+          );
+        }
+
+        const slopeEffect = -this.tmpSample.slope * (this.tmpSample.slope > 0 ? 28.0 : 24.0);
         const sprintBonus = 1.2 + r.aiSkill * 1.4;
         let targetSpeed = r.finished
           ? 9.5
@@ -725,8 +809,8 @@ export class RaceSimulation {
             (wantsSprint ? sprintBonus : 0) +
             (r.drafting ? 0.85 : 0) +
             (r.boostTimer > 0 ? 3.8 : 0) +
-            slopeEffect * 0.72;
-        targetSpeed = THREE.MathUtils.clamp(targetSpeed, 6, 24.5);
+            slopeEffect;
+        targetSpeed = THREE.MathUtils.clamp(targetSpeed, 6, 25.5);
         r.speed += (targetSpeed - r.speed) * 2.4 * dt;
       }
 
@@ -748,10 +832,11 @@ export class RaceSimulation {
       } else {
         r.totalS += r.speed * dt;
       }
-      r.wheelAngle += (r.speed / 0.42) * dt;
+      r.wheelAngle += (r.speed / (r.bikeType === 'seli' ? 0.27 : 0.42)) * dt;
       if (!r.coasting && r.speed > 0.3) {
         const cadenceMult = r.sprinting ? 1.2 : 0.95;
-        const pedalRate = Math.min(11.5, Math.max(2.0, r.speed * 0.52 * cadenceMult));
+        const climbCadence = 1 - THREE.MathUtils.clamp(this.tmpSample.slope, 0, 0.14) * 2.0;
+        const pedalRate = Math.min(11.5, Math.max(2.0, r.speed * 0.52 * cadenceMult * climbCadence));
         r.pedalPhase += pedalRate * dt;
       }
 

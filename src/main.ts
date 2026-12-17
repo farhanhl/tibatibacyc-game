@@ -1926,11 +1926,13 @@ function main(): void {
     },
     onBoardBoat: (kind) => {
       audio.playOvertake();
-      hud.setDismounted(true);
+      hud.setDismounted(false);
       const msg =
         kind === 'banana'
           ? '🍌 Naik Banana Boat! Dikemudikan NPC — nikmati ombak, tekan [F] untuk turun.'
-          : `🚤 Naik ${BOAT_LABELS[kind]}! Tekan [F] untuk turun kembali ke dermaga.`;
+          : kind === 'kapal'
+            ? '⛵ Naik Perahu Wisata! Dikemudikan nahkoda NPC — duduk santai keliling Kalimalang, tekan [F] untuk turun.'
+            : `🚤 Naik ${BOAT_LABELS[kind]}! Tekan [F] untuk turun kembali ke dermaga.`;
       hud.showToast(msg, 2.8);
     },
     onLeaveBoat: () => {
@@ -2038,7 +2040,7 @@ function main(): void {
         const roamInput = ticketModalOpen
           ? { steer: 0, pedal: false, brake: false, sprint: false, hop: false, wheelie: false, bell: false }
           : input.sample();
-        freeRoamSim.step(roamInput, freeRoamWorld, freeRoamCallbacks, dt);
+        freeRoamSim.step(roamInput, freeRoamWorld, freeRoamCallbacks, dt, weather.mode === 'gerimis');
         audio.updateRace(
           Math.abs(freeRoamSim.player.speed),
           freeRoamSim.player.drafting,
@@ -2283,7 +2285,7 @@ function main(): void {
       }
     } else if (phase === 'racing' || phase === 'finished') {
       const raceInput = input.sample();
-      sim.step(racers, raceInput, track, cityLife, callbacks, dt);
+      sim.step(racers, raceInput, track, cityLife, callbacks, dt, weather.mode === 'gerimis');
       if (phase === 'racing') {
         anomaly.update(
           dt,
