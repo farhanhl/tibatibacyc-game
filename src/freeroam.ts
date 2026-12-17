@@ -2,6 +2,15 @@ import * as THREE from 'three';
 import { buildHorizonHillsRing } from './city';
 import { CyclistMesh } from './cyclist';
 import {
+  localizeBoatLabel,
+  localizeEasterEggLabel,
+  localizeMission,
+  localizeSegmentName,
+  localizeSpotName,
+  localizeWildlifeLabel,
+  t,
+} from './i18n';
+import {
   ALL_POLY_CHARACTER_PATHS,
   attachPolyPhotographer,
   attachSeatedPolyCharacter,
@@ -1548,8 +1557,8 @@ export class FreeRoamWorld {
       bollard.position.set(px, 0.52, -1.25);
       jetty.add(bollard);
     }
-    const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6), darkMat);
-    signPost.position.set(-3.6, 1.3, 1.3);
+    const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.52, 6), darkMat);
+    signPost.position.set(-3.6, 0.96, 1.3);
     const jSign = new THREE.Mesh(
       new THREE.PlaneGeometry(3.2, 0.9),
       new THREE.MeshBasicMaterial({
@@ -2925,8 +2934,8 @@ export class FreeRoamWorld {
       this.group.add(plinth, monSign, monBack);
       this.aabbs.push({ minX: -29, maxX: -19, minZ: 19, maxZ: 29 });
 
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 5.2, 8), darkSteelMat);
-      pole.position.set(-15, 2.6, 18);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 4.32, 8), darkSteelMat);
+      pole.position.set(-15, 2.16, 18);
       this.planetTempMat = new THREE.MeshBasicMaterial({
         map: makeSignTexture('31°C PAGI', 'BEKASI CERAH · GOWES SANTAI', '#090b10', '#22c55e', '#facc15'),
       });
@@ -3023,7 +3032,7 @@ export class FreeRoamWorld {
       void loadPolyAsset(POLY_CHARACTERS.constructionWorker)
         .then((tpl) => {
           const pk = instantiatePolyCharacter(tpl, 'wave', 0.98, 1.0);
-          pk.group.position.set(296, 0.05, zPos + 3);
+          pk.group.position.set(296, this.getNpcGroundY(296, zPos + 3), zPos + 3);
           pk.group.rotation.y = -Math.PI * 0.5;
           this.group.add(pk.group);
           this.polyActors.push({
@@ -3107,7 +3116,7 @@ export class FreeRoamWorld {
       void loadPolyAsset(POLY_CHARACTERS.constructionWorker)
         .then((tpl) => {
           const ch = instantiatePolyCharacter(tpl, 'wave', 0.98, 1.0);
-          ch.group.position.set(px, 0.05, pz);
+          ch.group.position.set(px, this.getNpcGroundY(px, pz), pz);
           ch.group.rotation.y = px === 280 ? -Math.PI * 0.5 : pz < 0 ? 0 : Math.PI;
           this.group.add(ch.group);
           entry.group = ch.group;
@@ -3178,9 +3187,9 @@ export class FreeRoamWorld {
       const grp = new THREE.Group();
       grp.position.set(sx, 0, sz);
       grp.rotation.y = ry;
-      for (const px of [-1.8, 1.8]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 3.2, 6), woodMat);
-        post.position.set(px, 1.6, 0);
+      for (const px of [-1.35, 1.35]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.94, 6), woodMat);
+        post.position.set(px, 0.97, 0);
         grp.add(post);
       }
       const sp = new THREE.Mesh(
@@ -3209,7 +3218,7 @@ export class FreeRoamWorld {
         void loadPolyAsset(cfdCharPool[i % cfdCharPool.length])
           .then((tpl) => {
             const ch = instantiatePolyCharacter(tpl, 'dance', 0.98, 1.0);
-            ch.group.position.set(dx, 0.06, dz);
+            ch.group.position.set(dx, this.getNpcGroundY(dx, dz), dz);
             ch.group.rotation.y = isLeader ? 0 : Math.PI;
             cfd.add(ch.group);
             this.cfdMixers.push(ch.mixer);
@@ -4076,8 +4085,8 @@ export class FreeRoamWorld {
     gap.position.set(-296, 0, 0);
     gap.rotation.y = Math.PI * 0.5;
     for (const sx of [-3.4, 3.4]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.6, 8), logMat);
-      post.position.set(sx, 2.1, 0);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.05, 8), logMat);
+      post.position.set(sx, 2.025, 0);
       gap.add(post);
     }
     const gBar = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.55, 0.45), woodMat);
@@ -4621,7 +4630,7 @@ export class FreeRoamWorld {
     const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.35 });
     const barWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72 });
     const barOrangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
-    const poleGeo = new THREE.BoxGeometry(0.55, 7.6, 0.55);
+    const poleGeo = new THREE.BoxGeometry(0.55, 6.68, 0.55);
     const beamGeo = new THREE.BoxGeometry(19.0, 0.9, 0.7);
     const barrierGeo = new THREE.BoxGeometry(3.2, 1.05, 0.85);
 
@@ -4657,9 +4666,9 @@ export class FreeRoamWorld {
       grp.rotation.y = pt.yaw;
 
       const pL = new THREE.Mesh(poleGeo, steelMat);
-      pL.position.set(-9.2, 3.8, 0);
+      pL.position.set(-9.2, 3.34, 0);
       const pR = new THREE.Mesh(poleGeo, steelMat);
-      pR.position.set(9.2, 3.8, 0);
+      pR.position.set(9.2, 3.34, 0);
       const beam = new THREE.Mesh(beamGeo, steelMat);
       beam.position.set(0, 7.1, 0);
 
@@ -5261,8 +5270,8 @@ export class FreeRoamWorld {
         visual.add(w);
       }
       grp.add(visual);
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), steelMat);
-      post.position.set(0, 1.1, -0.45);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.88, 6), steelMat);
+      post.position.set(0, 0.94, -0.45);
       const board = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.55), rackSignMat);
       board.position.set(0, 2.15, -0.42);
       grp.add(post, board);
@@ -5286,8 +5295,8 @@ export class FreeRoamWorld {
       const grp = new THREE.Group();
       grp.position.set(mb.x, 0, mb.z);
       grp.rotation.y = mb.rotY;
-      const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), steelMat);
-      p1.position.set(-0.9, 1.2, 0);
+      const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.68, 6), steelMat);
+      p1.position.set(-0.9, 0.84, 0);
       const p2 = p1.clone();
       p2.position.x = 0.9;
       const panel = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.78, 0.1), steelMat);
@@ -5390,6 +5399,12 @@ export class FreeRoamWorld {
       this.group.add(grp);
       this.photographers.push({ x: sp.x, z: sp.z, cooldown: 0, flashTimer: 0, flashMesh });
     }
+  }
+
+  private getNpcGroundY(x: number, z: number): number {
+    if (isInForest(x, z)) return getForestTerrainY(x, z) + 0.02;
+    if (this.isOnSidewalk(x, z)) return 0.23;
+    return 0.06;
   }
 
   isOnSidewalk(x: number, z: number): boolean {
@@ -5849,7 +5864,7 @@ export class FreeRoamWorld {
       void loadPolyAsset(cp.path)
         .then((tpl) => {
           const char = instantiatePolyCharacter(tpl, cp.clip, 1.0, 1.0);
-          const cy = isInForest(cp.x, cp.z) ? getForestTerrainY(cp.x, cp.z) : 0.05;
+          const cy = this.getNpcGroundY(cp.x, cp.z);
           char.group.position.set(cp.x, cy, cp.z);
           char.group.rotation.y = cp.rotY;
           this.group.add(char.group);
@@ -5897,7 +5912,7 @@ export class FreeRoamWorld {
         void loadPolyAsset(charPath)
           .then((tpl) => {
             const ch = instantiatePolyCharacter(tpl, clip, 0.96, 1.0);
-            ch.group.position.set(cx, 0.05, cz);
+            ch.group.position.set(cx, this.getNpcGroundY(cx, cz), cz);
             ch.group.rotation.y = yaw;
             this.group.add(ch.group);
             this.polyActors.push({
@@ -5926,7 +5941,7 @@ export class FreeRoamWorld {
       void loadPolyAsset(charPath)
         .then((tpl) => {
           const ch = instantiatePolyCharacter(tpl, clip, 0.96, 1.0);
-          ch.group.position.set(cx, 0.05, cz);
+          ch.group.position.set(cx, this.getNpcGroundY(cx, cz), cz);
           ch.group.rotation.y = yaw;
           this.group.add(ch.group);
           this.polyActors.push({
@@ -6469,14 +6484,7 @@ export class FreeRoamWorld {
 
       const wx = p.axis === 'x' ? p.pos : p.fixedCoord;
       const wz = p.axis === 'z' ? p.pos : p.fixedCoord;
-      const inCrossing =
-        Math.abs(wx) < 9 ||
-        Math.abs(wx + 280) < 9 ||
-        Math.abs(wx - 280) < 9 ||
-        Math.abs(wz) < 9 ||
-        Math.abs(wz + 280) < 9 ||
-        Math.abs(wz - 260) < 9;
-      const pedBaseY = inCrossing ? 0.05 : 0.22;
+      const pedBaseY = this.getNpcGroundY(wx, wz);
       const yaw = p.axis === 'x' ? (p.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : p.dir > 0 ? 0 : Math.PI;
 
       const dxp = wx - viewX;
@@ -6818,7 +6826,7 @@ export class FreeRoamSimulation {
     ) {
       return {
         kind: 'ticket',
-        text: '[E] Beli Tiket Wisata Air Kalimalang',
+        text: t('prompt_ticket'),
         targetName: 'Loket Tiket',
       };
     }
@@ -6829,13 +6837,13 @@ export class FreeRoamSimulation {
       if (this.ownedBoatTicket) {
         return {
           kind: 'board',
-          text: `[E] Naik ${BOAT_LABELS[this.ownedBoatTicket]} (Tiket Aktif)`,
+          text: t('prompt_board_boat', { boat: localizeBoatLabel(this.ownedBoatTicket) }),
           targetName: this.ownedBoatTicket,
         };
       }
       return {
         kind: 'board',
-        text: '[E] Dermaga Wisata Air — Beli tiket dulu di Loket!',
+        text: t('prompt_pier_need_ticket'),
         targetName: 'need-ticket',
       };
     }
@@ -6844,28 +6852,29 @@ export class FreeRoamSimulation {
       if (Math.hypot(this.x - rk.x, this.z - rk.z) <= rk.radius) {
         return {
           kind: 'rack',
-          text: '[E] Tukar Sepeda (Roadbike / Fixie / Seli / Gravel)',
+          text: t('prompt_bike_rack'),
           targetName: rk.name,
         };
       }
     }
     for (const sh of world.interactShops) {
       if (Math.hypot(this.x - sh.x, this.z - sh.z) <= sh.radius) {
-        return { kind: 'shop', text: `[E] Pesan ${sh.item} · ${sh.name}`, targetName: sh.name };
+        return { kind: 'shop', text: t('prompt_shop', { item: sh.item, shop: sh.name }), targetName: sh.name };
       }
     }
     if (!this.activeMission) {
       for (const mb of world.missionBoards) {
         if (Math.hypot(this.x - mb.x, this.z - mb.z) <= mb.radius) {
           const next = MINI_MISSIONS[this.missionIndex % MINI_MISSIONS.length];
-          return { kind: 'mission', text: `[E] Misi: ${next.title}`, targetName: next.title };
+          const locM = localizeMission(next.id);
+          return { kind: 'mission', text: t('prompt_mission', { title: locM.title }), targetName: next.id };
         }
       }
     }
     if (this.onFoot) {
       for (const lm of world.photoLandmarks) {
         if (Math.hypot(this.x - lm.x, this.z - lm.z) < lm.radius) {
-          return { kind: 'photo', text: `[E] Pose & Foto Gowes · ${lm.name}`, targetName: lm.name };
+          return { kind: 'photo', text: t('prompt_photo', { name: lm.name }), targetName: lm.name };
         }
       }
     }
@@ -6940,22 +6949,22 @@ export class FreeRoamSimulation {
     if (this.activeMission) {
       tx = this.activeMission.targetX;
       tz = this.activeMission.targetZ;
-      label = this.activeMission.title;
+      label = localizeMission(this.activeMission.id).title;
       kind = 'mission';
     } else if (this.ownedBoatTicket && !this.activeBoat && world.boatBoardSpot) {
       tx = world.boatBoardSpot.x;
       tz = world.boatBoardSpot.z;
-      label = 'Dermaga Wisata Air';
+      label = t('compass_pier');
       kind = 'pier';
     } else if (this.activeSegment) {
       tx = this.activeSegment.finishX;
       tz = this.activeSegment.finishZ;
-      label = `Finis ${this.activeSegment.name}`;
+      label = t('compass_finish', { name: localizeSegmentName(this.activeSegment.id) });
       kind = 'segment';
     } else if (this.onFoot && this.getDistanceToBike() > 14) {
       tx = this.bikeX;
       tz = this.bikeZ;
-      label = 'Sepeda Kamu';
+      label = t('compass_bike');
       kind = 'bike';
     } else {
       let best = Infinity;
@@ -6966,7 +6975,7 @@ export class FreeRoamSimulation {
           best = d;
           tx = sp.x;
           tz = sp.z;
-          label = sp.name;
+          label = localizeSpotName(sp.id);
           kind = 'spot';
         }
       }
@@ -7393,7 +7402,7 @@ export class FreeRoamSimulation {
         this.wheelieBonusTimer += dt;
         if (this.wheelieBonusTimer >= 1.15) {
           this.wheelieBonusTimer = 0;
-          this.addCombo('Wheelie', 0.12, 0, callbacks);
+          this.addCombo(t('combo_wheelie'), 0.12, 0, callbacks);
           callbacks.onWheelieBonus();
         }
       } else {
@@ -7694,7 +7703,7 @@ export class FreeRoamSimulation {
           r.hopVel = Math.max(r.hopVel, 9.6);
           r.hopY = Math.max(r.hopY, 0.1);
           this.stats.bunnyhops++;
-          this.addCombo('Ramp Launch', 0.14, 1.2, callbacks);
+          this.addCombo(t('combo_ramp'), 0.14, 1.2, callbacks);
           if (this.activeMission && this.activeMission.kind === 'ramps') {
             this.missionProgress++;
             if (this.missionProgress >= this.activeMission.targetCount) {
@@ -7738,7 +7747,7 @@ export class FreeRoamSimulation {
         v.closeCallCooldown = 2.6;
         this.stats.nearMisses++;
         const missKind = v.variant === 'emak' ? 'emak' : v.kind;
-        this.addCombo(missKind === 'emak' ? 'Sein Kanan!' : 'Near Miss', 0.14, 0.85, callbacks);
+        this.addCombo(missKind === 'emak' ? t('combo_emak') : t('combo_near_miss'), 0.14, 0.85, callbacks);
         callbacks.onNearMiss(missKind, this.comboCount);
       }
     }
@@ -7749,7 +7758,7 @@ export class FreeRoamSimulation {
         if (gb.cooldown <= 0 && Math.abs(this.x - gb.x) < 0.7 && Math.abs(this.z - gb.z) < 2.4 && r.speed > 4) {
           gb.cooldown = 1.5;
           if (r.hopY > 0.2) {
-            this.addCombo('Lompati Polisi Tidur', 0.12, 0.9, callbacks);
+            this.addCombo(t('combo_bump'), 0.12, 0.9, callbacks);
             callbacks.onSpeedBumpClear();
           } else {
             r.speed *= 0.78;
@@ -7762,7 +7771,7 @@ export class FreeRoamSimulation {
         if (cat.cooldown <= 0 && Math.hypot(this.x - cat.x, this.z - cat.z) < 1.15 && r.speed > 4) {
           cat.cooldown = 2.0;
           if (r.hopY > 0.25) {
-            this.addCombo('Lompati Kucing Oren', 0.16, 1.1, callbacks);
+            this.addCombo(t('combo_cat'), 0.16, 1.1, callbacks);
             callbacks.onCatClear();
           } else {
             r.speed *= 0.65;
@@ -7779,7 +7788,7 @@ export class FreeRoamSimulation {
         if (fl.cooldown <= 0 && Math.hypot(this.x - fl.x, this.z - fl.z) < 2.1) {
           fl.cooldown = 1.6;
           if (r.hopY > 0.22) {
-            this.addCombo('Lompati Batang Kayu', 0.14, 1.0, callbacks);
+            this.addCombo(t('combo_log'), 0.14, 1.0, callbacks);
             callbacks.onLogClear();
           } else {
             r.speed *= r.bikeType === 'mtb' ? 0.88 : r.bikeType === 'gravel' ? 0.84 : 0.68;
@@ -7791,13 +7800,14 @@ export class FreeRoamSimulation {
       for (const w of world.wildlife) {
         if (w.cooldown <= 0 && Math.hypot(this.x - w.x, this.z - w.z) < 1.35) {
           w.cooldown = 2.4;
+          const animalLabel = localizeWildlifeLabel(w.kind);
           if (r.hopY > 0.22) {
-            this.addCombo(`Lompati ${w.label}`, 0.16, 1.1, callbacks);
-            callbacks.onWildlifeClear(w.label);
+            this.addCombo(t('combo_wild', { animal: animalLabel }), 0.16, 1.1, callbacks);
+            callbacks.onWildlifeClear(animalLabel);
           } else {
             r.speed *= 0.68;
             r.wobbleTimer = 0.45;
-            callbacks.onWildlifeHit(w.label);
+            callbacks.onWildlifeHit(animalLabel);
           }
         }
       }
@@ -7815,7 +7825,7 @@ export class FreeRoamSimulation {
           r.stamina = Math.min(1, r.stamina + 0.35);
           r.boostTimer = Math.max(r.boostTimer, 2.4);
           const foundCount = world.easterEggs.filter((item) => item.discovered).length;
-          callbacks.onEasterEggSpot?.(eg.kind, eg.label, foundCount, world.easterEggs.length, firstTime);
+          callbacks.onEasterEggSpot?.(eg.kind, localizeEasterEggLabel(eg.kind), foundCount, world.easterEggs.length, firstTime);
         }
         if (
           eg.kind === 'kuntilanak' &&
@@ -7837,7 +7847,7 @@ export class FreeRoamSimulation {
         ph.flashTimer = 0.18;
         ph.flashMesh.visible = true;
         this.stats.photosTaken++;
-        this.addCombo('Foto CFD', 0.18, 0.9, callbacks);
+        this.addCombo(t('combo_photo'), 0.18, 0.9, callbacks);
         callbacks.onPhotoSnap('cfd', 'Fotografer CFD');
       }
     }

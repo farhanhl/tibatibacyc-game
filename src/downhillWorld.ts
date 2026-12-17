@@ -1,0 +1,1167 @@
+import * as THREE from 'three';
+import { buildHorizonHillsRing } from './city';
+import { DownhillTrack } from './downhillTrack';
+import {
+  ALL_POLY_MOUNTAIN_CHARACTER_PATHS,
+  attachPolyPhotographer,
+  buildInstancedPolyModel,
+  instantiatePolyCharacter,
+  instantiatePolyStatic,
+  loadPolyAsset,
+  POLY_ANIMALS,
+  POLY_BUILDINGS,
+  POLY_MOUNTAIN_CHARACTERS,
+  POLY_TREES,
+  POLY_UTILITIES,
+  POLY_VEHICLES,
+  PolyInstanceTransform,
+} from './polyMollyAssets';
+import { createCitySkyMaterial } from './shaders';
+import { DownhillSample, TimeOfDay, WeatherMode } from './types';
+
+function makeTrailSignTexture(
+  title: string,
+  sub: string,
+  bg: string,
+  fg: string,
+  accent: string
+): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = 512;
+  cv.height = 160;
+  const ctx = cv.getContext('2d')!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(6, 6, 500, 148);
+  ctx.fillStyle = fg;
+  ctx.font = 'bold 42px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 256, 60);
+  ctx.fillStyle = accent;
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText(sub, 256, 114);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+interface DustParticle {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+}
+
+export class DownhillWorld {
+  readonly group = new THREE.Group();
+  readonly skyMat: THREE.ShaderMaterial;
+  readonly skyDome: THREE.Mesh;
+  flyingPlanePos = new THREE.Vector3(0, 75, -1400);
+
+  private readonly placedBounds: Array<{ x: number; z: number; r: number }> = [];
+  private readonly windSwivels: THREE.Object3D[] = [];
+  private readonly polyActors: Array<{
+    group: THREE.Object3D;
+    mixer: THREE.AnimationMixer;
+    x: number;
+    z: number;
+    accum: number;
+  }> = [];
+  private readonly dustPool: DustParticle[] = [];
+  private dustCursor = 0;
+
+  private flyingPlane: THREE.Group | null = null;
+  private propL: THREE.Object3D | null = null;
+  private propR: THREE.Object3D | null = null;
+  private planePhase = 0;
+
+  private readonly tmpSample: DownhillSample = {
+    pos: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    slope: 0,
+    bankAngle: 0,
+    halfWidth: 4.4,
+    surface: 'hardpack',
+    curvature: 0,
+    sectorId: 0,
+    elevation: 300,
+  };
+  private readonly tmpSampleB: DownhillSample = {
+    pos: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    slope: 0,
+    bankAngle: 0,
+    halfWidth: 4.4,
+    surface: 'hardpack',
+    curvature: 0,
+    sectorId: 0,
+    elevation: 300,
+  };
+
+  constructor(private readonly track: DownhillTrack) {
+    // 1. Sky Dome & Valley Floor
+    this.skyMat = createCitySkyMaterial();
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(2800, 28, 16), this.skyMat);
+    this.skyDome.frustumCulled = false;
+    this.group.add(this.skyDome);
+
+    const valleyGeo = new THREE.PlaneGeometry(5200, 5200);
+    valleyGeo.rotateX(-Math.PI / 2);
+    const valleyMat = new THREE.MeshStandardMaterial({
+      color: 0x456040,
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+    const valleyFloor = new THREE.Mesh(valleyGeo, valleyMat);
+    valleyFloor.position.set(0, -1.5, -1050);
+    this.group.add(valleyFloor);
+
+    buildHorizonHillsRing(this.group, 0, -1050, 1550, 2100);
+
+    // 2. Trail Ribbon & Sloped Mountain Terrain Flanks
+    this.buildTrailAndMountainTerrain();
+    this.buildMountainMassifAndPeaks();
+
+    // 3. Kicker Ramps, Skinny Bridges, Pine Roots, Tape Posts & Signs
+    this.buildTrackPropsAndSigns();
+
+    // 4. 12 New Mountain Assets + Reused Props (zero-overlap placement)
+    this.buildBuildingsAndLandmarks();
+    this.buildForestAndRocks();
+    this.buildWindSocksAndPlanes();
+    this.buildMountainNPCsAndPhotographers();
+    this.buildWildlifeAndFallingRocks();
+
+    // 5. Pooled Dirt / Mud Dust Particles
+    const dustGeo = new THREE.SphereGeometry(0.16, 6, 5);
+    for (let i = 0; i < 42; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x9c7248,
+        transparent: true,
+        opacity: 0.65,
+      });
+      const mesh = new THREE.Mesh(dustGeo, mat);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.dustPool.push({ mesh, vel: new THREE.Vector3(), life: 0, maxLife: 0.5 });
+    }
+  }
+
+  private isClearOfPlaced(x: number, z: number, radius: number): boolean {
+    for (const b of this.placedBounds) {
+      const minR = b.r + radius;
+      const dx = x - b.x;
+      const dz = z - b.z;
+      if (dx * dx + dz * dz < minR * minR) return false;
+    }
+    return true;
+  }
+
+  private smoothstep01(t: number): number {
+    const c = THREE.MathUtils.clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+  }
+
+  private getPlateauFactor(s: number): number {
+    const L = this.track.length;
+    let flat = 0;
+
+    // Start Basecamp plateau (0..45m full, fade out 45..85m)
+    if (s < 85) {
+      flat = Math.max(flat, 1 - this.smoothstep01((s - 45) / 40));
+    }
+    // Finish Lembah plateau (L-55..L full, fade in L-95..L-55)
+    if (s > L - 95) {
+      flat = Math.max(flat, this.smoothstep01((s - (L - 95)) / 40));
+    }
+    // Checkpoint 2 & 3 Huts
+    for (const hutS of [this.track.checkpoints[1] + 15, this.track.checkpoints[2] + 12]) {
+      const dist = Math.abs(s - hutS);
+      if (dist < 38) {
+        flat = Math.max(flat, 1 - this.smoothstep01((dist - 16) / 22));
+      }
+    }
+    return flat;
+  }
+
+  private computeTerrainProfile(s: number, sCenter: DownhillSample): { lats: number[]; ys: number[] } {
+    this.track.samplePose(s, 0, sCenter, false);
+    const hw = sCenter.halfWidth;
+    const flat = this.getPlateauFactor(s);
+    const bankSin = Math.sin(sCenter.bankAngle);
+
+    const leftPinch = sCenter.curvature > 0 ? Math.max(0.32, 1 - sCenter.curvature * 15) : 1.0;
+    const rightPinch = sCenter.curvature < 0 ? Math.max(0.32, 1 - Math.abs(sCenter.curvature) * 15) : 1.0;
+
+    const yLeftEdge = sCenter.pos.y - bankSin * hw;
+    const yRightEdge = sCenter.pos.y + bankSin * hw;
+
+    // 14 ordered lateral knots from outer left base (L0) to outer right base (R5)
+    const latL4 = -hw - 3.5;
+    const latL3 = -hw - 12.0;
+    const latL2 = latL3 - 14.0 * leftPinch;
+    const latL1 = latL2 - 20.0 * leftPinch;
+    const latL0 = latL1 - 10.0 * leftPinch;
+
+    const latR1 = hw + 3.5;
+    const latR2 = hw + 14.0;
+    const latR3 = latR2 + 22.0 * rightPinch;
+    const latR4 = latR2 + 50.0 * rightPinch;
+    const latR5 = latR2 + 88.0 * rightPinch;
+
+    const yL0 = -4.0;
+    const yL1 = yLeftEdge + THREE.MathUtils.lerp(28.0, 12.0, flat);
+    const yL2 = yLeftEdge + THREE.MathUtils.lerp(12.5, 3.8, flat);
+    const yL3 = yLeftEdge + THREE.MathUtils.lerp(3.8, 0.25, flat);
+    const yL4 = yLeftEdge + THREE.MathUtils.lerp(0.45, 0.04, flat);
+
+    const yR1 = Math.max(-4.0, yRightEdge - THREE.MathUtils.lerp(0.5, 0.04, flat));
+    const yR2 = Math.max(-4.0, yRightEdge - THREE.MathUtils.lerp(6.5, 0.35, flat));
+    const yR3 = Math.max(-4.0, yRightEdge - THREE.MathUtils.lerp(26.0, 4.5, flat));
+    const yR4 = Math.max(
+      -4.0,
+      Math.min(yRightEdge - THREE.MathUtils.lerp(72.0, 16.0, flat), yRightEdge * 0.52)
+    );
+    const yR5 = -4.0;
+
+    const lats = [
+      latL0,
+      latL1,
+      latL2,
+      latL3,
+      latL4,
+      -hw,
+      -hw * 0.45,
+      hw * 0.45,
+      hw,
+      latR1,
+      latR2,
+      latR3,
+      latR4,
+      latR5,
+    ];
+    const ys = [
+      yL0,
+      yL1,
+      yL2,
+      yL3,
+      yL4,
+      sCenter.pos.y - bankSin * hw,
+      sCenter.pos.y - bankSin * hw * 0.45,
+      sCenter.pos.y + bankSin * hw * 0.45,
+      sCenter.pos.y + bankSin * hw,
+      yR1,
+      yR2,
+      yR3,
+      yR4,
+      yR5,
+    ];
+    return { lats, ys };
+  }
+
+  sampleTerrainPos(s: number, lat: number, out: DownhillSample): void {
+    const { lats, ys } = this.computeTerrainProfile(s, out);
+    let y = ys[0];
+    if (lat <= lats[0]) {
+      y = ys[0];
+    } else if (lat >= lats[lats.length - 1]) {
+      y = ys[ys.length - 1];
+    } else {
+      for (let k = 0; k < lats.length - 1; k++) {
+        if (lat >= lats[k] && lat <= lats[k + 1]) {
+          const span = Math.max(1e-5, lats[k + 1] - lats[k]);
+          const t = (lat - lats[k]) / span;
+          y = THREE.MathUtils.lerp(ys[k], ys[k + 1], t);
+          break;
+        }
+      }
+    }
+    out.pos.addScaledVector(out.right, lat);
+    out.pos.y = y;
+  }
+
+  private buildTrailAndMountainTerrain(): void {
+    const segs = 440;
+    const ringStride = 14;
+    const cols = ringStride - 1;
+    const verts: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+
+    const cHard = new THREE.Color(0x8a6443);
+    const cDirt = new THREE.Color(0xa67c52);
+    const cMud = new THREE.Color(0x4d3524);
+    const cStream = new THREE.Color(0x38bdf8);
+    const cRock = new THREE.Color(0x6b7280);
+
+    const cL0 = new THREE.Color(0x263e25);
+    const cL1 = new THREE.Color(0x355432);
+    const cL2 = new THREE.Color(0x3e6138);
+    const cL3 = new THREE.Color(0x555c4e);
+    const cVerge = new THREE.Color(0x4e6440);
+    const cR2 = new THREE.Color(0x575d52);
+    const cR3 = new THREE.Color(0x375434);
+    const cR4 = new THREE.Color(0x2b462a);
+    const cR5 = new THREE.Color(0x3f5a3b);
+    const tmpCol = new THREE.Color();
+
+    const sCenter: DownhillSample = {
+      ...this.tmpSample,
+      pos: new THREE.Vector3(),
+      tangent: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      up: new THREE.Vector3(),
+    };
+
+    for (let i = 0; i <= segs; i++) {
+      const s = (i / segs) * this.track.length;
+      const { lats, ys } = this.computeTerrainProfile(s, sCenter);
+
+      for (let k = 0; k < ringStride; k++) {
+        const lat = lats[k];
+        const px = sCenter.pos.x + sCenter.right.x * lat;
+        const py = ys[k];
+        const pz = sCenter.pos.z + sCenter.right.z * lat;
+        verts.push(px, py, pz);
+
+        if (k === 0) tmpCol.copy(cL0);
+        else if (k === 1) tmpCol.copy(cL1);
+        else if (k === 2) tmpCol.copy(cL2);
+        else if (k === 3) tmpCol.copy(cL3);
+        else if (k === 4) tmpCol.copy(cVerge);
+        else if (k >= 5 && k <= 8) {
+          const surf = this.track.getSurface(s, lat);
+          if (surf === 'stream') tmpCol.copy(cStream);
+          else if (surf === 'mud') tmpCol.copy(cMud);
+          else if (surf === 'rock_garden') tmpCol.copy(cRock);
+          else if (surf === 'loose_dirt') tmpCol.copy(cDirt);
+          else tmpCol.copy(cHard);
+        } else if (k === 9) tmpCol.copy(cVerge);
+        else if (k === 10) tmpCol.copy(cR2);
+        else if (k === 11) tmpCol.copy(cR3);
+        else if (k === 12) tmpCol.copy(cR4);
+        else tmpCol.copy(cR5);
+
+        colors.push(tmpCol.r, tmpCol.g, tmpCol.b);
+      }
+
+      if (i < segs) {
+        const a = i * ringStride;
+        const b = (i + 1) * ringStride;
+        for (let k = 0; k < cols; k++) {
+          indices.push(a + k, b + k, a + k + 1);
+          indices.push(a + k + 1, b + k, b + k + 1);
+        }
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const terrain = new THREE.Mesh(geo, mat);
+    terrain.frustumCulled = false;
+    this.group.add(terrain);
+  }
+
+  private buildMountainMassifAndPeaks(): void {
+    let seed = 419283;
+    const rand = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const addColoredPeak = (
+      cx: number,
+      cz: number,
+      radius: number,
+      height: number,
+      radialSegs = 9
+    ): void => {
+      const geo = new THREE.ConeGeometry(radius, height, radialSegs, 3);
+      const posAttr = geo.attributes.position as THREE.BufferAttribute;
+      const colArr = new Float32Array(posAttr.count * 3);
+      const cBase = new THREE.Color(0x2d4a2b);
+      const cMid = new THREE.Color(0x3f603a);
+      const cTop = new THREE.Color(0x636b5e);
+      const tmp = new THREE.Color();
+
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i);
+        const vy = posAttr.getY(i);
+        const vz = posAttr.getZ(i);
+        const normH = THREE.MathUtils.clamp((vy + height * 0.5) / height, 0, 1);
+
+        // Subtle organic ridge displacement on non-tip vertices
+        if (normH > 0.05 && normH < 0.98) {
+          const jitter = 0.88 + rand() * 0.24;
+          posAttr.setX(i, vx * jitter);
+          posAttr.setZ(i, vz * jitter);
+        }
+
+        if (normH < 0.55) {
+          tmp.lerpColors(cBase, cMid, normH / 0.55);
+        } else {
+          tmp.lerpColors(cMid, cTop, (normH - 0.55) / 0.45);
+        }
+        colArr[i * 3] = tmp.r;
+        colArr[i * 3 + 1] = tmp.g;
+        colArr[i * 3 + 2] = tmp.b;
+      }
+
+      geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+      geo.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.94,
+        metalness: 0.0,
+        flatShading: true,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(cx, height * 0.5 - 4.0, cz);
+      mesh.rotation.y = rand() * Math.PI * 2;
+      this.group.add(mesh);
+    };
+
+    // Start Summit Peak Cap behind s=0
+    addColoredPeak(0, 155, 195, 345, 11);
+    addColoredPeak(-140, 120, 165, 315, 9);
+    addColoredPeak(145, 125, 165, 310, 9);
+
+    // Surrounding Mountain Range (~26 peaks cleared from the track)
+    let placed = 0;
+    for (let attempt = 0; attempt < 180 && placed < 26; attempt++) {
+      const px = -850 + rand() * 1600;
+      const pz = -2350 + rand() * 2500;
+      const radius = 110 + rand() * 120;
+      if (!this.track.isClearOfTrack(px, pz, radius + 35)) continue;
+      // Avoid blocking the valley airstrip & finish lodge directly
+      if (px > 40 && px < 260 && pz < -1950 && pz > -2220) continue;
+
+      const height = 95 + rand() * 265;
+      addColoredPeak(px, pz, radius, height, 8 + Math.floor(rand() * 4));
+      placed++;
+    }
+  }
+
+  private buildTrackPropsAndSigns(): void {
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.8 });
+    const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.85 });
+    const tapeRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.6 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
+
+    // Wooden Kicker Ramps
+    for (const r of this.track.ramps) {
+      this.track.samplePose(r.s - r.length * 0.5, r.lat, this.tmpSample);
+      const grp = new THREE.Group();
+      grp.position.copy(this.tmpSample.pos);
+      const yaw = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
+      grp.rotation.y = yaw;
+      const rampSlope = Math.atan2(r.height, r.length);
+      const deckLen = Math.hypot(r.length, r.height);
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(r.halfWidth * 2, 0.16, deckLen),
+        r.isProLine ? woodMat : darkWoodMat
+      );
+      deck.position.set(0, r.height * 0.2, 0);
+      deck.rotation.x = -rampSlope;
+      grp.add(deck);
+
+      // Lip warning stripe
+      const lip = new THREE.Mesh(
+        new THREE.BoxGeometry(r.halfWidth * 2, 0.1, 0.3),
+        new THREE.MeshBasicMaterial({ color: r.isProLine ? 0xfacc15 : 0xf97316 })
+      );
+      lip.position.set(0, r.height * 0.62, r.length * 0.48);
+      grp.add(lip);
+      this.group.add(grp);
+    }
+
+    // Skinny Wooden Bridges
+    for (const br of this.track.woodBridges) {
+      const len = br.sEnd - br.sStart;
+      const sMid = (br.sStart + br.sEnd) * 0.5;
+      this.track.samplePose(sMid, br.latCenter, this.tmpSample);
+      const bridgeGrp = new THREE.Group();
+      bridgeGrp.position.copy(this.tmpSample.pos);
+      bridgeGrp.lookAt(
+        this.tmpSample.pos.x + this.tmpSample.tangent.x * 10,
+        this.tmpSample.pos.y + this.tmpSample.tangent.y * 10,
+        this.tmpSample.pos.z + this.tmpSample.tangent.z * 10
+      );
+      const plankDeck = new THREE.Mesh(
+        new THREE.BoxGeometry(br.halfWidth * 2, 0.18, len),
+        woodMat
+      );
+      plankDeck.position.y = 0.12;
+      bridgeGrp.add(plankDeck);
+      for (const sx of [-br.halfWidth, br.halfWidth]) {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, len), darkWoodMat);
+        curb.position.set(sx, 0.24, 0);
+        bridgeGrp.add(curb);
+      }
+      this.group.add(bridgeGrp);
+    }
+
+    // Exposed Pine Roots
+    for (const rt of this.track.pineRoots) {
+      for (let k = -1; k <= 1; k++) {
+        this.track.samplePose(rt.s + k * 1.4, 0, this.tmpSample);
+        const root = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.14, this.tmpSample.halfWidth * 1.7, 6),
+          darkWoodMat
+        );
+        root.position.copy(this.tmpSample.pos);
+        root.position.y += 0.04;
+        const yaw = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
+        root.rotation.set(0, yaw + k * 0.15, Math.PI / 2);
+        this.group.add(root);
+      }
+    }
+
+    // Start & Finish Wooden Arch Gantries
+    const buildGantry = (s: number, title: string, sub: string, color: string): void => {
+      this.track.samplePose(s, 0, this.tmpSample);
+      const g = new THREE.Group();
+      g.position.copy(this.tmpSample.pos);
+      g.rotation.y = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
+      for (const sx of [-5.2, 5.2]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.46, 0.45), darkWoodMat);
+        post.position.set(sx, 2.23, 0);
+        g.add(post);
+      }
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(11.2, 1.5, 0.35),
+        new THREE.MeshBasicMaterial({ map: makeTrailSignTexture(title, sub, '#14161c', '#ffffff', color) })
+      );
+      board.position.set(0, 5.2, 0);
+      g.add(board);
+      this.group.add(g);
+    };
+    buildGantry(6, 'START DOWNHILL', 'PUNCAK 300M · HATI-HATI TURUNAN', '#f59e0b');
+    buildGantry(this.track.length - 8, 'FINISH LEMBAH', 'TIBA-TIBA CYCLING DOWNHILL', '#22c55e');
+
+    // Local Indonesian Warning & Hairpin Signs + Split-Line Markers
+    const placeSign = (s: number, lat: number, title: string, sub: string, bg: string, fg: string, acc: string): void => {
+      const hw = this.track.getHalfWidthAt(s);
+      const vergeLat = lat < 0 ? -(hw + 1.4) : hw + 1.4;
+      this.sampleTerrainPos(s, vergeLat, this.tmpSample);
+      const g = new THREE.Group();
+      g.position.set(this.tmpSample.pos.x, this.tmpSample.pos.y - 0.04, this.tmpSample.pos.z);
+      g.lookAt(
+        this.tmpSample.pos.x - this.tmpSample.tangent.x * 12,
+        this.tmpSample.pos.y,
+        this.tmpSample.pos.z - this.tmpSample.tangent.z * 12
+      );
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.16, 6), darkWoodMat);
+      pole.position.y = 1.08;
+      const face = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 0.9, 0.1),
+        new THREE.MeshBasicMaterial({ map: makeTrailSignTexture(title, sub, bg, fg, acc) })
+      );
+      face.position.y = 2.6;
+      g.add(pole, face);
+      this.group.add(g);
+    };
+
+    placeSign(this.track.length * 0.06, -5.2, 'TURUNAN CURAM', 'CEK REM · JAGA KESEIMBANGAN', '#facc15', '#111827', '#dc2626');
+    placeSign(this.track.length * 0.65, 5.2, 'HATI-HATI JURANG', 'WASAPADA ANGIN SAMPING!', '#facc15', '#111827', '#dc2626');
+    for (const hp of this.track.hairpins) {
+      placeSign(hp.s - 32, 5.0, '<<< TIKUNGAN TAJAM', 'KURANGI KECEPATAN · SKID!', '#dc2626', '#ffffff', '#facc15');
+    }
+    for (const sp of this.track.splitLines) {
+      placeSign(sp.s, sp.proSide * 4.8, sp.label, 'JALUR CEPAT BERISIKO', '#0f172a', '#facc15', '#f97316');
+    }
+
+    // Outer Cliff Red-White Tape Posts along Sector 02–04 curves
+    const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.15, 5);
+    const tapeGeo = new THREE.BoxGeometry(0.05, 0.14, 10.5);
+    const postInst = new THREE.InstancedMesh(postGeo, postMat, 90);
+    const tapeInst = new THREE.InstancedMesh(tapeGeo, tapeRedMat, 90);
+    const dummy = new THREE.Object3D();
+    let pIdx = 0;
+    for (let i = 10; i < 100 && pIdx < 90; i++) {
+      const s = (i / 110) * this.track.length;
+      this.track.samplePose(s, 0, this.tmpSample);
+      const side = this.tmpSample.curvature >= 0 ? 1 : -1;
+      this.track.samplePose(s, side * (this.tmpSample.halfWidth + 0.4), this.tmpSampleB);
+      dummy.position.set(this.tmpSampleB.pos.x, this.tmpSampleB.pos.y + 0.55, this.tmpSampleB.pos.z);
+      dummy.rotation.set(0, Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z), 0);
+      dummy.updateMatrix();
+      postInst.setMatrixAt(pIdx, dummy.matrix);
+      dummy.position.y += 0.35;
+      tapeInst.setMatrixAt(pIdx, dummy.matrix);
+      pIdx++;
+    }
+    postInst.count = pIdx;
+    tapeInst.count = pIdx;
+    postInst.instanceMatrix.needsUpdate = true;
+    tapeInst.instanceMatrix.needsUpdate = true;
+    this.group.add(postInst, tapeInst);
+  }
+
+  private buildBuildingsAndLandmarks(): void {
+    const placeBuilding = (relPath: string, s: number, lat: number, scale: number, radius: number): void => {
+      this.sampleTerrainPos(s, lat, this.tmpSample);
+      const bx = this.tmpSample.pos.x;
+      const by = this.tmpSample.pos.y - 0.05;
+      const bz = this.tmpSample.pos.z;
+      this.placedBounds.push({ x: bx, z: bz, r: radius });
+
+      this.track.samplePose(THREE.MathUtils.clamp(s, 0, this.track.length), 0, this.tmpSampleB, false);
+      const yaw = Math.atan2(this.tmpSampleB.pos.x - bx, this.tmpSampleB.pos.z - bz);
+
+      void loadPolyAsset(relPath)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, scale);
+          inst.group.position.set(bx, by, bz);
+          inst.group.rotation.y = yaw;
+          this.group.add(inst.group);
+        })
+        .catch(() => {});
+    };
+
+    // Start Basecamp Lodge (mountain-restaurant.glb) & Start Hut
+    placeBuilding(POLY_BUILDINGS.mountainRestaurant, 10, -16, 1.0, 14);
+    placeBuilding(POLY_BUILDINGS.mountainHut, 18, 12, 1.05, 6);
+    // Sector 02 Checkpoint Hut, Sector 04 Ridge Hut, Sector 05 Finish Lodge
+    placeBuilding(POLY_BUILDINGS.mountainHut, this.track.checkpoints[1] + 15, -11, 1.05, 6);
+    placeBuilding(POLY_BUILDINGS.mountainHut, this.track.checkpoints[2] + 12, -10.5, 1.05, 6);
+    placeBuilding(POLY_BUILDINGS.mountainRestaurant, this.track.length - 12, -18, 1.0, 14);
+    placeBuilding(POLY_BUILDINGS.mountainHut, this.track.length - 24, 12.5, 1.05, 6);
+
+    // Bike Racks & Benches at Basecamp Start & Finish
+    for (const [s, lat] of [
+      [14, -8.5],
+      [this.track.length - 18, -9.5],
+    ] as const) {
+      this.sampleTerrainPos(s, lat, this.tmpSample);
+      const rx = this.tmpSample.pos.x;
+      const ry = this.tmpSample.pos.y - 0.02;
+      const rz = this.tmpSample.pos.z;
+      this.track.samplePose(s, 0, this.tmpSampleB, false);
+      const yaw = Math.atan2(this.tmpSampleB.pos.x - rx, this.tmpSampleB.pos.z - rz);
+      void loadPolyAsset(POLY_UTILITIES.bikeRack)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 1.15);
+          inst.group.position.set(rx, ry, rz);
+          inst.group.rotation.y = yaw;
+          this.group.add(inst.group);
+        })
+        .catch(() => {});
+    }
+
+    // Landmark Rock Arch straddling the trail in Sector 03 (s = 0.43 * length)
+    const archS = this.track.length * 0.43;
+    this.sampleTerrainPos(archS, 0, this.tmpSample);
+    const archPos = this.tmpSample.pos.clone();
+    const archYaw = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
+    this.placedBounds.push({ x: archPos.x, z: archPos.z, r: 8 });
+    void loadPolyAsset(POLY_UTILITIES.rockArch)
+      .then((tpl) => {
+        const inst = instantiatePolyStatic(tpl, 1.15);
+        inst.group.position.set(archPos.x, archPos.y - 0.15, archPos.z);
+        inst.group.rotation.y = archYaw;
+        this.group.add(inst.group);
+      })
+      .catch(() => {});
+  }
+
+  private buildForestAndRocks(): void {
+    const pines: PolyInstanceTransform[] = [];
+    const bushes: PolyInstanceTransform[] = [];
+    const amberRocks: PolyInstanceTransform[] = [];
+    const stdRocks: PolyInstanceTransform[] = [];
+    const fallenLogs: PolyInstanceTransform[] = [];
+
+    let seed = 773219;
+    const rand = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    // Instanced Stone Pines flanking the trail (dense along both hillsides, open on Windy Ridge right cliff)
+    for (let i = 0; i < 440; i++) {
+      const u = (i / 440) * 0.96 + 0.01;
+      const side = i % 2 === 0 ? -1 : 1;
+      if (side > 0 && u > 0.63 && u < 0.80 && rand() > 0.22) continue; // Keep Windy Ridge cliff open!
+      const s = u * this.track.length;
+      const maxSpan = side < 0 ? 32.5 : 42.5;
+      const distLat = side * (7.5 + rand() * maxSpan);
+      this.sampleTerrainPos(s, distLat, this.tmpSample);
+      const tx = this.tmpSample.pos.x;
+      const ty = this.tmpSample.pos.y - 0.15;
+      const tz = this.tmpSample.pos.z;
+      if (ty < -1.0 || !this.track.isClearOfTrack(tx, tz, 6.8) || !this.isClearOfPlaced(tx, tz, 4.0)) continue;
+
+      const sc = 0.85 + rand() * 0.55;
+      pines.push({ x: tx, y: ty, z: tz, rotY: rand() * Math.PI * 2, scale: sc });
+    }
+
+    // Tropical Bushes grounded at their own (s, lat) coordinates
+    for (let i = 0; i < 220; i++) {
+      const u = (i / 220) * 0.96 + 0.01;
+      const side = i % 2 === 0 ? -1 : 1;
+      const s = u * this.track.length;
+      const bushLat = side * (6.2 + rand() * (side < 0 ? 18.0 : 22.0));
+      this.sampleTerrainPos(s, bushLat, this.tmpSample);
+      const bx = this.tmpSample.pos.x;
+      const by = this.tmpSample.pos.y - 0.08;
+      const bz = this.tmpSample.pos.z;
+      if (by < -1.0 || !this.track.isClearOfTrack(bx, bz, 5.5) || !this.isClearOfPlaced(bx, bz, 2.5)) continue;
+      bushes.push({ x: bx, y: by, z: bz, rotY: rand() * Math.PI * 2, scale: 0.85 + rand() * 0.45 });
+    }
+
+    // Rock Garden Obstacle Rocks + Trailside Amber Rocks
+    for (const rk of this.track.rocks) {
+      this.track.samplePose(rk.s, rk.lat, this.tmpSample);
+      amberRocks.push({
+        x: this.tmpSample.pos.x,
+        y: this.tmpSample.pos.y - 0.12,
+        z: this.tmpSample.pos.z,
+        rotY: rand() * Math.PI * 2,
+        scale: rk.radius * 1.15,
+      });
+    }
+    for (let i = 0; i < 160; i++) {
+      const s = (0.04 + (i / 160) * 0.92) * this.track.length;
+      const side = i % 2 === 0 ? -1 : 1;
+      this.sampleTerrainPos(s, side * (6.0 + rand() * 8.0), this.tmpSample);
+      if (this.tmpSample.pos.y < -1.0 || !this.track.isClearOfTrack(this.tmpSample.pos.x, this.tmpSample.pos.z, 5.2)) continue;
+      const target = i % 2 === 0 ? amberRocks : stdRocks;
+      target.push({
+        x: this.tmpSample.pos.x,
+        y: this.tmpSample.pos.y - 0.08,
+        z: this.tmpSample.pos.z,
+        rotY: rand() * Math.PI * 2,
+        scale: 0.9 + rand() * 0.9,
+      });
+    }
+
+    // Fallen Logs using dead-tree.glb laid horizontally across trail
+    for (const fl of this.track.fallenLogs) {
+      this.track.samplePose(fl.s, fl.lat, this.tmpSample);
+      const yaw = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
+      const logMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.38, fl.halfWidth * 2, 8),
+        new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.9 })
+      );
+      logMesh.position.copy(this.tmpSample.pos);
+      logMesh.position.y += 0.28;
+      logMesh.rotation.set(0, yaw, Math.PI / 2);
+      this.group.add(logMesh);
+
+      // Decorative dead-tree root beside log
+      this.sampleTerrainPos(fl.s, fl.lat > 0 ? 6.5 : -6.5, this.tmpSampleB);
+      if (this.track.isClearOfTrack(this.tmpSampleB.pos.x, this.tmpSampleB.pos.z, 5.5)) {
+        fallenLogs.push({ x: this.tmpSampleB.pos.x, y: this.tmpSampleB.pos.y - 0.1, z: this.tmpSampleB.pos.z, rotY: yaw, scale: 0.85 });
+      }
+    }
+
+    buildInstancedPolyModel(POLY_TREES.stonePine, pines, this.group);
+    buildInstancedPolyModel(POLY_TREES.bush, bushes, this.group);
+    buildInstancedPolyModel(POLY_UTILITIES.amberRock, amberRocks, this.group);
+    buildInstancedPolyModel(POLY_UTILITIES.rock, stdRocks, this.group);
+    buildInstancedPolyModel(POLY_TREES.deadTree, fallenLogs, this.group);
+  }
+
+  private buildWindSocksAndPlanes(): void {
+    // Wind Socks at Start, 3 Windy Ridge stations, and Finish Airstrip
+    const sockSpots: Array<[number, number]> = [
+      [18, -6.5],
+      [this.track.length * 0.64, 5.6],
+      [this.track.length * 0.70, 5.6],
+      [this.track.length * 0.77, -5.6],
+      [this.track.length - 18, 8.5],
+    ];
+    for (const [s, lat] of sockSpots) {
+      this.sampleTerrainPos(s, lat, this.tmpSample);
+      const sx = this.tmpSample.pos.x;
+      const sy = this.tmpSample.pos.y - 0.04;
+      const sz = this.tmpSample.pos.z;
+      void loadPolyAsset(POLY_UTILITIES.windSock)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 0.82);
+          inst.group.position.set(sx, sy, sz);
+          this.group.add(inst.group);
+          inst.group.traverse((obj) => {
+            if (obj.name.toLowerCase().includes('swivel')) {
+              this.windSwivels.push(obj);
+            }
+          });
+        })
+        .catch(() => {});
+    }
+
+    // 1. Flying Pioneer Plane across the valley below Sector 04
+    void loadPolyAsset(POLY_VEHICLES.plane)
+      .then((tpl) => {
+        const inst = instantiatePolyStatic(tpl, 1.0);
+        this.flyingPlane = inst.group;
+        this.flyingPlane.traverse((obj) => {
+          const n = obj.name.toLowerCase();
+          if (n === 'prop_l') this.propL = obj;
+          else if (n === 'prop_r') this.propR = obj;
+        });
+        this.group.add(this.flyingPlane);
+      })
+      .catch(() => {});
+
+    // 2. Parked Pioneer Plane on dirt airstrip beside Finish Lodge
+    this.sampleTerrainPos(this.track.length - 26, 20, this.tmpSample);
+    const px = this.tmpSample.pos.x;
+    const py = this.tmpSample.pos.y - 0.02;
+    const pz = this.tmpSample.pos.z;
+    this.placedBounds.push({ x: px, z: pz, r: 16 });
+    void loadPolyAsset(POLY_VEHICLES.plane)
+      .then((tpl) => {
+        const inst = instantiatePolyStatic(tpl, 0.95);
+        inst.group.position.set(px, py, pz);
+        inst.group.rotation.y = -Math.PI * 0.35;
+        this.group.add(inst.group);
+      })
+      .catch(() => {});
+  }
+
+  private sampleGroundedNpcY(s: number, lat: number): number {
+    const probe: DownhillSample = {
+      ...this.tmpSample,
+      pos: new THREE.Vector3(),
+      tangent: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      up: new THREE.Vector3(),
+    };
+    let maxY = -Infinity;
+    for (const [ds, dl] of [
+      [0, 0],
+      [-0.3, 0],
+      [0.3, 0],
+      [0, -0.25],
+      [0, 0.25],
+    ] as const) {
+      this.sampleTerrainPos(s + ds, lat + dl, probe);
+      if (probe.pos.y > maxY) maxY = probe.pos.y;
+    }
+    return maxY + 0.015;
+  }
+
+  private buildMountainNPCsAndPhotographers(): void {
+    const crowdSpecs: Array<{ s: number; lat: number; clip: string; idx: number }> = [
+      { s: 8, lat: -6.8, clip: 'wave', idx: 0 },
+      { s: 14, lat: 6.4, clip: 'wave', idx: 1 },
+      { s: 22, lat: -6.4, clip: 'talk', idx: 3 },
+      { s: this.track.length * 0.12, lat: -6.4, clip: 'wave', idx: 2 },
+      { s: this.track.length * 0.25, lat: 6.4, clip: 'wave', idx: 4 },
+      { s: this.track.checkpoints[1] + 10, lat: -6.6, clip: 'wave', idx: 0 },
+      { s: this.track.checkpoints[1] + 18, lat: 6.2, clip: 'talk', idx: 2 },
+      { s: this.track.length * 0.55, lat: -6.3, clip: 'wave', idx: 3 },
+      { s: this.track.checkpoints[2] + 8, lat: -6.4, clip: 'relaxed', idx: 1 },
+      { s: this.track.length * 0.78, lat: 6.4, clip: 'wave', idx: 0 },
+      { s: this.track.length - 16, lat: -7.0, clip: 'dance', idx: 3 },
+      { s: this.track.length - 12, lat: -6.8, clip: 'wave', idx: 4 },
+      { s: this.track.length - 14, lat: 6.8, clip: 'dance', idx: 0 },
+      { s: this.track.length - 20, lat: 7.0, clip: 'eat', idx: 1 },
+    ];
+
+    for (const sp of crowdSpecs) {
+      this.sampleTerrainPos(sp.s, sp.lat, this.tmpSample);
+      this.track.samplePose(sp.s, 0, this.tmpSampleB, false);
+      const cx = this.tmpSample.pos.x;
+      const cy = this.sampleGroundedNpcY(sp.s, sp.lat);
+      const cz = this.tmpSample.pos.z;
+      const yaw = Math.atan2(this.tmpSampleB.pos.x - cx, this.tmpSampleB.pos.z - cz);
+      const charPath = ALL_POLY_MOUNTAIN_CHARACTER_PATHS[sp.idx % ALL_POLY_MOUNTAIN_CHARACTER_PATHS.length];
+
+      void loadPolyAsset(charPath)
+        .then((tpl) => {
+          const ch = instantiatePolyCharacter(tpl, sp.clip, 0.96, 1.0);
+          ch.group.position.set(cx, cy, cz);
+          ch.group.rotation.y = yaw;
+          this.group.add(ch.group);
+          this.polyActors.push({
+            group: ch.group,
+            mixer: ch.mixer,
+            x: cx,
+            z: cz,
+            accum: Math.random() * 0.05,
+          });
+        })
+        .catch(() => {});
+    }
+
+    // 2 Trail Photographers holding DSLR cameras (camper-man-3.glb via attachPolyPhotographer)
+    const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (const ph of this.track.photographers) {
+      const hw = this.track.getHalfWidthAt(ph.s);
+      const phLat = ph.side * (hw + 1.5);
+      this.sampleTerrainPos(ph.s, phLat, this.tmpSample);
+      const phY = this.sampleGroundedNpcY(ph.s, phLat);
+      this.track.samplePose(ph.s - 8, 0, this.tmpSampleB, false);
+      const grp = new THREE.Group();
+      grp.position.set(this.tmpSample.pos.x, phY, this.tmpSample.pos.z);
+      grp.lookAt(this.tmpSampleB.pos.x, phY, this.tmpSampleB.pos.z);
+
+      attachPolyPhotographer(grp, POLY_MOUNTAIN_CHARACTERS.camperMan3, 0.96);
+
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+      const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.13), darkMat);
+      camBody.position.set(0, 1.43, 0.27);
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.056, 0.26, 10), darkMat);
+      lens.rotation.x = Math.PI / 2;
+      lens.position.set(0, 1.42, 0.42);
+      const flashMesh = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), flashMat);
+      flashMesh.position.set(0, 1.54, 0.46);
+      flashMesh.visible = false;
+
+      grp.add(camBody, lens, flashMesh);
+      this.group.add(grp);
+      ph.flashMesh = flashMesh;
+    }
+  }
+
+  private buildWildlifeAndFallingRocks(): void {
+    for (const w of this.track.wildlife) {
+      const path =
+        w.kind === 'pig'
+          ? POLY_ANIMALS.pig
+          : w.kind === 'dog'
+            ? POLY_ANIMALS.dog
+            : POLY_ANIMALS.chicken;
+      const scale = w.kind === 'chicken' ? 1.15 : 0.95;
+      void loadPolyAsset(path)
+        .then((tpl) => {
+          const ch = instantiatePolyCharacter(tpl, 'walk', scale, 1.0);
+          this.group.add(ch.group);
+          w.group = ch.group;
+          w.mixer = ch.mixer;
+        })
+        .catch(() => {});
+    }
+
+    const boulderMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.9 });
+    const boulderGeo = new THREE.DodecahedronGeometry(0.75, 0);
+    for (const fr of this.track.fallingRocks) {
+      const mesh = new THREE.Mesh(boulderGeo, boulderMat);
+      mesh.visible = false;
+      this.group.add(mesh);
+      fr.mesh = mesh;
+    }
+  }
+
+  spawnDust(pos: THREE.Vector3, colorHex = 0x9c7248, count = 4): void {
+    for (let i = 0; i < count; i++) {
+      const p = this.dustPool[this.dustCursor];
+      this.dustCursor = (this.dustCursor + 1) % this.dustPool.length;
+      p.mesh.position.set(
+        pos.x + (Math.random() - 0.5) * 0.4,
+        pos.y + 0.12,
+        pos.z + (Math.random() - 0.5) * 0.4
+      );
+      (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
+      (p.mesh.material as THREE.MeshBasicMaterial).opacity = 0.65;
+      p.mesh.scale.setScalar(0.8 + Math.random() * 0.6);
+      p.mesh.visible = true;
+      p.vel.set((Math.random() - 0.5) * 2.2, 1.1 + Math.random() * 1.4, (Math.random() - 0.5) * 2.2);
+      p.maxLife = 0.38 + Math.random() * 0.25;
+      p.life = p.maxLife;
+    }
+  }
+
+  getGarageAnchor(): { pos: THREE.Vector3; yaw: number; walkerPos: THREE.Vector3; walkerYaw: number } {
+    this.track.samplePose(8, -2.5, this.tmpSample, false);
+    const yaw = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
+    this.track.samplePose(7.2, -1.95, this.tmpSampleB, false);
+    const walkerPos = this.tmpSampleB.pos.clone();
+    walkerPos.y = this.sampleGroundedNpcY(7.2, -1.95);
+    const walkerYaw = Math.atan2(
+      this.tmpSample.right.x * 0.92 + this.tmpSample.tangent.x * 0.38,
+      this.tmpSample.right.z * 0.92 + this.tmpSample.tangent.z * 0.38
+    );
+    return { pos: this.tmpSample.pos.clone(), yaw, walkerPos, walkerYaw };
+  }
+
+  applyAltitudeAtmosphere(
+    elevation: number,
+    weatherMode: WeatherMode,
+    timeOfDay: TimeOfDay,
+    scene: THREE.Scene
+  ): void {
+    if (!(scene.fog instanceof THREE.FogExp2)) return;
+    const altFrac = THREE.MathUtils.clamp(elevation / 300, 0, 1);
+    const baseDensity =
+      timeOfDay === 'malam'
+        ? 0.00095
+        : timeOfDay === 'sore'
+          ? 0.00085
+          : weatherMode === 'gerimis'
+            ? 0.00115
+            : 0.00068;
+    // Slightly mistier pine air near 300m summit, clearer over Windy Ridge & warm valley
+    scene.fog.density = baseDensity + altFrac * 0.00032;
+  }
+
+  update(
+    dt: number,
+    elapsed: number,
+    viewX: number,
+    viewZ: number,
+    cullDist: number,
+    windDir: -1 | 1,
+    windSpeedKmh: number
+  ): void {
+    // 1. Animate Wind Socks
+    const targetSwivel = windDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    const flutter = Math.sin(elapsed * (3.5 + windSpeedKmh * 0.15)) * 0.12;
+    for (const sw of this.windSwivels) {
+      sw.rotation.y = targetSwivel + flutter;
+    }
+
+    // 2. Animate Flying Pioneer Plane looping across valley below Sector 04
+    this.planePhase += dt * 0.22;
+    if (this.flyingPlane) {
+      const px = -120 + Math.cos(this.planePhase) * 260;
+      const pz = -1390 + Math.sin(this.planePhase) * 190;
+      const py = 48 + Math.sin(this.planePhase * 2) * 8;
+      const nextX = -120 + Math.cos(this.planePhase + 0.02) * 260;
+      const nextZ = -1390 + Math.sin(this.planePhase + 0.02) * 190;
+      this.flyingPlane.position.set(px, py, pz);
+      this.flyingPlane.lookAt(nextX, py, nextZ);
+      this.flyingPlane.rotateZ(-0.18);
+      this.flyingPlanePos.set(px, py, pz);
+      if (this.propL) this.propL.rotation.z += 38 * dt;
+      if (this.propR) this.propR.rotation.z -= 38 * dt;
+    }
+
+    // 3. Animate Trail Wildlife
+    for (const w of this.track.wildlife) {
+      if (w.hitCooldown > 0) w.hitCooldown = Math.max(0, w.hitCooldown - dt);
+      if (w.clearCooldown > 0) w.clearCooldown = Math.max(0, w.clearCooldown - dt);
+      w.lat += w.dir * w.speed * dt;
+      if (w.lat > 3.6) w.dir = -1;
+      else if (w.lat < -3.6) w.dir = 1;
+
+      if (w.group) {
+        this.track.samplePose(w.s, w.lat, this.tmpSample);
+        w.group.position.copy(this.tmpSample.pos);
+        const target = this.tmpSample.pos.clone().addScaledVector(this.tmpSample.right, w.dir * 3);
+        w.group.lookAt(target.x, this.tmpSample.pos.y, target.z);
+        const dSq = (w.group.position.x - viewX) ** 2 + (w.group.position.z - viewZ) ** 2;
+        w.group.visible = dSq <= cullDist * cullDist;
+        if (w.group.visible && w.mixer) w.mixer.update(dt);
+      }
+    }
+
+    // 4. Animate Rolling Falling Rocks
+    for (const fr of this.track.fallingRocks) {
+      if (fr.cooldown > 0) fr.cooldown = Math.max(0, fr.cooldown - dt);
+      if (fr.active) {
+        fr.progress += dt * 0.85;
+        fr.lat = fr.startLat + fr.dir * fr.progress * 7.0;
+        if (fr.mesh) {
+          this.track.samplePose(fr.s, fr.lat, this.tmpSample);
+          fr.mesh.position.copy(this.tmpSample.pos);
+          fr.mesh.position.y += 0.55;
+          fr.mesh.rotation.z -= fr.dir * 7 * dt;
+          fr.mesh.visible = true;
+        }
+        if (fr.progress >= 1.15) {
+          fr.active = false;
+          if (fr.mesh) fr.mesh.visible = false;
+        }
+      } else if (fr.mesh) {
+        fr.mesh.visible = false;
+      }
+    }
+
+    // 5. Animate Photographers flash
+    for (const ph of this.track.photographers) {
+      if (ph.cooldown > 0) ph.cooldown = Math.max(0, ph.cooldown - dt);
+      if (ph.flashTimer > 0) {
+        ph.flashTimer = Math.max(0, ph.flashTimer - dt);
+        if (ph.flashMesh) ph.flashMesh.visible = ph.flashTimer > 0;
+      }
+    }
+
+    // 6. Distance-culled NPC animations
+    const cullSq = cullDist * cullDist;
+    const midSq = 45 * 45;
+    for (const a of this.polyActors) {
+      const dSq = (a.x - viewX) ** 2 + (a.z - viewZ) ** 2;
+      if (dSq > cullSq) {
+        a.group.visible = false;
+        continue;
+      }
+      a.group.visible = true;
+      if (dSq > midSq) {
+        a.accum += dt;
+        if (a.accum >= 0.05) {
+          a.mixer.update(a.accum);
+          a.accum = 0;
+        }
+      } else {
+        a.mixer.update(dt);
+      }
+    }
+
+    // 7. Update Dust Particles
+    for (const p of this.dustPool) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.mesh.visible = false;
+        continue;
+      }
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.vel.y -= 3.5 * dt;
+      const ratio = p.life / p.maxLife;
+      p.mesh.scale.setScalar(0.9 + (1 - ratio) * 1.1);
+      (p.mesh.material as THREE.MeshBasicMaterial).opacity = 0.65 * ratio;
+    }
+  }
+
+  reset(): void {
+    for (const fl of this.track.fallenLogs) {
+      fl.hitCooldown = 0;
+      fl.clearCooldown = 0;
+    }
+    for (const rk of this.track.rocks) {
+      rk.hitCooldown = 0;
+      rk.clearCooldown = 0;
+    }
+    for (const fr of this.track.fallingRocks) {
+      fr.active = false;
+      fr.progress = 0;
+      fr.cooldown = 0;
+      fr.lat = fr.startLat;
+      if (fr.mesh) fr.mesh.visible = false;
+    }
+    for (const w of this.track.wildlife) {
+      w.hitCooldown = 0;
+      w.clearCooldown = 0;
+    }
+    for (const ph of this.track.photographers) {
+      ph.cooldown = 0;
+      ph.flashTimer = 0;
+      if (ph.flashMesh) ph.flashMesh.visible = false;
+    }
+    for (const p of this.dustPool) {
+      p.life = 0;
+      p.mesh.visible = false;
+    }
+  }
+}

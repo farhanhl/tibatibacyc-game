@@ -1544,7 +1544,7 @@ export class WalkingRiderMesh {
     hopY: number,
     celebrating = false
   ): void {
-    const baseY = this.polyInst ? pos.y + hopY : pos.y + 0.02 + hopY;
+    const baseY = pos.y + 0.015 + hopY;
     this.root.position.set(pos.x, baseY, pos.z);
     this.tmpTarget.set(pos.x + Math.sin(headingYaw), baseY, pos.z + Math.cos(headingYaw));
     this.root.lookAt(this.tmpTarget);

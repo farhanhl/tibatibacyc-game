@@ -173,8 +173,9 @@ canvas#game {
   }
 }
 
-/* Main Menu Overlay */
-#title {
+/* Main Menu & Pause Overlay */
+#title,
+#pause-menu {
   position: fixed;
   inset: 0;
   display: flex;
@@ -184,7 +185,14 @@ canvas#game {
   background: #07080b;
 }
 
-#title[hidden] {
+#pause-menu {
+  z-index: 36;
+}
+
+#title[hidden],
+#pause-menu[hidden],
+.main-menu-nav[hidden],
+.menu-btn[hidden] {
   display: none;
 }
 
@@ -535,6 +543,10 @@ canvas.cam-dragging {
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+#minimap-svg [hidden] {
+  display: none;
 }
 
 #toast {
@@ -1445,43 +1457,6 @@ canvas.cam-dragging {
   animation: carouselSlidePrev 0.18s ease-out;
 }
 
-#quality-picker {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-}
-
-.quality-opt {
-  padding: 6px 4px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(16, 19, 26, 0.85);
-  color: var(--fg);
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.quality-opt strong {
-  font-family: var(--font-display);
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-}
-
-.quality-opt span {
-  font-family: var(--font-mono);
-  font-size: 0.56rem;
-  color: var(--fg-dim);
-}
-
-.quality-opt.active {
-  border-color: var(--red-bright);
-  background: rgba(200, 62, 55, 0.24);
-}
-
 #bike-desc {
   font-size: 0.76rem;
   line-height: 1.4;
@@ -1752,7 +1727,6 @@ canvas.cam-dragging {
   color: #ffffff;
 }
 #modal,
-#mode-select-modal,
 #settings-modal,
 #exit-screen,
 #ticket-modal {
@@ -1765,7 +1739,6 @@ canvas.cam-dragging {
   backdrop-filter: blur(10px);
 }
 
-#mode-select-modal,
 #settings-modal,
 #exit-screen {
   z-index: 38;
@@ -1808,7 +1781,6 @@ canvas.cam-dragging {
 }
 
 #modal[hidden],
-#mode-select-modal[hidden],
 #settings-modal[hidden],
 #exit-screen[hidden],
 #ticket-modal[hidden] {
@@ -1917,7 +1889,7 @@ canvas.cam-dragging {
 
 .mode-select-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -1951,6 +1923,11 @@ canvas.cam-dragging {
   background: rgba(11, 110, 79, 0.28);
 }
 
+.mode-card-downhill:hover {
+  border-color: #f59e0b;
+  background: rgba(217, 119, 6, 0.24);
+}
+
 .mode-badge {
   font-family: var(--font-mono);
   font-size: 0.62rem;
@@ -1965,6 +1942,28 @@ canvas.cam-dragging {
 .mode-card-roam .mode-badge {
   background: rgba(16, 185, 129, 0.22);
   color: #6ee7b7;
+}
+
+.mode-card-downhill .mode-badge {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+
+#downhill-wind {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #fcd34d;
+  letter-spacing: 0.06em;
+}
+
+#downhill-wind[hidden] {
+  display: none;
 }
 
 .mode-card strong {
@@ -1995,7 +1994,7 @@ canvas.cam-dragging {
 
 .settings-util-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 8px;
 }
 
@@ -2071,6 +2070,11 @@ canvas.cam-dragging {
   gap: 6px;
   text-align: left;
   margin: 0.2rem 0;
+}
+
+#leaderboard[hidden],
+#strava-card[hidden] {
+  display: none;
 }
 
 .lb-row {
@@ -2382,18 +2386,6 @@ canvas.cam-dragging {
   .carousel-stage span {
     font-size: 0.56rem;
   }
-  #quality-picker {
-    gap: 4px;
-  }
-  .quality-opt {
-    padding: 5px 3px;
-  }
-  .quality-opt strong {
-    font-size: 0.68rem;
-  }
-  .quality-opt span {
-    font-size: 0.52rem;
-  }
   .mp-input {
     font-size: 16px;
     padding: 6px 8px;
@@ -2453,11 +2445,5 @@ canvas.cam-dragging {
   }
   .mode-select-grid {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 360px) {
-  #quality-picker {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

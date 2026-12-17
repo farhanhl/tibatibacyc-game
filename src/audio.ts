@@ -1,6 +1,9 @@
 import { WeatherMode } from './types';
 
 export const KUNTILANAK_AUDIO_URL = './assets/audio/kuntilanak.mp3';
+export const CAMERA_AUDIO_URL = './assets/sound/camera.mp3';
+export const BGM_MENU_AUDIO_URL = './assets/sound/bgm-menu.mp3';
+export const CLICK_AUDIO_URL = './assets/sound/click.mp3';
 
 export class ProceduralAudio {
   private ctx: AudioContext | null = null;
@@ -16,6 +19,12 @@ export class ProceduralAudio {
   private anomalyFallback: HTMLAudioElement | null = null;
   private kuntilanakBuffer: AudioBuffer | null = null;
   private kuntilanakFallback: HTMLAudioElement | null = null;
+  private cameraBuffer: AudioBuffer | null = null;
+  private cameraFallback: HTMLAudioElement | null = null;
+  private clickBuffer: AudioBuffer | null = null;
+  private clickFallback: HTMLAudioElement | null = null;
+  private menuBgmEl: HTMLAudioElement | null = null;
+  private menuBgmWanted = false;
   private muted = false;
   private initialized = false;
   private ratchetTimer = 0;
@@ -37,13 +46,84 @@ export class ProceduralAudio {
     if (this.anomalyFallback) {
       this.anomalyFallback.muted = this.muted;
     }
+    if (this.kuntilanakFallback) {
+      this.kuntilanakFallback.muted = this.muted;
+    }
+    if (this.cameraFallback) {
+      this.cameraFallback.muted = this.muted;
+    }
+    if (this.clickFallback) {
+      this.clickFallback.muted = this.muted;
+    }
+    if (this.menuBgmEl) {
+      this.menuBgmEl.muted = this.muted;
+    }
+    this.syncMenuBgmPlayback();
     return this.muted;
   }
 
+  private ensureMenuBgmElement(): HTMLAudioElement {
+    if (!this.menuBgmEl) {
+      const el = new Audio(BGM_MENU_AUDIO_URL);
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = 0.36;
+      el.muted = this.muted;
+      this.menuBgmEl = el;
+    }
+    return this.menuBgmEl;
+  }
+
+  private ensureSfxFallbacks(): void {
+    if (!this.cameraFallback) {
+      const cam = new Audio(CAMERA_AUDIO_URL);
+      cam.preload = 'auto';
+      cam.muted = this.muted;
+      this.cameraFallback = cam;
+    }
+    if (!this.clickFallback) {
+      const clk = new Audio(CLICK_AUDIO_URL);
+      clk.preload = 'auto';
+      clk.muted = this.muted;
+      this.clickFallback = clk;
+    }
+  }
+
+  private syncMenuBgmPlayback(): void {
+    if (this.menuBgmWanted && !this.muted && !document.hidden) {
+      const el = this.ensureMenuBgmElement();
+      el.muted = false;
+      if (el.paused) {
+        void el.play().catch(() => {});
+      }
+    } else if (this.menuBgmEl && !this.menuBgmEl.paused) {
+      this.menuBgmEl.pause();
+    }
+  }
+
+  setMenuBgmActive(active: boolean): void {
+    this.menuBgmWanted = active;
+    this.syncMenuBgmPlayback();
+  }
+
+  syncVisibility(hidden: boolean): void {
+    if (hidden) {
+      if (this.menuBgmEl && !this.menuBgmEl.paused) {
+        this.menuBgmEl.pause();
+      }
+    } else {
+      this.syncMenuBgmPlayback();
+    }
+  }
+
   unlock(): void {
+    this.ensureSfxFallbacks();
     if (this.initialized) {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume();
+      }
+      if (this.menuBgmWanted && !this.muted && !document.hidden) {
+        this.syncMenuBgmPlayback();
       }
       return;
     }
@@ -178,7 +258,27 @@ export class ProceduralAudio {
       })
       .catch(() => {});
 
+    // Preload camera.mp3 & click.mp3
+    fetch(CAMERA_AUDIO_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+      .then((decoded) => {
+        if (decoded) this.cameraBuffer = decoded;
+      })
+      .catch(() => {});
+
+    fetch(CLICK_AUDIO_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+      .then((decoded) => {
+        if (decoded) this.clickBuffer = decoded;
+      })
+      .catch(() => {});
+
     this.initialized = true;
+    if (this.menuBgmWanted && !this.muted && !document.hidden) {
+      this.syncMenuBgmPlayback();
+    }
   }
 
   updateRace(
@@ -389,8 +489,46 @@ export class ProceduralAudio {
     setTimeout(() => this.tone(75, 'sine', 0.1, 0.09), 65);
   }
 
+  playMenuClick(): void {
+    this.unlock();
+    if (this.muted) return;
+    if (this.ctx && this.masterGain && this.clickBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.clickBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.78;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+      return;
+    }
+    this.ensureSfxFallbacks();
+    if (this.clickFallback) {
+      this.clickFallback.currentTime = 0;
+      this.clickFallback.volume = 0.65;
+      void this.clickFallback.play().catch(() => {});
+    }
+  }
+
   playCameraShutter(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.muted) return;
+    if (this.ctx && this.masterGain && this.cameraBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.cameraBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.95;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+      return;
+    }
+    if (this.cameraFallback) {
+      this.cameraFallback.currentTime = 0;
+      this.cameraFallback.volume = 0.85;
+      void this.cameraFallback.play().catch(() => {});
+      return;
+    }
+    if (!this.ctx || !this.masterGain) return;
     this.playNoiseBurst(1800, 0.12, 0.04);
     setTimeout(() => this.playNoiseBurst(2600, 0.1, 0.045), 45);
   }
@@ -422,6 +560,47 @@ export class ProceduralAudio {
     if (!this.ctx || !this.masterGain || this.muted || this.skidSoundTimer > 0) return;
     this.skidSoundTimer = 0.22;
     this.playNoiseBurst(1900, 0.09, 0.16);
+  }
+
+  playCleanLanding(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(180, 'triangle', 0.09, 0.14);
+    setTimeout(() => this.tone(540, 'sine', 0.08, 0.12), 55);
+  }
+
+  playHardLanding(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.tone(72, 'sawtooth', 0.12, 0.15);
+    this.playNoiseBurst(420, 0.14, 0.18);
+  }
+
+  playRockClatter(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.playNoiseBurst(1250, 0.09, 0.1);
+  }
+
+  updateDownhillAmbience(
+    speed: number,
+    airborne: boolean,
+    surface: string,
+    windKmh: number,
+    nearPlane: boolean,
+    dt: number,
+    active: boolean,
+    weather: WeatherMode = 'cerah'
+  ): void {
+    this.updateRace(speed * (airborne ? 1.25 : 1.0), false, airborne, false, active, dt, weather);
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.gravelGain) {
+      const rough = surface === 'rock_garden' || surface === 'loose_dirt' || surface === 'mud';
+      const targetGrv = active && !airborne && rough && speed > 2 ? 0.02 + Math.min(1, speed / 22) * 0.065 : 0.0001;
+      this.gravelGain.gain.setTargetAtTime(targetGrv, now, 0.1);
+    }
+    if (this.lrtGain) {
+      const planeVol = active && (nearPlane || windKmh > 10) ? 0.032 : 0.0001;
+      this.lrtGain.gain.setTargetAtTime(planeVol, now, 0.25);
+    }
   }
 
   playCheer(): void {

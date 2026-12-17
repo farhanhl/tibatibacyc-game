@@ -1,9 +1,9 @@
 # PRD — Mode Permainan Baru: **DOWNHILL (Turun Gunung)**
 
 **Proyek:** Tiba-Tiba Cycling  
-**Versi Dokumen:** 1.0  
+**Versi Dokumen:** 1.1  
 **Tanggal:** 17 Desember 2026  
-**Status:** Draft Siap Review  
+**Status:** Draft Diperbarui — Siap Implementasi  
 
 ---
 
@@ -17,9 +17,9 @@ Saat ini **Tiba-Tiba Cycling** memiliki dua mode utama:
 **Mode DOWNHILL** hadir sebagai pilar gameplay ketiga yang memberikan pengalaman kontras dan memacu adrenalin: **bersepeda point-to-point menuruni lintasan pegunungan dari Basecamp Puncak menuju Lembah**, mengandalkan gravitasi, pemilihan *racing line*, teknik pengereman di tikungan tanah (*berm*), lompatan (*airtime*), ketahanan di medan berbatu (*rock garden*), serta manajemen angin samping (*crosswind*).
 
 ### 1.2 Core Fantasy & Target Pengalaman
-- **Sensasi Kecepatan Gravitasi:** Pemain merasakan tarikan turunan curam (45–80+ km/h) di antara hutan pinus tinggi, lorong batu alami, dan tebing terbuka dengan pemandangan pesawat perintis melintasi lembah.
+- **Sensasi Kecepatan Gravitasi:** Pemain merasakan tarikan turunan curam (45–80+ km/h) di antara hutan pinus tinggi, lorong batu alami, dan tebing terbuka dengan pemandangan pesawat perintis melintasi lembah di bawah elevasi jalur.
 - **Durasi Sesi Ideal:** **2 menit 15 detik – 3 menit 30 detik** per *run* (jarak ±2,5 km, total penurunan elevasi **~300 meter**).
-- **Replayability:** Sistem **Medali Waktu (Emas / Perak / Perunggu)**, rekor *Best Time* tersimpan lokal, pilihan jalur cepat berisiko vs jalur aman, serta kecocokan karakteristik tiap sepeda.
+- **Replayability & Living Trail:** Sistem **Medali Waktu (Emas / Perak / Perunggu)**, rekor *Best Time* & *Best Split* per sektor tersimpan lokal, pilihan **Split Line (*Pro Line* berisiko vs *Chicken Line* aman)**, rantai **Flow Combo**, beragam **Obstacle Gunung** (*fallen log*, kubangan lumpur, batu longsor kecil, jembatan kayu sempit), serta **Mountain Micro-Events** (satwa melintas & fotografer trail).
 
 ---
 
@@ -47,7 +47,7 @@ Dari hasil inspeksi `git status` dan pembacaan metadata biner `.glb` pada 12 ase
    - **Solusi:** Tambahkan `mountain_characters` ke `KEEP_BY_FOLDER` di `scripts/prune-glb-anims.mjs` dengan daftar klip minimal: `idle`, `relaxed`, `wave`, `walk`, `sit`, `drink`, `eat`, `sit_drink`, `sit_eat`, `talk`, `dance`. Estimasi penghematan: **~65–75%** (~7,05 MB → ~1,8–2,3 MB).
 2. **Konvensi Nama File:** Perhatikan `camper_man-1.glb` memakai *underscore* (`_`) sementara 4 lainnya memakai *hyphen* (`-`) — registrasi path di `src/polyMollyAssets.ts` harus persis sesuai nama file.
 3. **Orientasi `+Z` Terverifikasi:** `mountain-hut.glb` dan `mountain-restaurant.glb` sudah memiliki pintu/tangga di sisi `+Z`, sehingga tidak memerlukan offset tambahan di `POLY_FRONT_YAW_OFFSET`, dan tetap wajib menghadap ke jalan/lintasan (`Math.atan2(roadX - bx, roadZ - bz)`).
-4. **Re-use Aset Existing:** Padukan dengan `tree/dead-tree.glb`, `tree/tree.glb`, `tree/tropical-bush.glb`, `utilities/rock.glb`, `utilities/street-bench.glb`, `utilities/bike-rack.glb`, serta hewan `animals/dog.glb` / `pig.glb` sebagai detail hidup di sekitar pondok dan hutan.
+4. **Re-use Aset Existing:** Padukan dengan `tree/dead-tree.glb` (batang pohon tumbang melintang), `tree/tree.glb`, `tree/tropical-bush.glb`, `utilities/rock.glb`, `utilities/street-bench.glb`, `utilities/bike-rack.glb`, serta hewan `animals/pig.glb` (babi hutan), `animals/dog.glb` (anjing pondok), dan `animals/chicken.glb` (ayam kampung lembah). Untuk fotografer trail gunung (`camper-man-3.glb`), gunakan helper `attachPolyPhotographer` agar tangan memegang kamera DSLR dengan IK.
 
 ---
 
@@ -56,20 +56,40 @@ Dari hasil inspeksi `git status` dan pembacaan metadata biner `.glb` pada 12 ase
 ### 3.1 Struktur Geografi Lintasan
 - **Tipe Lintasan:** **Point-to-Point (Non-Closed)** menggunakan kurva 3D `CatmullRomCurve3` sepanjang **2.500 meter**, menurun dari elevasi **Y = 300 m (Puncak)** hingga **Y = 0 m (Lembah)**.
 - **Lebar Lintasan Dinamis:** Bervariasi antara **6,5 m** (bagian teknis *singletrack* / *rock arch*) hingga **10 m** (area start, berm lebar, dan sprint finish).
-- **Kemiringan & Banking:** Rata-rata gradien turun **-10% hingga -16%**, dilengkapi **Banked Turns** (kemiringan lateral `bankAngle` hingga ±18°) pada tikungan cepat, serta beberapa *roller* dan **Kicker Ramp** kayu/tanah untuk momen *airtime*.
+- **Kemiringan, Hairpin & Banking:** Rata-rata gradien turun **-10% hingga -16%**, dilengkapi **Banked Turns** (kemiringan lateral `bankAngle` hingga ±18°), **2–3 tikungan Hairpin / Switchback tajam** bertanda papan panah `<<<` yang memaksa pemain mengerem atau melakukan *dirt skid*, serta beberapa *roller* dan **Kicker Ramp** kayu/tanah untuk momen *airtime*.
+- **Split Line (*Pro Line* vs *Chicken Line*):** Di 3–4 titik krusial (Sektor 02–04), lintasan bercabang menjadi **Pro Line** (jalur sempit/dalam berhadiah jarak lebih pendek + *Clean Landing Boost* via *wooden drop/kicker*) dan **Chicken Line** (jalur luar lebih lebar dan mulus tanpa hambatan batu, ~1–1,5 detik lebih lambat), ditandai pita merah-putih & panah kayu.
+- **Gradasi Atmosfer (300m → 0m) & Sentuhan Lokal:** Puncak diselimuti kabut tipis pinus yang sejuk, lalu terbuka ke panorama tebing terang di *Windy Ridge* (dengan `plane.glb` melintas di bawah elevasi pemain), dan menghangat menuju lembah finish. Dilengkapi rambu kuning lokal (*"TURUNAN CURAM · CEK REM!"*, *"HATI-HATI JURANG"*), serta warung kafe *Ngopi Puncak / Teh Hangat* di start & finish.
 - **Terrain & Pengaman Tebing:**
   - Mesh lereng gunung menerus di kiri-kanan lintasan (sisi dalam berupa tebing batu & hutan naik, sisi luar berupa lereng curam mengarah ke lembah dan panorama awan/matahari).
   - Pembatas visual alami (deretan `amber-rock.glb`, pagar kayu, pita merah-putih balap MTB) + batas fisik lembut dan **auto-respawn checkpoint** bila pemain melewati tepi jurang.
 
 ### 3.2 Pembagian 5 Sektor Turunan
 
-| Sektor | Nama Zona | Rentang Jarak & Elevasi | Karakteristik Medan & Aset Utama | Tantangan Gameplay |
+| Sektor | Nama Zona | Rentang Jarak & Elevasi | Karakteristik Medan, Obstacle & Aset Utama | Tantangan Gameplay |
 | :---: | :--- | :--- | :--- | :--- |
-| **01** | **Basecamp Puncak** | `0 – 420 m` · `300m → 255m` | Start dari pelataran `mountain-restaurant.glb` + `mountain-hut.glb`, `bike-rack.glb`, penonton `mountain_characters` bersorak (`wave`), `wind-sock.glb` di gerbang start. Permukaan tanah padat (*hardpack*). | Membangun kecepatan awal, pengenalan kontrol belok & rem di turunan -9%. |
-| **02** | **Hutan Pinus (Pine Flow)** | `420 – 1.000 m` · `255m → 180m` | Hutan rapat `stone-pine.glb` (150+ pohon instanced) & `tropical-bush.glb`, serangkaian tikungan S dengan **berm miring**, plus 1 `mountain-hut.glb` checkpoint di tengah hutan. | Menjaga ritme *flow* di berm: masuk terlalu dalam memotong jarak tapi lebih berbatu; jalur luar di berm mempertahankan kecepatan tinggi. |
-| **03** | **Gerbang Batu & Rock Garden** | `1.000 – 1.540 m` · `180m → 110m` | Meluncur menembus **`rock-arch.glb`** (celah 11,15 m membentang di atas lintasan 7 m), dilanjutkan segmen **Rock Garden** (`amber-rock.glb` + `rock.glb`) dan 2 **Wooden Kicker Jump**. | Membaca jalur bersih di antara batu, memakai `SPACE` (Bunnyhop) di bibir ramp untuk melompati batu & meraih **Clean Landing Boost**. |
-| **04** | **Punggungan Angin (Windy Ridge)** | `1.540 – 2.060 m` · `110m → 45m` | Tebing terbuka berpanorama lembah. Deretan **`wind-sock.glb`** yang berputar menunjukkan arah angin, ditambah **`plane.glb`** terbang rendah melintasi lembah di bawah/seberang jalur dengan baling-baling berputar. | **Mekanik Crosswind:** hembusan angin samping mendorong sepeda secara halus (terutama saat melompat di udara), menuntut koreksi kemudi aktif. |
-| **05** | **Sprint Lembah & Finish Lodge** | `2.060 – 2.500 m` · `45m → 0m` | Turunan paling curam (-15%) menuju *final table-top jump*, garis finish di depan **`mountain-restaurant.glb`** lembah, landasan perintis dengan **`plane.glb`** terparkir + `wind-sock.glb`, serta kerumunan `mountain_characters` (`dance`, `sit_eat`, `wave`). | *Full aero sprint* menuju finish, eksekusi lompatan penutup, dan adu catatan waktu/posisi terakhir. |
+| **01** | **Basecamp Puncak** | `0 – 420 m` · `300m → 255m` | Start dari pelataran `mountain-restaurant.glb` + `mountain-hut.glb` (*Ngopi Puncak*), `bike-rack.glb`, penonton `mountain_characters` bersorak (`wave`), `dog.glb` dekat pondok, `wind-sock.glb` di gerbang start. Permukaan tanah padat (*hardpack*). | Membangun kecepatan awal, pengenalan kontrol belok & rem di turunan -9%. |
+| **02** | **Hutan Pinus (Pine Flow)** | `420 – 1.000 m` · `255m → 180m` | Hutan rapat `stone-pine.glb` (150+ pohon instanced) & `tropical-bush.glb`, tikungan S dengan **berm miring**, **1 Hairpin tajam `<<<`**, plus **Fallen Log** (`dead-tree.glb`), **Akar Pohon Melintang**, **Kubangan Lumpur**, `pig.glb` melintas, dan 1 `mountain-hut.glb` checkpoint. | Menjaga ritme *flow* di berm & *tap rem/skid* di hairpin, bunnyhop batang pohon, serta hindari lumpur (kecuali pakai Gravel). |
+| **03** | **Gerbang Batu & Rock Garden** | `1.000 – 1.540 m` · `180m → 110m` | Meluncur menembus **`rock-arch.glb`** (difoto `camper-man-3.glb` ber-flash), **Split Line** (jembatan kayu sempit *skinny bridge* + *wooden drop* vs jalur luar), **Rock Garden** (`amber-rock.glb` + `rock.glb`), **Aliran Air Gunung**, & **Batu Longsor Kecil**. | Membaca jalur bersih, memakai `SPACE` (Bunnyhop) di bibir ramp/drop untuk melompati batu & meraih **Clean Landing Boost**. |
+| **04** | **Punggungan Angin (Windy Ridge)** | `1.540 – 2.060 m` · `110m → 45m` | Tebing terbuka berpanorama lembah, **2 tikungan Hairpin tebing**, deretan **`wind-sock.glb`** berputar, fotografer trail di bibir loncatan, serta **`plane.glb`** terbang rendah melintasi lembah di bawah elevasi jalur dengan baling-baling berputar. | **Mekanik Crosswind** (koreksi kemudi saat *gust*, terutama di udara) & pengereman akurat sebelum hairpin tebing. |
+| **05** | **Sprint Lembah & Finish Lodge** | `2.060 – 2.500 m` · `45m → 0m` | Turunan paling curam (-15%) menuju *final table-top jump*, `chicken.glb` di tepi jalur desa lembah, garis finish di depan **`mountain-restaurant.glb`** lembah, landasan perintis dengan **`plane.glb`** terparkir + `wind-sock.glb`, serta kerumunan `mountain_characters` (`dance`, `sit_eat`, `wave`). | *Full aero sprint* menuju finish, eksekusi lompatan penutup, dan adu catatan waktu/posisi terakhir. |
+
+### 3.3 Katalog Obstacle & Hazard Gunung
+Untuk memastikan setiap sektor punya variasi rintangan dan *counterplay* yang jelas:
+
+| No | Obstacle | Aset & Lokasi | Efek jika Terkena | Cara Mengatasi (*Counterplay*) & Reward |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | **Batang Pohon Tumbang (*Fallen Log*)** | `dead-tree.glb` / batang kayu melintang sebagian jalur (Sektor 02) | `-25%` kecepatan + *wobble* 0,5 detik | **Bunnyhop (`SPACE`)** tepat sebelum batang → `LOG CLEAR! +BOOST` & Flow Combo, atau ambil jalur tepi yang kosong. |
+| 2 | **Akar Pohon Melintang (*Pine Roots*)** | Strip akar timbul prosedural di jalur hutan (Sektor 02) | *Micro-shake* kamera & pengurangan kecepatan ringan | Melintas tegak lurus tanpa belok mendadak, atau *bunnyhop* di atasnya. |
+| 3 | **Kubangan Lumpur & Aliran Air** | Zona `mud` & `stream` di dasar lereng (Sektor 02–03) | Sepeda selain **Gravel** melambat drastis + cipratan lumpur | Pakai **Gravel** agar tetap stabil & cepat, atau pilih jalur tepi yang lebih kering. |
+| 4 | **Rock Garden & Batu Longsor Kecil** | `amber-rock.glb` + `rock.glb` statis, plus 2–3 batu kecil menggelinding dari tebing dengan *telegraph* debu (Sektor 03) | `-25%` kecepatan + *wobble* 0,6 detik | Baca celah jalur bersih, *bunnyhop* melompati batu, atau ambil *Chicken Line*. |
+| 5 | **Jembatan Kayu Sempit & Wooden Drop** | Papan kayu ~2,6 m melintasi celah air + *drop* (Sektor 03–04) | Terjatuh dari sisi jembatan → masuk aliran air/lumpur di bawahnya (lambat, tidak game over) | Jaga garis lurus di atas papan (*licin saat `gerimis`*) untuk memangkas waktu + **Clean Landing Boost**. |
+| 6 | **Satwa Gunung Melintas** | `pig.glb` (babi hutan Sektor 02), `dog.glb` (Sektor 01/05), `chicken.glb` (Sektor 05) | `-30%` kecepatan + *wobble* 0,5 detik | *Bunnyhop* di atasnya atau *near-miss* → `+14%` stamina + `WILDLIFE DODGE!` + Flow Combo. |
+| 7 | **Hairpin Tebing & Crosswind Gust** | Rambu `<<<` + `wind-sock.glb` (Sektor 02 & 04) | Terlempar ke sisi luar tikungan oleh gaya sentrifugal ($v^2/R$) atau angin samping | *Tap rem* sebelum *apex* + **Dirt Skid (`S + A/D`)** dan koreksi arah melawan hembusan `wind-sock`. |
+
+### 3.4 Mountain Micro-Events & Living Trail
+- **Fotografer Trail Gunung (`camper-man-3.glb`):** Ditempatkan di mulut `rock-arch.glb` dan bibir *kicker jump* Sektor 04 memakai `attachPolyPhotographer`. Ketika pemain melintas cepat atau melayang di depannya, muncul kilatan *camera flash* + bonus stamina & toast `TRAIL PHOTO!`.
+- **Marshal & Penonton Bersorak:** Penonton `mountain_characters` (`wave`, `dance`) berjaga di luar pita tikungan berm utama agar atmosfer balapan terasa ramai.
+- **AI Downhill yang Hidup:** 5 pembalap AI aktif melompat di *kicker ramp*, melakukan *skid* berdebu di *hairpin*, serta terbagi antara mengambil *Pro Line* dan *Chicken Line*.
 
 ---
 
@@ -85,18 +105,21 @@ Mengikuti arsitektur simulasi `FIXED_DT = 1 / 120` detik dari `src/race.ts`, fis
 2. **Permukaan Medan (Surface Grip & Rolling Resistance):**
    - `hardpack` (tanah padat): grip tinggi, hambatan rendah (baseline).
    - `loose_dirt` (tanah gembur / sisi pinggir): grip sedang, menghasilkan debu cokelat saat berbelok tajam, memperlambat sedikit jika keluar jalur utama.
+   - `mud` & `stream` (kubangan lumpur & aliran air): hambatan tinggi + selip untuk Roadbike/Fixie/Seli, sementara **Gravel** tetap stabil dan cepat menerjang.
    - `rock_garden` (zona batu): hambatan tinggi + *micro-shake* kamera & risiko *wobble* jika kecepatan tinggi tanpa bunnyhop (kecuali Gravel yang punya toleransi lebih baik).
-   - `wood_ramp` (papan loncatan): grip mantap, ujung ramp memberi vektor kecepatan vertikal ke atas proporsional dengan kecepatan masuk.
-   - **Cuaca `gerimis`:** mengurangi grip lateral `loose_dirt` & `rock_garden` sebesar ~18%, memperpanjang jarak pengereman, dan mengaktifkan percikan lumpur.
-3. **Banked Berm Physics:**
+   - `wood_ramp` / `wood_bridge`: grip mantap saat kering, licin saat cuaca `gerimis`; ujung ramp memberi vektor kecepatan vertikal ke atas proporsional dengan kecepatan masuk.
+   - **Cuaca `gerimis`:** mengurangi grip lateral `loose_dirt`, `wood_bridge`, & `rock_garden` sebesar ~18%, memperpanjang jarak pengereman, dan mengaktifkan percikan lumpur.
+3. **Banked Berm & Gaya Sentrifugal ($v^2/R$):**
    - Pada tikungan berm, `bankAngle` membantu gaya belok ke dalam tikungan sehingga pemain bisa menikung kencang tanpa terlempar ke sisi luar; jika masuk terlalu pelan di sisi atas berm, gravitasi lateral menarik sepeda turun ke tengah lintasan.
+   - Di tikungan *hairpin* tajam, gaya sentrifugal mendorong sepeda ke sisi luar apabila kecepatan terlalu tinggi—memaksa pemain mengerem sebelum *apex* atau memakai *dirt skid*.
 4. **Pengereman & Rear-Wheel Skid (`S` + `A/D`):**
    - Pengereman halus sebelum tikungan tajam mengurangi risiko keluar lintasan (*overshoot*).
    - Menahan rem + belok pada kecepatan > 30 km/h memicu *dirt skid* (efek debu + audio gesekan kerikil) untuk memutar hidung sepeda cepat di tikungan *hairpin*.
-5. **Jump, Airtime & Clean Landing:**
-   - Melewati *kicker ramp* atau menekan `SPACE` tepat di puncak *roller/ramp* meluncurkan sepeda ke udara (`hopY`, `hopVel`, `hopPitch`).
+5. **Jump, Airtime, Clean Landing & Flow Combo:**
+   - Melewati *kicker ramp* atau menekan `SPACE` tepat di puncak *roller/ramp/batang pohon* meluncurkan sepeda ke udara (`hopY`, `hopVel`, `hopPitch`).
    - **Clean Landing:** Mendarat kembali di lereng menurun tanpa menabrak batu memberi **+12% stamina** dan **speed burst singkat (1,2 detik)** + notifikasi `CLEAN LANDING!`.
-   - **Hard Landing / Rock Hit:** Menabrak batu `amber-rock.glb` di kecepatan tinggi memicu *wobble* (0,6 detik), kehilangan ~25% kecepatan, dan efek guncangan kamera.
+   - **Flow Combo:** Menyambung aksi berurutan (*berm carve → jump → clean landing → obstacle/wildlife clear → trail photo*) meningkatkan *Flow Combo* untuk bonus stamina & akselerasi ringan keluar tikungan.
+   - **Hard Landing / Obstacle Hit:** Menabrak batu `amber-rock.glb`, batang pohon, atau satwa di kecepatan tinggi memicu *wobble* (0,5–0,6 detik), kehilangan ~25–30% kecepatan, dan guncangan kamera.
 6. **Crosswind (Sektor 04):**
    - Zona angin bertiup periodik (*gust cycle* 4–6 detik) searah orientasi `swivel` pada `wind-sock.glb`.
    - Memberikan gaya lateral terukur (lebih terasa 1,6× saat sedang di udara) agar menantang tanpa terasa tidak adil.
@@ -110,7 +133,7 @@ Semua 4 sepeda yang ada di `src/bikeModels.ts` dapat digunakan agar pemain bebas
 | :--- | :--- | :--- | :--- |
 | **GRAVEL** (`700×45c`) | Grip tanah & batu terbaik, penalti *rock garden* paling kecil, landing paling stabil | Top speed sedikit di bawah Roadbike di jalur mulus | **Rekomendasi Utama (Badge: `COCOK DOWNHILL`)** |
 | **SELI** (`20"`) | Bunnyhop tertinggi di ramp, paling lincah di tikungan *hairpin* | Lebih goyang di *rock garden* kecepatan tinggi | Gaya bermain *trick & jump* |
-| **FIXIE** | *Skid* paling tajam di tikungan tanah, akselerasi keluar berm cepat | Tanpa rem konvensional — butuh teknik *skid* akurat | Mode tantangan (*expert*) |
+| **FIXIE** | *Skid* paling tajam di tikungan tanah, akselerasi keluar berm cepat | Tombol `S` bekerja sebagai *backpedal / skid brake* (jarak rem lebih panjang daripada rem cakram) | Mode tantangan (*expert*) |
 | **ROADBIKE** | Top speed tertinggi di jalur *hardpack* lurus & *aero tuck* | Grip tanah paling licin & penalti batu terbesar | *High-risk, high-reward* |
 
 *(Opsional Fase Lanjutan: dapat menambahkan sepeda ke-5 khusus **MTB Downhill Full-Suspension** jika diinginkan di iterasi berikutnya.)*
@@ -151,7 +174,7 @@ Memanfaatkan komponen HUD existing di `index.html` & `src/hud.ts` dengan penyesu
   - SVG minimap point-to-point jalur gunung (titik hijau Start, kotak finish, garis sektor, titik pembalap) + tombol `#btn-mobile-pause` di bawahnya untuk mobile.
   - Badge **Angin (`WIND ◀ 18 KM/H`)** muncul otomatis hanya saat memasuki zona berangin (Sektor 04).
 - **Notifikasi Event (`#toast` / combo badge):**
-  - `CLEAN LANDING! +BOOST`, `AIRTIME 1.6D`, `ROCK ARCH CLEAR!`, `CHECKPOINT 02 · -1.4D`.
+  - `CLEAN LANDING! +BOOST`, `AIRTIME 1.6D`, `LOG CLEAR! +BOOST`, `WILDLIFE DODGE!`, `TRAIL PHOTO!`, `ROCK ARCH CLEAR!`, serta delta checkpoint hijau/merah (`CHECKPOINT 02 · -1.4D` / `+0.9D`) dan badge **Flow Combo (`3× FLOW`)**.
 - **Modal Finish (Strava-style Downhill Card):**
   - Menampilkan Peringkat Finish, Medali (`🥇 EMAS` / `🥈 PERAK` / `🥉 PERUNGGU`), Waktu Total & perbandingan *Personal Best*, Elevasi Drop (`-300 m`), Max Speed, Total Airtime, Clean Landings, dan Near Miss/Obstacles Cleared.
 - **Kontrol Desktop & Mobile:**
@@ -175,14 +198,14 @@ Memanfaatkan komponen HUD existing di `index.html` & `src/hud.ts` dengan penyesu
 | File | Tanggung Jawab |
 | :--- | :--- |
 | `src/downhillTrack.ts` | Definisi kurva 3D point-to-point 2,5 km, profil elevasi (300m → 0m), `bankAngle`, lebar jalur, daftar sektor, ramp/kicker, zona *rock garden*, zona *crosswind*, checkpoint, proyeksi minimap, serta helper `sampleDownhillPose(s, lat)`. |
-| `src/downhillWorld.ts` | Membangun mesh permukaan lintasan (tanah, kerikil, papan ramp, garis start/finish), lereng tebing & lembah prosedural, penempatan terstruktur 12 aset gunung dengan anti-overlap footprint, instancing `stone-pine.glb` & `amber-rock.glb`, serta loop animasi (`wind-sock.glb` `swivel`, `plane.glb` `prop_l`/`prop_r` & flight path, serta `mountain_characters` mixer + distance culling). |
-| `src/downhillSim.ts` | Simulasi fisika 120Hz downhill (gravitasi lereng, aero tuck, berm assist, skid, jump/airtime/landing boost, rock collision, crosswind force, cliff respawn, AI downhill 5 pembalap, split checkpoint & kalkulasi medali). |
+| `src/downhillWorld.ts` | Membangun mesh permukaan lintasan (tanah, kerikil, lumpur, aliran air, jembatan kayu sempit, papan ramp, garis start/finish), lereng tebing & lembah prosedural, penempatan terstruktur 12 aset gunung + obstacle (`dead-tree.glb`, akar, batu longsor, wildlife, fotografer trail) dengan anti-overlap footprint, instancing `stone-pine.glb` & `amber-rock.glb`, gradasi kabut/atmosfer sesuai elevasi, serta loop animasi (`wind-sock.glb` `swivel`, `plane.glb` `prop_l`/`prop_r` & flight path, serta `mountain_characters` mixer + distance culling). |
+| `src/downhillSim.ts` | Simulasi fisika 120Hz downhill (gravitasi lereng, aero tuck, berm assist + gaya sentrifugal hairpin, skid, jump/airtime/landing boost, obstacle & wildlife collision/clear, crosswind force, Flow Combo, cliff respawn, AI downhill 5 pembalap, split checkpoint & kalkulasi medali). |
 
 ### 6.2 Modifikasi File Existing
 | File | Perubahan |
 | :--- | :--- |
 | `scripts/prune-glb-anims.mjs` | Tambah folder `mountain_characters` ke `KEEP_BY_FOLDER` dan jalankan optimasi biner. |
-| `src/types.ts` | Perluas `GameMode = 'race' \| 'freeroam' \| 'downhill'`; tambah `DownhillSample`, `DownhillSurface`, field statistik downhill di `RaceStats` (`elevationDropM`, `totalAirtimeSec`, `cleanLandings`, `medal`), dan `downhillBestTime` di `SaveData`. |
+| `src/types.ts` | Perluas `GameMode = 'race' \| 'freeroam' \| 'downhill'`; tambah `DownhillSample`, `DownhillSurface`, field statistik downhill di `RaceStats` (`elevationDropM`, `totalAirtimeSec`, `cleanLandings`, `medal`), serta `downhillBestTime` & `downhillBestSplits` di `SaveData`. |
 | `src/polyMollyAssets.ts` | Daftarkan seluruh 12 GLB baru (`POLY_MOUNTAIN_CHARACTERS`, tambahan di `POLY_BUILDINGS`, `POLY_TREES`, `POLY_UTILITIES`, `POLY_VEHICLES`). |
 | `src/main.ts` | Lazy-init `downhillTrack` + `downhillWorld` + `downhillSim` (mengikuti pola `ensureFreeRoamWorld()` agar startup awal tetap cepat), routing mode `downhill` pada garage preview berdiri, countdown, loop animasi, kamera, audio, dan finish modal. |
 | `src/hud.ts` | Tambah dukungan `setMode('downhill')`, `initDownhillMinimap()`, `updateDownhill()`, `showDownhillPauseModal()`, dan `showDownhillFinishModal()`. |
@@ -208,16 +231,16 @@ Memanfaatkan komponen HUD existing di `index.html` & `src/hud.ts` dengan penyesu
 - [ ] Tambahkan kartu **DOWNHILL** pada `#mode-select-modal` dan dukungan `GameMode = 'downhill'`.
 
 ### Fase 2 — Lintasan & Dunia Pegunungan
-- [ ] Implementasikan `src/downhillTrack.ts` (2,5 km, drop 300 m, 5 sektor, berm, ramp, rock garden, crosswind).
-- [ ] Implementasikan `src/downhillWorld.ts` dengan terrain gunung tanpa celah, seluruh 12 aset terpasang rapi tanpa tumpang tindih (`placedBounds`), gerbang `rock-arch.glb` bersih dilalui sepeda, `wind-sock.glb` berputar, dan `plane.glb` melintas lembah dengan baling-baling berputar.
+- [ ] Implementasikan `src/downhillTrack.ts` (2,5 km, drop 300 m, 5 sektor, 2–3 hairpin `<<<`, 3–4 split line, berm, ramp, rock garden, mud/stream, crosswind).
+- [ ] Implementasikan `src/downhillWorld.ts` dengan terrain gunung tanpa celah, gradasi atmosfer puncak-ke-lembah, seluruh 12 aset + katalog obstacle & micro-events (fallen log, akar, jembatan kayu, batu longsor, wildlife, fotografer `attachPolyPhotographer`) terpasang rapi tanpa tumpang tindih (`placedBounds`), gerbang `rock-arch.glb` bersih dilalui sepeda, `wind-sock.glb` berputar, dan `plane.glb` melintas lembah dengan baling-baling berputar.
 - [ ] Preview garasi mode Downhill menampilkan karakter berdiri di depan samping sepeda di pelataran puncak gunung.
 
 ### Fase 3 — Fisika Downhill, AI & Audio
-- [ ] Implementasikan `src/downhillSim.ts` (120Hz): gravitasi turunan, berm assist, pengereman/skid, ramp jump + clean landing boost, rock garden drag, crosswind, cliff respawn, dan 5 AI pembalap downhill.
+- [ ] Implementasikan `src/downhillSim.ts` (120Hz): gravitasi turunan, berm assist + gaya sentrifugal hairpin, pengereman/skid (termasuk backpedal Fixie), ramp jump + clean landing boost, lumpur/air/rock garden drag, obstacle & wildlife clear/hit, Flow Combo, crosswind, cliff respawn, dan 5 AI pembalap downhill yang aktif melompat & memilih split line.
 - [ ] Integrasikan kamera dinamis (FOV speed boost, subtle shake, tetap mendukung Pointer Lock desktop & touch drag mobile) dan audio downhill.
 
 ### Fase 4 — HUD, Medali, Balancing & QA
-- [ ] Implementasikan HUD elevasi/slope, minimap point-to-point, indikator angin, toast event, dan Strava Finish Card + sistem Medali & Best Time.
+- [ ] Implementasikan HUD elevasi/slope, minimap point-to-point, indikator angin, Flow Combo badge, toast event & split delta checkpoint (`downhillBestSplits`), dan Strava Finish Card + sistem Medali & Best Time.
 - [ ] Uji responsivitas desktop + mobile landscape, uji semua 4 sepeda dari start sampai finish tanpa stuck/jatuh menembus terrain.
 - [ ] Lolos `npm run build` (`tsc --noEmit && vite build`) tanpa error.
 
@@ -233,8 +256,8 @@ Memanfaatkan komponen HUD existing di `index.html` & `src/hud.ts` dengan penyesu
 
 ---
 
-## 9. Keputusan Desain Sebelum Mulai Implementasi
+## 9. Keputusan Desain Sebelum Mulai Implementasi (Rekomendasi Default)
 
-1. **Format Balapan Downhill:** **Race 6 Pembalap (Kamu + 5 AI) sekaligus Target Medali Waktu**, atau **Solo Time Attack**.
-2. **Sepeda:** Menggunakan **4 sepeda yang sudah ada dulu** (dengan Gravel sebagai rekomendasi utama), atau sekalian menambahkan sepeda ke-5 khusus **MTB Downhill Full-Suspension**.
-3. **Loading Aset Gunung:** 12 aset gunung di-**lazy load** saat pertama kali klik mode Downhill (boot awal tetap cepat), atau di-**preload di awal** bersama aset Bekasi.
+1. **Format Balapan Downhill:** **Race 6 Pembalap (Kamu + 5 AI) sekaligus Target Medali Waktu** *(direkomendasikan — jauh lebih hidup dan kompetitif dibandingkan solo time attack)*.
+2. **Sepeda:** Menggunakan **4 sepeda yang sudah ada dulu untuk MVP** (dengan **Gravel** sebagai rekomendasi utama), lalu tambahkan sepeda ke-5 **MTB Downhill Full-Suspension** sebagai *unlockable reward* setelah meraih Medali Perak/Emas pada fase lanjutan.
+3. **Loading Aset Gunung:** **Lazy-load** 12 aset gunung saat pertama kali pemain memilih mode Downhill dan simpan permanen ke `CacheStorage` *(direkomendasikan agar boot awal mode Bekasi tetap cepat)*.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ALL_CYCLIST_IDS } from './polyMollyAssets';
+import { t } from './i18n';
 import { CityLife } from './traffic';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { BikeType, CyclistId, DistrictInfo, RacerState, RaceStats, TrackSample } from './types';
@@ -98,7 +99,7 @@ export function createInitialRacers(
     if (slot.isPlayer) {
       racers.push({
         id: idx,
-        name: 'KAMU',
+        name: t('player_you'),
         isPlayer: true,
         bikeType: playerBike,
         cyclistId: playerCyclist,

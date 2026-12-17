@@ -1,11 +1,21 @@
 import * as THREE from 'three';
 
-export type GameMode = 'race' | 'freeroam';
+export type GameMode = 'race' | 'freeroam' | 'downhill';
+export type DownhillSurface =
+  | 'hardpack'
+  | 'loose_dirt'
+  | 'mud'
+  | 'stream'
+  | 'rock_garden'
+  | 'wood_ramp'
+  | 'wood_bridge';
+export type DownhillMedal = 'gold' | 'silver' | 'bronze' | null;
 export type GamePhase = 'title' | 'garage' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type CameraMode = 'chase' | 'low' | 'helmet';
 export type WeatherMode = 'cerah' | 'gerimis';
 export type TimeOfDay = 'pagi' | 'sore' | 'malam';
 export type QualityPreset = 'ringan' | 'standar' | 'tinggi';
+export type Language = 'en' | 'id';
 export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel' | 'mtb';
 export type CyclistId =
   | 'cyclist-1'
@@ -32,6 +42,12 @@ export interface RaceStats {
   segmentsCleared?: number;
   missionsDone?: number;
   comboBest?: number;
+  elevationDropM?: number;
+  totalAirtimeSec?: number;
+  cleanLandings?: number;
+  obstaclesCleared?: number;
+  flowBest?: number;
+  medal?: DownhillMedal;
 }
 
 export interface DistrictInfo {
@@ -47,6 +63,15 @@ export interface TrackSample {
   right: THREE.Vector3;
   up: THREE.Vector3;
   slope: number;
+}
+
+export interface DownhillSample extends TrackSample {
+  bankAngle: number;
+  halfWidth: number;
+  surface: DownhillSurface;
+  curvature: number;
+  sectorId: number;
+  elevation: number;
 }
 
 export interface BoostPad {
@@ -157,4 +182,7 @@ export interface SaveData {
   bestTime: number | null;
   bestRank: number | null;
   racesWon: number;
+  downhillBestTime?: number | null;
+  downhillBestSplits?: number[];
+  downhillMedal?: DownhillMedal;
 }

@@ -17,7 +17,7 @@ Follow these rules whenever editing world geometry, 3D assets, UI, or gameplay i
   Before placing any new GLB from `public/assets/object/`, inspect its mesh/node bounds (`door`, `entrance`, `porch`, `window`, `counter`, `awning`). If its native front faces `-Z` or `±X`, register it in `POLY_FRONT_YAW_OFFSET` in `src/polyMollyAssets.ts` so `loadPolyAsset()` normalizes it to `+Z` globally rather than adding ad-hoc rotation offsets at call sites.
 - **Verified GLB front-axis reference**:
   - Normalized to `+Z` via `POLY_FRONT_YAW_OFFSET`: `large-building.glb` (native `-Z`), `house.glb` (native `-Z`).
-  - Native `+Z` front: `apartment.glb`, `convenience-store.glb`, `street-kiosk.glb`, `reed-market-stall.glb`, `factory.glb`, `ticket-booth.glb`, `hospital.glb`, `cape-cod-house.glb`, `cottage.glb`, `craftsman-house.glb`, `split-level-house.glb`, `bus-shelter.glb`, `carriage.glb`, `banana-boat.glb`, `speedboat.glb`, `boat.glb`, `street-bench.glb`, `traffic-light.glb`, `pit-garage.glb`, `pit-garage-2.glb`, `truck.glb`.
+  - Native `+Z` front: `apartment.glb`, `convenience-store.glb`, `street-kiosk.glb`, `reed-market-stall.glb`, `factory.glb`, `ticket-booth.glb`, `hospital.glb`, `cape-cod-house.glb`, `cottage.glb`, `craftsman-house.glb`, `split-level-house.glb`, `mountain-hut.glb`, `mountain-restaurant.glb`, `bus-shelter.glb`, `carriage.glb`, `banana-boat.glb`, `speedboat.glb`, `boat.glb`, `street-bench.glb`, `traffic-light.glb`, `rock-arch.glb`, `wind-sock.glb`, `amber-rock.glb`, `stone-pine.glb`, `pit-garage.glb`, `pit-garage-2.glb`, `truck.glb`, `plane.glb`.
   - Dual-corner frontage (`+X` & `+Z`): `corner-apartement.glb`.
 
 ## 2. Zero-Overlap Layout & Footprint Registration
@@ -50,3 +50,10 @@ Follow these rules whenever editing world geometry, 3D assets, UI, or gameplay i
 ## 6. Build & Git Hygiene
 - Always verify changes with `npm run build` (`tsc --noEmit && vite build`) after edits.
 - Never commit or push to GitHub unless explicitly requested by the user.
+
+## 7. Bilingual Localization Standard (EN Default + ID)
+- **Supported languages**: Every user-facing text in the game MUST support both **English (`en`, default)** and **Indonesian (`id`)** via `src/i18n.ts`.
+- **No hardcoded UI strings**: Never add raw user-facing English or Indonesian strings directly in `index.html`, `src/main.ts`, `src/hud.ts`, `src/freeroam.ts`, `src/multiplayer.ts`, `src/race.ts`, `src/downhillSim.ts`, or any new UI/gameplay module.
+  - For static HTML elements in `index.html`, set the English default text and attach `data-i18n` / `data-i18n-html` / `data-i18n-placeholder` / `data-i18n-title` / `data-i18n-aria` pointing to a key in `src/i18n.ts`.
+  - For dynamic TS strings (toasts, prompts, modals, HUD labels, errors, zone/sector/mission/spot names), use `t(key, params)` or the `localize*` helpers in `src/i18n.ts`.
+- **1:1 parity & verification**: Whenever adding or updating any translation key in `src/i18n.ts`, add both `EN` and `ID` entries (enforced by `Record<TranslationKey, string>`) and verify `tsc --noEmit && vite build` passes cleanly.

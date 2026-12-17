@@ -1,4 +1,5 @@
 import Peer, { DataConnection } from 'peerjs';
+import { t } from './i18n';
 import { BikeType, CyclistId } from './types';
 
 export type MultiplayerRole = 'offline' | 'host' | 'client';
@@ -360,7 +361,7 @@ export class FreeRoamMultiplayer {
     }
 
     if (!claimedPeer) {
-      throw new Error('Gagal membuat room PeerJS');
+      throw new Error(t('mp_err_peerjs'));
     }
 
     this.peer = claimedPeer;
@@ -575,7 +576,7 @@ export class FreeRoamMultiplayer {
   ): Promise<{ code: string; roomName: string }> {
     const cleanCode = FreeRoamMultiplayer.sanitizeCode(rawCode);
     if (!cleanCode) {
-      throw new Error('Kode room tidak valid.');
+      throw new Error(t('mp_err_invalid_code'));
     }
 
     this.leave();
@@ -598,15 +599,15 @@ export class FreeRoamMultiplayer {
       };
 
       const timer = window.setTimeout(() => {
-        fail('Waktu koneksi habis. Pastikan kode room benar & host masih aktif.');
+        fail(t('mp_err_timeout'));
       }, 6500);
 
       peer.on('error', (err) => {
         if (!settled) {
           if (err.type === 'peer-unavailable') {
-            fail(`Room "${cleanCode}" tidak ditemukan atau host sudah keluar.`);
+            fail(t('mp_err_not_found', { code: cleanCode }));
           } else {
-            fail(`Gagal terhubung (${err.type || 'network'}).`);
+            fail(t('mp_err_network', { type: err.type || 'network' }));
           }
         }
       });
@@ -627,7 +628,7 @@ export class FreeRoamMultiplayer {
               state: this.lastLocalState,
             } satisfies WireMessage);
           } catch {
-            fail('Gagal mengirim data masuk ke host.');
+            fail(t('mp_err_send_join'));
           }
         });
 
@@ -636,7 +637,7 @@ export class FreeRoamMultiplayer {
           if (!msg || typeof msg !== 'object') return;
 
           if (msg.type === 'room_full') {
-            fail('Room sudah penuh (maksimal 12 pemain).');
+            fail(t('mp_err_full'));
             return;
           }
 
@@ -685,7 +686,7 @@ export class FreeRoamMultiplayer {
 
         conn.on('close', () => {
           if (!settled) {
-            fail('Koneksi ke host terputus.');
+            fail(t('mp_err_host_dc'));
           } else if (this.role === 'client') {
             this.leave();
             this.callbacks.onHostDisconnected();
@@ -694,7 +695,7 @@ export class FreeRoamMultiplayer {
 
         conn.on('error', () => {
           if (!settled) {
-            fail('Gagal membuka saluran data WebRTC ke host.');
+            fail(t('mp_err_webrtc'));
           }
         });
       });

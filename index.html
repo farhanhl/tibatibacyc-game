@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="id">
+<html lang="en">
 
 <head>
   <meta charset="UTF-8" />
@@ -33,7 +33,7 @@
       <div class="loading-bar">
         <div id="loading-bar-fill"></div>
       </div>
-      <div id="loading-status">Menyiapkan aset 3D...</div>
+      <div id="loading-status" data-i18n="loading_init">Preparing 3D assets...</div>
     </div>
   </div>
 
@@ -47,8 +47,8 @@
         <path d="M52 38 L49 43 L44 40" fill="none" stroke="#c83e37" stroke-width="2.5" stroke-linecap="round"
           stroke-linejoin="round" />
       </svg>
-      <h2>PUTAR HP KE LANDSCAPE</h2>
-      <p>Mainkan TIBA-TIBA CYCLING dalam posisi miring (landscape).</p>
+      <h2 data-i18n="rotate_title">ROTATE TO LANDSCAPE</h2>
+      <p data-i18n="rotate_desc">Play TIBA-TIBA CYCLING in landscape orientation.</p>
     </div>
   </div>
 
@@ -62,18 +62,36 @@
           <h1 id="title-heading">TIBA-TIBA CYCLING</h1>
         </div>
       </div>
-      <nav class="main-menu-nav" aria-label="Menu Utama">
+      <nav id="main-menu-home" class="main-menu-nav" aria-label="Main Menu" data-i18n-aria="menu_aria">
         <button id="menu-play-btn" type="button" class="btn-primary menu-btn">
-          <span>PLAY</span>
+          <span data-i18n="menu_play">PLAY</span>
           <span class="menu-arrow" aria-hidden="true">▸</span>
         </button>
         <button id="menu-setting-btn" type="button" class="btn-secondary menu-btn">
-          <span>SETTING</span>
+          <span data-i18n="menu_settings">SETTINGS</span>
           <span class="menu-arrow" aria-hidden="true">⚙</span>
         </button>
         <button id="menu-exit-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
-          <span>EXIT</span>
+          <span data-i18n="menu_exit">EXIT</span>
           <span class="menu-arrow" aria-hidden="true">✕</span>
+        </button>
+      </nav>
+      <nav id="main-menu-modes" class="main-menu-nav" aria-label="Select Mode" data-i18n-aria="menu_modes_aria" hidden>
+        <button id="select-race-btn" type="button" class="btn-primary menu-btn">
+          <span data-i18n="menu_race">RACE</span>
+          <span class="menu-arrow" aria-hidden="true">▸</span>
+        </button>
+        <button id="select-downhill-btn" type="button" class="btn-secondary menu-btn">
+          <span data-i18n="menu_downhill">DOWNHILL</span>
+          <span class="menu-arrow" aria-hidden="true">▸</span>
+        </button>
+        <button id="select-freeroam-btn" type="button" class="btn-secondary menu-btn">
+          <span data-i18n="menu_freeroam">FREE ROAM</span>
+          <span class="menu-arrow" aria-hidden="true">▸</span>
+        </button>
+        <button id="mode-select-back-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
+          <span data-i18n="menu_back">BACK</span>
+          <span class="menu-arrow" aria-hidden="true">↩</span>
         </button>
       </nav>
     </div>
@@ -83,103 +101,102 @@
   <section id="garage" aria-labelledby="garage-heading" hidden>
     <div class="garage-card">
       <div class="garage-head">
-        <h2 id="garage-heading">GARASI</h2>
-        <p id="garage-sub">MODE RACE · Sirkuit 2 Lap · 8 Pembalap</p>
+        <h2 id="garage-heading" data-i18n="garage_heading">GARAGE</h2>
+        <p id="garage-sub" data-i18n="garage_sub_race">RACE MODE · 2-Lap Circuit · 8 Riders</p>
       </div>
       <div id="roam-net-panel" hidden>
-        <div id="net-mode-picker" role="radiogroup" aria-label="Pilih Mode Koneksi">
+        <div id="net-mode-picker" role="radiogroup" aria-label="Select Connection Mode" data-i18n-aria="net_aria">
           <button type="button" class="net-opt active" data-net="offline">
-            <strong>OFFLINE</strong>
-            <span>Solo Santai</span>
+            <strong data-i18n="net_offline">OFFLINE</strong>
+            <span data-i18n="net_offline_sub">Solo Chill</span>
           </button>
           <button type="button" class="net-opt" data-net="online">
-            <strong>ONLINE</strong>
-            <span>Mabar Gratis</span>
+            <strong data-i18n="net_online">ONLINE</strong>
+            <span data-i18n="net_online_sub">Free Co-op</span>
           </button>
         </div>
         <div id="mp-online-box" hidden>
-          <input id="mp-player-name" class="mp-input" type="text" maxlength="14" placeholder="Nama Goweser"
-            autocomplete="off" />
-          <div id="mp-role-picker" role="tablist" aria-label="Peran Online">
-            <button type="button" class="mp-tab active" data-role="host">BUAT ROOM (HOST)</button>
-            <button type="button" class="mp-tab" data-role="join">GABUNG ROOM</button>
+          <input id="mp-player-name" class="mp-input" type="text" maxlength="14" placeholder="Rider Name"
+            data-i18n-placeholder="mp_name_placeholder" autocomplete="off" />
+          <div id="mp-role-picker" role="tablist" aria-label="Online Role" data-i18n-aria="mp_role_aria">
+            <button type="button" class="mp-tab active" data-role="host" data-i18n="mp_role_host">CREATE ROOM (HOST)</button>
+            <button type="button" class="mp-tab" data-role="join" data-i18n="mp_role_join">JOIN ROOM</button>
           </div>
           <div id="mp-host-panel">
             <input id="mp-room-name" class="mp-input" type="text" maxlength="20"
-              placeholder="Nama Room (cth: Gowes Bekasi)" value="Gowes Bekasi" autocomplete="off" />
-            <div id="mp-vis-picker" class="mp-vis-row" role="radiogroup" aria-label="Visibilitas Room">
-              <button type="button" class="mp-tab active" data-vis="public">PUBLIK (Tampil di List)</button>
-              <button type="button" class="mp-tab" data-vis="private">PRIVAT (Kode Saja)</button>
+              placeholder="Room Name (e.g. Bekasi Ride)" data-i18n-placeholder="mp_room_placeholder" value="Bekasi Ride" autocomplete="off" />
+            <div id="mp-vis-picker" class="mp-vis-row" role="radiogroup" aria-label="Room Visibility" data-i18n-aria="mp_vis_aria">
+              <button type="button" class="mp-tab active" data-vis="public" data-i18n="mp_vis_public">PUBLIC (Listed)</button>
+              <button type="button" class="mp-tab" data-vis="private" data-i18n="mp_vis_private">PRIVATE (Code Only)</button>
             </div>
-            <p id="mp-host-hint" class="mp-hint">Kode room dibuat otomatis &amp; tampil di daftar room publik.</p>
+            <p id="mp-host-hint" class="mp-hint" data-i18n="mp_hint_public">Room code is auto-generated &amp; shown in the public room list.</p>
           </div>
           <div id="mp-join-panel" hidden>
             <div class="mp-list-head">
-              <span>ROOM TERSEDIA</span>
-              <button type="button" id="mp-refresh-rooms" class="mp-mini-btn">↻ Refresh</button>
+              <span data-i18n="mp_rooms_avail">AVAILABLE ROOMS</span>
+              <button type="button" id="mp-refresh-rooms" class="mp-mini-btn" data-i18n="mp_refresh">↻ Refresh</button>
             </div>
             <div id="mp-room-list" class="mp-room-list"></div>
             <div class="mp-code-row">
               <input id="mp-join-code" class="mp-input" type="text" maxlength="12"
-                placeholder="Atau masukkan kode room..." autocomplete="off" />
-              <button type="button" id="mp-join-code-btn" class="mp-mini-btn accent">GABUNG</button>
+                placeholder="Or enter room code..." data-i18n-placeholder="mp_join_code_placeholder" autocomplete="off" />
+              <button type="button" id="mp-join-code-btn" class="mp-mini-btn accent" data-i18n="mp_join_btn">JOIN</button>
             </div>
           </div>
           <div id="mp-status" class="mp-status" hidden></div>
         </div>
       </div>
       <div class="garage-subhead">
-        <span>SEPEDA</span>
+        <span data-i18n="garage_bike_heading">BIKE</span>
         <span id="bike-counter" class="picker-counter">1 / 5</span>
       </div>
-      <div id="bike-picker" class="carousel-picker" role="group" aria-label="Pilih Jenis Sepeda">
-        <button id="bike-prev-btn" type="button" class="carousel-arrow" aria-label="Sepeda sebelumnya">‹</button>
+      <div id="bike-picker" class="carousel-picker" role="group" aria-label="Select Bike Type" data-i18n-aria="garage_bike_aria">
+        <button id="bike-prev-btn" type="button" class="carousel-arrow" aria-label="Previous bike" data-i18n-aria="garage_bike_prev">‹</button>
         <div id="bike-slide" class="carousel-stage" tabindex="0">
           <strong id="bike-name">ROADBIKE</strong>
           <span id="bike-tag">700c Aero</span>
           <div id="bike-dots" class="carousel-dots" aria-hidden="true"></div>
         </div>
-        <button id="bike-next-btn" type="button" class="carousel-arrow" aria-label="Sepeda berikutnya">›</button>
+        <button id="bike-next-btn" type="button" class="carousel-arrow" aria-label="Next bike" data-i18n-aria="garage_bike_next">›</button>
       </div>
-      <p id="bike-desc">Ringan &amp; aerodinamis. Top speed tertinggi di trek lurus Jl. Ahmad Yani &amp; turunan
-        Flyover.</p>
+      <p id="bike-desc" data-i18n="bike_desc_roadbike">Aero roadbike with 2×11-speed groupset &amp; rim brakes. Highest top speed on Jl. Ahmad Yani straights &amp; Flyover descents.</p>
       <div class="garage-subhead">
-        <span>KARAKTER</span>
+        <span data-i18n="garage_char_heading">CHARACTER</span>
         <span id="cyclist-counter" class="picker-counter">1 / 8</span>
       </div>
-      <div id="cyclist-picker" class="carousel-picker" role="group" aria-label="Pilih Karakter">
-        <button id="cyclist-prev-btn" type="button" class="carousel-arrow" aria-label="Karakter sebelumnya">‹</button>
+      <div id="cyclist-picker" class="carousel-picker" role="group" aria-label="Select Character" data-i18n-aria="garage_char_aria">
+        <button id="cyclist-prev-btn" type="button" class="carousel-arrow" aria-label="Previous character" data-i18n-aria="garage_char_prev">‹</button>
         <div id="cyclist-slide" class="carousel-stage" tabindex="0">
           <strong id="cyclist-name">RAKA</strong>
           <div id="cyclist-dots" class="carousel-dots" aria-hidden="true"></div>
         </div>
-        <button id="cyclist-next-btn" type="button" class="carousel-arrow" aria-label="Karakter berikutnya">›</button>
+        <button id="cyclist-next-btn" type="button" class="carousel-arrow" aria-label="Next character" data-i18n-aria="garage_char_next">›</button>
       </div>
       <div class="stat-bars">
-        <div class="stat-row"><span>TOP SPEED</span>
+        <div class="stat-row"><span data-i18n="stat_speed">TOP SPEED</span>
           <div class="stat-track">
             <div id="stat-speed" class="stat-fill"></div>
           </div>
         </div>
-        <div class="stat-row"><span>AKSELERASI</span>
+        <div class="stat-row"><span data-i18n="stat_accel">ACCELERATION</span>
           <div class="stat-track">
             <div id="stat-accel" class="stat-fill"></div>
           </div>
         </div>
-        <div class="stat-row"><span>BUNNYHOP</span>
+        <div class="stat-row"><span data-i18n="stat_hop">BUNNYHOP</span>
           <div class="stat-track">
             <div id="stat-hop" class="stat-fill"></div>
           </div>
         </div>
-        <div class="stat-row"><span>KELINCAHAN</span>
+        <div class="stat-row"><span data-i18n="stat_agile">AGILITY</span>
           <div class="stat-track">
             <div id="stat-agile" class="stat-fill"></div>
           </div>
         </div>
       </div>
       <div class="garage-actions">
-        <button id="garage-go-btn" type="button" class="btn-primary">GAS GOWES!</button>
-        <button id="garage-back-btn" type="button" class="btn-secondary">KEMBALI</button>
+        <button id="garage-go-btn" type="button" class="btn-primary" data-i18n="garage_go_race">START RACE!</button>
+        <button id="garage-back-btn" type="button" class="btn-secondary" data-i18n="garage_back">BACK</button>
       </div>
     </div>
   </section>
@@ -190,7 +207,7 @@
   <!-- In-Race HUD -->
   <div id="hud" hidden>
     <div class="hud-top-left">
-      <header id="hud-brand-btn" class="hud-brand" role="button" tabindex="0" title="Menu Jeda (Esc)">
+      <header id="hud-brand-btn" class="hud-brand" role="button" tabindex="0" title="Pause Menu (Esc)" data-i18n-title="hud_pause_title">
         <img class="hud-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling" />
         <div>
           <strong>TIBA-TIBA CYCLING</strong>
@@ -202,7 +219,7 @@
         <span class="room-dot" aria-hidden="true"></span>
         <span id="hud-room-code">ROOM · BEKASI-1</span>
         <span id="hud-room-count">1 ONLINE</span>
-        <button id="btn-copy-room" type="button" title="Salin kode room">SALIN</button>
+        <button id="btn-copy-room" type="button" title="Copy room code" data-i18n-title="hud_copy_title" data-i18n="hud_copy">COPY</button>
       </div>
     </div>
 
@@ -217,7 +234,7 @@
     </div>
 
     <div class="hud-top-right">
-      <div class="minimap-box" aria-label="Peta sirkuit">
+      <div class="minimap-box" aria-label="Circuit map" data-i18n-aria="hud_minimap_aria">
         <svg id="minimap-svg" viewBox="0 0 100 100">
           <g id="minimap-race">
             <polyline id="minimap-path" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="3.2"
@@ -226,9 +243,10 @@
             <g id="minimap-riders"></g>
           </g>
           <g id="minimap-freeroam" hidden></g>
+          <g id="minimap-downhill" hidden></g>
         </svg>
       </div>
-      <button id="btn-mobile-pause" type="button" aria-label="Jeda" title="Jeda">
+      <button id="btn-mobile-pause" type="button" aria-label="Pause" title="Pause" data-i18n-aria="hud_pause_aria" data-i18n-title="hud_pause_aria">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <rect x="6" y="5" width="4" height="14" rx="1" />
           <rect x="14" y="5" width="4" height="14" rx="1" />
@@ -238,9 +256,10 @@
         <svg id="compass-arrow" viewBox="0 0 24 24" aria-hidden="true">
           <polygon points="12,3 19,20 12,16 5,20" fill="currentColor" />
         </svg>
-        <span id="compass-label">SPOT</span>
+        <span id="compass-label" data-i18n="hud_spot_label">SPOT</span>
         <strong id="compass-dist">0M</strong>
       </div>
+      <div id="downhill-wind" hidden>WIND ▸ 0 KM/H</div>
     </div>
 
     <div id="roam-challenge-banner" hidden>
@@ -263,8 +282,8 @@
         <span class="metric"><strong id="speed">00</strong> <small>KM/H</small></span>
         <span class="metric"><strong id="cadence">00</strong> <small>RPM</small></span>
       </div>
-      <div class="stamina-wrap" title="Stamina (Tahan Shift untuk Sprint)">
-        <span class="stamina-tag">STAMINA</span>
+      <div class="stamina-wrap" title="Stamina (Hold Shift to Sprint)" data-i18n-title="hud_stamina_title">
+        <span class="stamina-tag" data-i18n="hud_stamina">STAMINA</span>
         <div class="stamina-track">
           <div id="stamina-fill"></div>
         </div>
@@ -273,29 +292,29 @@
 
     <div class="hud-timer">
       <div id="timer">00:00.00</div>
-      <div id="gap">MEMIMPIN PELOTON</div>
+      <div id="gap" data-i18n="hud_leading_peloton">LEADING PELOTON</div>
     </div>
 
     <div id="help">
-      <span><kbd>W</kbd> Kayuh</span>
-      <span><kbd>A</kbd><kbd>D</kbd> Belok</span>
-      <span><kbd>S</kbd> Rem</span>
-      <span><kbd>SHIFT</kbd> Sprint</span>
-      <span><kbd>SPACE</kbd> Bunnyhop</span>
-      <span><kbd>E</kbd> Wheelie</span>
-      <span><kbd>B</kbd> Bel</span>
-      <span><kbd>T</kbd> Cuaca</span>
-      <span><kbd>N</kbd> Waktu</span>
-      <span><kbd>C</kbd> Kamera</span>
-      <span><kbd>R</kbd> Ulang</span>
-      <span id="help-dismount" hidden><kbd>F</kbd> Turun/Naik</span>
-      <span id="help-interact" hidden><kbd>E</kbd> Aksi</span>
+      <span data-i18n-html="help_pedal"><kbd>W</kbd> Pedal</span>
+      <span data-i18n-html="help_steer"><kbd>A</kbd><kbd>D</kbd> Steer</span>
+      <span data-i18n-html="help_brake"><kbd>S</kbd> Brake</span>
+      <span data-i18n-html="help_sprint"><kbd>SHIFT</kbd> Sprint</span>
+      <span data-i18n-html="help_hop"><kbd>SPACE</kbd> Bunnyhop</span>
+      <span data-i18n-html="help_wheelie"><kbd>E</kbd> Wheelie</span>
+      <span data-i18n-html="help_bell"><kbd>B</kbd> Bell</span>
+      <span data-i18n-html="help_weather"><kbd>T</kbd> Weather</span>
+      <span data-i18n-html="help_time"><kbd>N</kbd> Time</span>
+      <span data-i18n-html="help_cam"><kbd>C</kbd> Camera</span>
+      <span data-i18n-html="help_restart"><kbd>R</kbd> Restart</span>
+      <span id="help-dismount" data-i18n-html="help_dismount" hidden><kbd>F</kbd> Exit/Ride</span>
+      <span id="help-interact" data-i18n-html="help_interact" hidden><kbd>E</kbd> Action</span>
     </div>
 
     <!-- Mobile Touch Controls -->
     <div id="touch">
       <div class="touch-left">
-        <div id="touch-joystick" role="application" aria-label="Joystick kemudi dan kayuh">
+        <div id="touch-joystick" role="application" aria-label="Steering and pedaling joystick" data-i18n-aria="hud_touch_joy_aria">
           <div class="joy-ring">
             <span class="joy-dir joy-up">▲</span>
             <span class="joy-dir joy-down">▼</span>
@@ -307,58 +326,67 @@
       </div>
       <div class="touch-right">
         <div class="touch-row touch-row-sub">
-          <button id="touch-interact" type="button" hidden>AKSI</button>
-          <button id="touch-dismount" type="button" hidden>TURUN</button>
-          <button id="touch-bell" type="button">BEL</button>
-          <button id="touch-wheelie" type="button">WLI</button>
+          <button id="touch-interact" type="button" data-i18n="hud_touch_action" hidden>ACT</button>
+          <button id="touch-dismount" type="button" data-i18n="hud_dismount_btn" hidden>EXIT</button>
+          <button id="touch-bell" type="button" data-i18n="hud_touch_bell">BELL</button>
+          <button id="touch-wheelie" type="button" data-i18n="hud_touch_wli">WLI</button>
         </div>
         <div class="touch-row touch-row-main">
-          <button id="touch-hop" type="button">HOP</button>
-          <button id="touch-sprint" type="button">SPRINT</button>
+          <button id="touch-hop" type="button" data-i18n="hud_touch_hop">HOP</button>
+          <button id="touch-sprint" type="button" data-i18n="hud_touch_sprint">SPRINT</button>
         </div>
       </div>
     </div>
   </div>
+
+  <!-- Pause Menu Overlay (Main Menu Style) -->
+  <section id="pause-menu" aria-labelledby="pause-heading" hidden>
+    <img class="menu-wallpaper" src="./assets/images/wallpaper.webp" alt="" aria-hidden="true" />
+    <div class="menu-scrim" aria-hidden="true"></div>
+    <div class="title-hero">
+      <div class="title-brand">
+        <div class="title-brand-text">
+          <h1 id="pause-heading">TIBA-TIBA CYCLING</h1>
+          <p id="pause-sub" class="title-sub" data-i18n="pause_default_sub">PAUSED</p>
+        </div>
+      </div>
+      <nav class="main-menu-nav" aria-label="Pause Menu" data-i18n-aria="pause_nav_aria">
+        <button id="pause-resume-btn" type="button" class="btn-primary menu-btn">
+          <span data-i18n="pause_resume">RESUME</span>
+          <span class="menu-arrow" aria-hidden="true">▸</span>
+        </button>
+        <button id="pause-setting-btn" type="button" class="btn-secondary menu-btn">
+          <span data-i18n="pause_settings">SETTINGS</span>
+          <span class="menu-arrow" aria-hidden="true">⚙</span>
+        </button>
+        <button id="pause-restart-btn" type="button" class="btn-secondary menu-btn">
+          <span data-i18n="pause_restart">RESTART</span>
+          <span class="menu-arrow" aria-hidden="true">↻</span>
+        </button>
+        <button id="pause-main-menu-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
+          <span data-i18n="pause_main_menu">MAIN MENU</span>
+          <span class="menu-arrow" aria-hidden="true">↩</span>
+        </button>
+      </nav>
+    </div>
+  </section>
 
   <!-- Pause / Finish Leaderboard Modal -->
   <section id="modal" role="dialog" aria-labelledby="modal-heading" hidden>
     <img class="modal-wallpaper" src="./assets/images/wallpaper.webp" alt="" aria-hidden="true" />
     <div class="modal-wallpaper-scrim" aria-hidden="true"></div>
     <div class="modal-card">
-      <h2 id="modal-heading">Balapan Dijeda</h2>
+      <h2 id="modal-heading">Race Paused</h2>
       <p id="modal-sub"></p>
       <div id="strava-card" hidden></div>
       <div id="leaderboard" hidden></div>
       <div class="modal-actions">
-        <button id="btn-resume" type="button" class="btn-primary">Lanjutkan</button>
-        <button id="btn-finish-roam" type="button" class="btn-primary" hidden>Selesai Gowes</button>
-        <button id="btn-pause-controls" type="button" class="btn-secondary">Setting</button>
-        <button id="btn-restart" type="button" class="btn-secondary">Ulangi Balapan</button>
-        <button id="btn-mode" type="button" class="btn-secondary">Ganti Mode</button>
-        <button id="btn-main-menu" type="button" class="btn-secondary">Main Menu</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- Game Mode Selection Modal -->
-  <section id="mode-select-modal" role="dialog" aria-labelledby="mode-select-heading" hidden>
-    <div class="modal-card mode-select-card">
-      <h2 id="mode-select-heading">PILIH MODE PERMAINAN</h2>
-      <p class="mode-select-sub">Pilih mode gowes sebelum masuk garasi sepeda</p>
-      <div class="mode-select-grid">
-        <button id="select-race-btn" type="button" class="mode-card mode-card-race">
-          <span class="mode-badge">BALAPAN</span>
-          <strong>RACE</strong>
-          <span>Sirkuit 2 Lap · 8 Pembalap · Jl. Ahmad Yani → Flyover → Harapan Indah</span>
-        </button>
-        <button id="select-freeroam-btn" type="button" class="mode-card mode-card-roam">
-          <span class="mode-badge">JALAN-JALAN</span>
-          <strong>FREE ROAM</strong>
-          <span>Peta Terbuka Bekasi · Offline / Online Mabar · 7 Spot &amp; Wisata Air</span>
-        </button>
-      </div>
-      <div class="modal-actions">
-        <button id="mode-select-back-btn" type="button" class="btn-secondary">KEMBALI</button>
+        <button id="btn-resume" type="button" class="btn-primary" data-i18n="modal_resume">Resume</button>
+        <button id="btn-finish-roam" type="button" class="btn-primary" data-i18n="modal_finish_roam" hidden>Finish Ride</button>
+        <button id="btn-pause-controls" type="button" class="btn-secondary" data-i18n="modal_settings">Settings</button>
+        <button id="btn-restart" type="button" class="btn-secondary" data-i18n="modal_restart">Restart Race</button>
+        <button id="btn-mode" type="button" class="btn-secondary" data-i18n="modal_mode">Change Mode</button>
+        <button id="btn-main-menu" type="button" class="btn-secondary" data-i18n="modal_main_menu">Main Menu</button>
       </div>
     </div>
   </section>
@@ -366,54 +394,66 @@
   <!-- Settings Modal (Graphics, Display & Controls) -->
   <section id="settings-modal" role="dialog" aria-labelledby="settings-heading" hidden>
     <div class="modal-card settings-card">
-      <h2 id="settings-heading">SETTING</h2>
+      <h2 id="settings-heading" data-i18n="settings_heading">SETTINGS</h2>
       <div class="settings-section">
-        <h3>PENGATURAN GRAFIK &amp; TAMPILAN</h3>
-        <div id="quality-picker" role="radiogroup" aria-label="Kualitas Grafis">
-          <button type="button" class="quality-opt" data-quality="ringan"><strong>RINGAN</strong><span>Hemat
-              FPS</span></button>
-          <button type="button" class="quality-opt active"
-            data-quality="standar"><strong>STANDAR</strong><span>Seimbang</span></button>
-          <button type="button" class="quality-opt" data-quality="tinggi"><strong>TINGGI</strong><span>Bloom
-              Penuh</span></button>
+        <div class="garage-subhead">
+          <h3 data-i18n="settings_lang_heading">LANGUAGE</h3>
+          <span id="lang-counter" class="picker-counter">1 / 2</span>
         </div>
-        <div class="settings-util-row">
-          <button id="setting-mute-btn" type="button" class="btn-secondary settings-mini-btn">SUARA: AKTIF</button>
-          <button id="fullscreen-btn" type="button" class="btn-secondary settings-mini-btn">LAYAR PENUH</button>
+        <div id="lang-picker" class="carousel-picker" role="group" aria-label="Language" data-i18n-aria="settings_lang_aria">
+          <button id="lang-prev-btn" type="button" class="carousel-arrow" aria-label="Previous language" data-i18n-aria="settings_lang_prev">‹</button>
+          <div id="lang-slide" class="carousel-stage" tabindex="0">
+            <strong id="lang-name">ENGLISH</strong>
+            <span id="lang-tag">Default</span>
+            <div id="lang-dots" class="carousel-dots" aria-hidden="true"></div>
+          </div>
+          <button id="lang-next-btn" type="button" class="carousel-arrow" aria-label="Next language" data-i18n-aria="settings_lang_next">›</button>
         </div>
       </div>
       <div class="settings-section">
-        <h3>KONTROL</h3>
+        <div class="garage-subhead">
+          <h3 data-i18n="settings_quality_heading">GRAPHICS QUALITY</h3>
+          <span id="quality-counter" class="picker-counter">2 / 3</span>
+        </div>
+        <div id="quality-picker" class="carousel-picker" role="group" aria-label="Graphics Quality" data-i18n-aria="settings_quality_aria">
+          <button id="quality-prev-btn" type="button" class="carousel-arrow" aria-label="Previous graphics preset" data-i18n-aria="settings_quality_prev">‹</button>
+          <div id="quality-slide" class="carousel-stage" tabindex="0">
+            <strong id="quality-name">STANDARD</strong>
+            <span id="quality-tag">Balanced</span>
+            <div id="quality-dots" class="carousel-dots" aria-hidden="true"></div>
+          </div>
+          <button id="quality-next-btn" type="button" class="carousel-arrow" aria-label="Next graphics preset" data-i18n-aria="settings_quality_next">›</button>
+        </div>
+        <div class="settings-util-row">
+          <button id="setting-mute-btn" type="button" class="btn-secondary settings-mini-btn" data-i18n="sound_on">SOUND: ON</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h3 data-i18n="settings_controls_heading">CONTROLS</h3>
         <div class="info-grid">
           <div class="info-block">
-            <h3>Desktop</h3>
-            <ul>
-              <li><kbd>W</kbd> / <kbd>↑</kbd> Kayuh · <kbd>S</kbd> / <kbd>↓</kbd> Rem · <kbd>A</kbd><kbd>D</kbd> Belok
-              </li>
-              <li><kbd>SHIFT</kbd> Sprint · <kbd>SPACE</kbd> Bunnyhop · <kbd>E</kbd> Wheelie / Aksi</li>
-              <li><kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>F</kbd> Turun/Naik · <kbd>B</kbd> Bel</li>
-              <li><kbd>C</kbd> Kamera · <kbd>T</kbd> Cuaca · <kbd>N</kbd> Waktu · <kbd>M</kbd> Suara · <kbd>R</kbd>
-                Ulang</li>
-              <li><strong>Kamera Mouse:</strong> Gerakkan mouse untuk memutar kamera (klik layar agar kursor terkunci ·
-                <kbd>ESC</kbd> untuk Jeda).
-              </li>
+            <h3 data-i18n="controls_desktop_title">Desktop</h3>
+            <ul data-i18n-html="controls_desktop_html">
+              <li><kbd>W</kbd> / <kbd>↑</kbd> Pedal · <kbd>S</kbd> / <kbd>↓</kbd> Brake · <kbd>A</kbd><kbd>D</kbd> Steer</li>
+              <li><kbd>SHIFT</kbd> Sprint · <kbd>SPACE</kbd> Bunnyhop · <kbd>E</kbd> Wheelie / Action</li>
+              <li><kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>F</kbd> Exit/Ride · <kbd>B</kbd> Bell</li>
+              <li><kbd>C</kbd> Camera · <kbd>T</kbd> Weather · <kbd>N</kbd> Time · <kbd>M</kbd> Sound · <kbd>R</kbd> Restart</li>
+              <li><strong>Mouse Look:</strong> Move mouse to orbit camera (click screen to lock cursor · <kbd>ESC</kbd> to Pause).</li>
             </ul>
           </div>
           <div class="info-block">
-            <h3>Mobile</h3>
-            <ul>
-              <li><strong>Joystick Kiri:</strong> Belok, kayuh maju &amp; rem.</li>
-              <li><strong>Layar Kanan:</strong> Geser untuk memutar kamera.</li>
-              <li><strong>Tombol Aksi:</strong> Tahan <strong>SPRINT</strong> untuk ngebut · <strong>HOP</strong>,
-                <strong>WLI</strong>, <strong>BEL</strong>, <strong>TURUN</strong>, <strong>AKSI</strong>.
-              </li>
-              <li><strong>Jeda:</strong> Ketuk tombol Pause di bawah minimap atau ketuk logo kiri atas.</li>
+            <h3 data-i18n="controls_mobile_title">Mobile</h3>
+            <ul data-i18n-html="controls_mobile_html">
+              <li><strong>Left Joystick:</strong> Steer, pedal forward &amp; brake.</li>
+              <li><strong>Right Screen:</strong> Drag to orbit camera.</li>
+              <li><strong>Action Buttons:</strong> Hold <strong>SPRINT</strong> to boost · <strong>HOP</strong>, <strong>WLI</strong>, <strong>BELL</strong>, <strong>EXIT</strong>, <strong>ACT</strong>.</li>
+              <li><strong>Pause:</strong> Tap the Pause button below the minimap or tap the top-left logo.</li>
             </ul>
           </div>
         </div>
       </div>
       <div class="modal-actions">
-        <button id="settings-close-btn" type="button" class="btn-secondary">TUTUP</button>
+        <button id="settings-close-btn" type="button" class="btn-secondary" data-i18n="settings_close">CLOSE</button>
       </div>
     </div>
   </section>
@@ -424,12 +464,10 @@
     <div class="menu-scrim menu-scrim-center" aria-hidden="true"></div>
     <div class="modal-card exit-card">
       <img class="title-logo exit-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling Logo" />
-      <h2 id="exit-heading">SAMPAI JUMPA!</h2>
-      <p class="exit-desc">Terima kasih sudah gowes di TIBA-TIBA CYCLING. Silakan tutup tab browser ini untuk keluar
-        dari
-        game.</p>
+      <h2 id="exit-heading" data-i18n="exit_heading">SEE YOU SOON!</h2>
+      <p class="exit-desc" data-i18n="exit_desc">Thanks for riding in TIBA-TIBA CYCLING. You can close this browser tab to exit the game.</p>
       <div class="modal-actions">
-        <button id="exit-back-btn" type="button" class="btn-primary">KEMBALI KE MENU</button>
+        <button id="exit-back-btn" type="button" class="btn-primary" data-i18n="exit_back">BACK TO MENU</button>
       </div>
     </div>
   </section>
@@ -437,33 +475,33 @@
   <!-- Wisata Air Ticket Booth Modal -->
   <section id="ticket-modal" role="dialog" aria-labelledby="ticket-heading" hidden>
     <div class="modal-card">
-      <h2 id="ticket-heading">LOKET WISATA AIR KALIMALANG</h2>
-      <p id="ticket-sub">Pilih wahana air yang ingin dinaiki (Tiket Promo Gratis CFD)</p>
+      <h2 id="ticket-heading" data-i18n="ticket_heading">KALIMALANG WATER PARK TICKET BOOTH</h2>
+      <p id="ticket-sub" data-i18n="ticket_sub">Choose a water ride (Free CFD Promo Ticket)</p>
       <div class="ticket-list">
         <button type="button" class="ticket-opt" data-boat="speedboat">
           <div class="ticket-opt-info">
-            <strong>SPEED BOAT</strong>
-            <span>72 KM/H · Cepat &amp; Gesit di Kanal</span>
+            <strong data-i18n="ticket_speed_title">SPEED BOAT</strong>
+            <span data-i18n-html="ticket_speed_sub">72 KM/H · Fast &amp; Agile on the Canal</span>
           </div>
-          <span class="ticket-price">Rp 25.000 · GRATIS</span>
+          <span class="ticket-price" data-i18n="ticket_speed_price">Rp 25.000 · FREE</span>
         </button>
         <button type="button" class="ticket-opt" data-boat="banana">
           <div class="ticket-opt-info">
-            <strong>BANANA BOAT</strong>
-            <span>52 KM/H · Dikemudikan NPC · Duduk &amp; Nikmati Ombak</span>
+            <strong data-i18n="ticket_banana_title">BANANA BOAT</strong>
+            <span data-i18n-html="ticket_banana_sub">52 KM/H · NPC Driver · Sit Back &amp; Ride the Waves</span>
           </div>
-          <span class="ticket-price">Rp 35.000 · GRATIS</span>
+          <span class="ticket-price" data-i18n="ticket_banana_price">Rp 35.000 · FREE</span>
         </button>
         <button type="button" class="ticket-opt" data-boat="kapal">
           <div class="ticket-opt-info">
-            <strong>PERAHU WISATA</strong>
-            <span>Dikemudikan NPC · Santai Keliling Kalimalang</span>
+            <strong data-i18n="ticket_kapal_title">TOUR BOAT</strong>
+            <span data-i18n-html="ticket_kapal_sub">NPC Captain · Relaxing Kalimalang Cruise</span>
           </div>
-          <span class="ticket-price">Rp 15.000 · GRATIS</span>
+          <span class="ticket-price" data-i18n="ticket_kapal_price">Rp 15.000 · FREE</span>
         </button>
       </div>
       <div class="modal-actions">
-        <button id="ticket-close-btn" type="button" class="btn-secondary">TUTUP</button>
+        <button id="ticket-close-btn" type="button" class="btn-secondary" data-i18n="ticket_close">CLOSE</button>
       </div>
     </div>
   </section>

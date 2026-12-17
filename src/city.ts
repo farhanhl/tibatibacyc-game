@@ -680,10 +680,10 @@ function buildBillboards(
       sample.pos.z - sample.tangent.z * 12
     );
 
-    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 6.2, 6), steelMat);
-    legL.position.set(-2.8, 3.1, 0);
-    const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 6.2, 6), steelMat);
-    legR.position.set(2.8, 3.1, 0);
+    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 4.92, 6), steelMat);
+    legL.position.set(-2.8, 2.46, 0);
+    const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 4.92, 6), steelMat);
+    legR.position.set(2.8, 2.46, 0);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(7.6, 3.0, 0.25), steelMat);
     frame.position.set(0, 6.4, 0);
     const face = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 2.7), signMats[idx % signMats.length]);
@@ -932,7 +932,7 @@ function buildCafeAndHalteCrowds(
       void loadPolyAsset(charPath)
         .then((tpl) => {
           const ch = instantiatePolyCharacter(tpl, clip, 0.96, 1.0);
-          ch.group.position.set(cx, 0.02, cz);
+          ch.group.position.set(cx, 0.04, cz);
           ch.group.rotation.y = yaw;
           scene.add(ch.group);
           polyActors.push({

@@ -34,6 +34,8 @@ export const POLY_BUILDINGS = {
   cottage: 'buildings/cottage.glb',
   craftsman: 'buildings/craftsman-house.glb',
   splitLevel: 'buildings/split-level-house.glb',
+  mountainHut: 'buildings/mountain-hut.glb',
+  mountainRestaurant: 'buildings/mountain-restaurant.glb',
 } as const;
 
 export const POLY_CHARACTERS = {
@@ -53,23 +55,38 @@ export const POLY_CHARACTERS = {
 
 export const ALL_POLY_CHARACTER_PATHS: readonly string[] = Object.values(POLY_CHARACTERS);
 
+export const POLY_MOUNTAIN_CHARACTERS = {
+  camperMan1: 'mountain_characters/camper_man-1.glb',
+  camperMan2: 'mountain_characters/camper-man-2.glb',
+  camperMan3: 'mountain_characters/camper-man-3.glb',
+  camperWoman1: 'mountain_characters/camper-woman-1.glb',
+  camperWoman2: 'mountain_characters/camper-woman-2.glb',
+} as const;
+
+export const ALL_POLY_MOUNTAIN_CHARACTER_PATHS: readonly string[] =
+  Object.values(POLY_MOUNTAIN_CHARACTERS);
+
 export const POLY_TREES = {
   deadTree: 'tree/dead-tree.glb',
   coconutPalm: 'tree/palm-tree-coconut-palm.glb',
   palm: 'tree/palm-tree.glb',
+  stonePine: 'tree/stone-pine.glb',
   tree: 'tree/tree.glb',
   bush: 'tree/tropical-bush.glb',
 } as const;
 
 export const POLY_UTILITIES = {
+  amberRock: 'utilities/amber-rock.glb',
   bikeRack: 'utilities/bike-rack.glb',
   busShelter: 'utilities/bus-shelter.glb',
   carriage: 'utilities/carriage.glb',
   rock: 'utilities/rock.glb',
+  rockArch: 'utilities/rock-arch.glb',
   sodaBottle: 'utilities/soda-bottle.glb',
   sodaCup: 'utilities/soda-cup.glb',
   streetBench: 'utilities/street-bench.glb',
   trafficLight: 'utilities/traffic-light.glb',
+  windSock: 'utilities/wind-sock.glb',
 } as const;
 
 export const POLY_ANIMALS = {
@@ -124,6 +141,7 @@ export const POLY_VEHICLES = {
   policeMoto: 'vehicles/police-motorcycle.glb',
   superbike: 'vehicles/superbike.glb',
   truck: 'vehicles/truck.glb',
+  plane: 'vehicles/plane.glb',
 } as const;
 
 export const POLY_WATERCRAFT = {
@@ -257,6 +275,7 @@ export const ALL_POLY_ASSET_PATHS: readonly string[] = Array.from(
   new Set<string>([
     ...Object.values(POLY_BUILDINGS),
     ...Object.values(POLY_CHARACTERS),
+    ...Object.values(POLY_MOUNTAIN_CHARACTERS),
     ...Object.values(POLY_CYCLISTS),
     ...Object.values(POLY_TREES),
     ...Object.values(POLY_ANIMALS),
@@ -264,6 +283,42 @@ export const ALL_POLY_ASSET_PATHS: readonly string[] = Array.from(
     ...Object.values(POLY_VEHICLES),
     ...Object.values(POLY_WATERCRAFT),
   ])
+);
+
+export const DOWNHILL_POLY_ASSET_PATHS: readonly string[] = Array.from(
+  new Set<string>([
+    POLY_BUILDINGS.mountainHut,
+    POLY_BUILDINGS.mountainRestaurant,
+    ...ALL_POLY_MOUNTAIN_CHARACTER_PATHS,
+    POLY_TREES.stonePine,
+    POLY_TREES.deadTree,
+    POLY_TREES.bush,
+    POLY_UTILITIES.amberRock,
+    POLY_UTILITIES.rock,
+    POLY_UTILITIES.rockArch,
+    POLY_UTILITIES.windSock,
+    POLY_UTILITIES.bikeRack,
+    POLY_UTILITIES.streetBench,
+    POLY_VEHICLES.plane,
+    POLY_ANIMALS.pig,
+    POLY_ANIMALS.dog,
+    POLY_ANIMALS.chicken,
+  ])
+);
+
+const DOWNHILL_ONLY_SET = new Set<string>([
+  POLY_BUILDINGS.mountainHut,
+  POLY_BUILDINGS.mountainRestaurant,
+  ...ALL_POLY_MOUNTAIN_CHARACTER_PATHS,
+  POLY_TREES.stonePine,
+  POLY_UTILITIES.amberRock,
+  POLY_UTILITIES.rockArch,
+  POLY_UTILITIES.windSock,
+  POLY_VEHICLES.plane,
+]);
+
+export const BOOT_POLY_ASSET_PATHS: readonly string[] = ALL_POLY_ASSET_PATHS.filter(
+  (p) => !DOWNHILL_ONLY_SET.has(p)
 );
 
 export async function preloadPolyAssets(
@@ -320,7 +375,15 @@ export function loadSharedCyclistExtraClips(): Promise<THREE.AnimationClip[]> {
   sharedCyclistExtraClipsPromise = loadPolyAsset(POLY_CHARACTERS.deliveryMan)
     .then((tpl) => {
       const wanted = new Set(['relaxed', 'drink']);
-      return tpl.animations.filter((c) => wanted.has(c.name.toLowerCase()));
+      return tpl.animations
+        .filter((c) => wanted.has(c.name.toLowerCase()))
+        .map((clip) => {
+          const cloned = clip.clone();
+          cloned.tracks = cloned.tracks.filter(
+            (t) => !(t.name.endsWith('.position') && /hips/i.test(t.name))
+          );
+          return cloned;
+        });
     })
     .catch(() => []);
   return sharedCyclistExtraClipsPromise;

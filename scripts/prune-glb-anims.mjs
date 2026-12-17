@@ -23,6 +23,20 @@ const KEEP_BY_FOLDER = {
     'eat',
     'carry',
   ]),
+  mountain_characters: new Set([
+    'idle',
+    'tpose',
+    'relaxed',
+    'wave',
+    'walk',
+    'sit',
+    'drink',
+    'eat',
+    'sit_drink',
+    'sit_eat',
+    'talk',
+    'dance',
+  ]),
 };
 
 function align4(n) {

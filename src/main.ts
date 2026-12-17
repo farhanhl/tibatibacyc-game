@@ -12,7 +12,6 @@ import { buildCity } from './city';
 import { CyclistMesh, WalkingRiderMesh } from './cyclist';
 import { StreetEvents } from './events';
 import {
-  BOAT_LABELS,
   BoatKind,
   FreeRoamCallbacks,
   FreeRoamSimulation,
@@ -20,6 +19,24 @@ import {
   getForestRiverX,
   isInForest,
 } from './freeroam';
+import {
+  applyDomTranslations,
+  getLang,
+  localizeBikeLabel,
+  localizeBoatLabel,
+  localizeDistrictTitle,
+  localizeDownhillSectorLabel,
+  localizeEasterEggLabel,
+  localizeFlowLabel,
+  localizeFreeRoamZone,
+  localizeMission,
+  localizeSegmentName,
+  localizeShortcutName,
+  localizeSpotName,
+  onLangChange,
+  setLang,
+  t,
+} from './i18n';
 import { HudController } from './hud';
 import { WeatherController } from './indonesia';
 import { InputController } from './input';
@@ -29,7 +46,20 @@ import {
   PublicRoomInfo,
   RemotePlayerState,
 } from './multiplayer';
-import { ALL_CYCLIST_IDS, ALL_POLY_ASSET_PATHS, CYCLIST_CATALOG, preloadPolyAssets } from './polyMollyAssets';
+import {
+  createDownhillRacers,
+  DownhillCallbacks,
+  DownhillSimulation,
+} from './downhillSim';
+import { DownhillTrack } from './downhillTrack';
+import { DownhillWorld } from './downhillWorld';
+import {
+  ALL_CYCLIST_IDS,
+  BOOT_POLY_ASSET_PATHS,
+  CYCLIST_CATALOG,
+  DOWNHILL_POLY_ASSET_PATHS,
+  preloadPolyAssets,
+} from './polyMollyAssets';
 import { createInitialRacers, RaceCallbacks, RaceSimulation } from './race';
 import { CityTrack } from './track';
 import { CityLife } from './traffic';
@@ -37,8 +67,10 @@ import {
   BikeType,
   CameraMode,
   CyclistId,
+  DownhillSample,
   GameMode,
   GamePhase,
+  Language,
   QualityPreset,
   RacerState,
   SaveData,
@@ -116,7 +148,7 @@ function loadPlayerName(): string {
   } catch {
     // ignore
   }
-  return 'Goweser';
+  return t('mp_default_name');
 }
 
 function savePlayerName(name: string): void {
@@ -204,7 +236,7 @@ function main(): void {
       powerPreference: 'high-performance',
     });
   } catch {
-    hud.showLoadingError('Unable to start. Enable WebGL 2 and reload.');
+    hud.showLoadingError(t('loading_webgl_error'));
     return;
   }
 
@@ -255,6 +287,21 @@ function main(): void {
   const weather = new WeatherController(scene);
   const sim = new RaceSimulation();
   const audio = new ProceduralAudio();
+  audio.setMenuBgmActive(true);
+  const unlockMenuAudio = (): void => {
+    audio.unlock();
+  };
+  window.addEventListener('pointerdown', unlockMenuAudio, { passive: true });
+  window.addEventListener('keydown', unlockMenuAudio, { passive: true });
+
+  const MENU_CLICK_SELECTOR =
+    '#title button, #pause-menu button, #garage button, #settings-modal button, #modal button, #exit-screen button, #ticket-modal button';
+  document.addEventListener('click', (e) => {
+    const target = e.target as Element | null;
+    const btn = target?.closest(MENU_CLICK_SELECTOR) as HTMLButtonElement | null;
+    if (!btn || btn.disabled) return;
+    audio.playMenuClick();
+  });
   const anomaly = new AnomalyCyclist(raceWorldGroup);
   const anomalyPeloton = new AnomalyPeloton(raceWorldGroup);
   const longAnomaly = new LongAnomalyBike(raceWorldGroup);
@@ -282,6 +329,33 @@ function main(): void {
   let freeRoamSim: FreeRoamSimulation | null = null;
   let freeRoamPlayerMesh: CyclistMesh | null = null;
   let freeRoamWalkerMesh: WalkingRiderMesh | null = null;
+
+  let downhillTrack: DownhillTrack | null = null;
+  let downhillWorld: DownhillWorld | null = null;
+  let downhillSim: DownhillSimulation | null = null;
+  let downhillRacers: RacerState[] = [];
+  let downhillMeshes: CyclistMesh[] = [];
+  let downhillPlayer: RacerState | null = null;
+  let downhillGarageWalkerMesh: WalkingRiderMesh | null = null;
+  let downhillAssetsLoaded = false;
+  let downhillLoading = false;
+  const dhSampleTmp: DownhillSample = {
+    pos: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    slope: 0,
+    bankAngle: 0,
+    halfWidth: 4.4,
+    surface: 'hardpack',
+    curvature: 0,
+    sectorId: 0,
+    elevation: 300,
+  };
+  const dhPosTmp = new THREE.Vector3();
+  const dhFwdTmp = new THREE.Vector3();
+  const dhRightTmp = new THREE.Vector3();
+  let snapCameraNextFrame = false;
 
   let roamNetMode: 'offline' | 'online' = 'offline';
   let mpRole: 'host' | 'join' = 'host';
@@ -592,10 +666,10 @@ function main(): void {
       }
     },
     onPlayerJoin: (name) => {
-      hud.showToast(`👋 ${name} bergabung ke room!`, 2.0);
+      hud.showToast(t('mp_toast_join', { name }), 2.0);
     },
     onPlayerLeave: (name) => {
-      hud.showToast(`🚪 ${name} keluar dari room.`, 1.8);
+      hud.showToast(t('mp_toast_leave', { name }), 1.8);
     },
     onBell: (name, x, z) => {
       if (!freeRoamSim) return;
@@ -604,13 +678,13 @@ function main(): void {
         audio.playBicycleBell();
       }
       if (dist < 22) {
-        hud.showToast(`🔔 ${name}: Kring-Kring!`, 1.4);
+        hud.showToast(t('mp_toast_bell', { name }), 1.4);
       }
     },
     onHostDisconnected: () => {
       clearRemoteRiders();
       hud.setOnlineBadge(null, 1, false);
-      hud.showToast('Host menutup room — lanjut mode Offline.', 2.6);
+      hud.showToast(t('mp_toast_host_closed'), 2.6);
     },
   });
 
@@ -648,12 +722,12 @@ function main(): void {
     window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
   const settingsModal = document.getElementById('settings-modal');
-  const modeSelectModal = document.getElementById('mode-select-modal');
+  const mainMenuHome = document.getElementById('main-menu-home');
+  const mainMenuModes = document.getElementById('main-menu-modes');
   const exitScreen = document.getElementById('exit-screen');
   const isAnyOverlayOpen = (): boolean =>
     ticketModalOpen ||
     Boolean(settingsModal && !settingsModal.hidden) ||
-    Boolean(modeSelectModal && !modeSelectModal.hidden) ||
     Boolean(exitScreen && !exitScreen.hidden);
 
   let suppressPauseOnUnlock = false;
@@ -696,20 +770,8 @@ function main(): void {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
     renderer.setSize(window.innerWidth, window.innerHeight);
     composer.setSize(window.innerWidth, window.innerHeight);
-    document.querySelectorAll<HTMLButtonElement>('#quality-picker .quality-opt').forEach((el) => {
-      el.classList.toggle('active', el.dataset.quality === preset);
-    });
   };
   applyQualityPreset(qualityPreset);
-
-  document.querySelectorAll<HTMLButtonElement>('#quality-picker .quality-opt').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const q = btn.dataset.quality as QualityPreset | undefined;
-      if (q === 'ringan' || q === 'standar' || q === 'tinggi') {
-        applyQualityPreset(q);
-      }
-    });
-  });
 
   const renderScene = (): void => {
     const useBloom =
@@ -721,22 +783,24 @@ function main(): void {
     }
   };
 
-  hud.setLoadingProgress(0, 'Menyiapkan aset 3D...');
+  applyDomTranslations();
+  document.documentElement.lang = getLang();
+  hud.setLoadingProgress(0, t('loading_init'));
   void Promise.all([
     loadBikeTemplates().catch(() => null),
-    preloadPolyAssets(ALL_POLY_ASSET_PATHS, (done, total) => {
+    preloadPolyAssets(BOOT_POLY_ASSET_PATHS, (done, total) => {
       const pct = total > 0 ? Math.round((done / total) * 92) : 92;
-      hud.setLoadingProgress(pct, `Memuat aset 3D (${done}/${total})...`);
+      hud.setLoadingProgress(pct, t('loading_assets', { done, total }));
     }),
   ]).then(() => {
-    hud.setLoadingProgress(96, 'Menyiapkan shader GPU...');
+    hud.setLoadingProgress(96, t('loading_shaders'));
     requestAnimationFrame(() => {
       try {
         renderer.compile(scene, camera);
       } catch {
         // ignore compile errors on older drivers
       }
-      hud.setLoadingProgress(100, 'Siap gowes!');
+      hud.setLoadingProgress(100, t('loading_ready'));
       hud.hideLoading();
     });
   });
@@ -748,10 +812,12 @@ function main(): void {
     if (settingsModal) settingsModal.hidden = true;
   };
   const openModeSelectModal = (): void => {
-    if (modeSelectModal) modeSelectModal.hidden = false;
+    if (mainMenuHome) mainMenuHome.hidden = true;
+    if (mainMenuModes) mainMenuModes.hidden = false;
   };
   const closeModeSelectModal = (): void => {
-    if (modeSelectModal) modeSelectModal.hidden = true;
+    if (mainMenuHome) mainMenuHome.hidden = false;
+    if (mainMenuModes) mainMenuModes.hidden = true;
   };
   const closeExitScreen = (): void => {
     if (exitScreen) exitScreen.hidden = true;
@@ -852,30 +918,55 @@ function main(): void {
       .querySelectorAll('#mp-vis-picker .mp-tab')
       .forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.vis === (mpPublic ? 'public' : 'private')));
     if (mpHostHint) {
-      mpHostHint.textContent = mpPublic
-        ? 'Kode room dibuat otomatis & tampil di daftar room publik.'
-        : 'Kode room privat acak dibuat (tidak tampil di daftar publik).';
+      mpHostHint.textContent = mpPublic ? t('mp_hint_public') : t('mp_hint_private');
     }
 
     if (gameMode === 'freeroam') {
       if (roamNetMode === 'offline') {
-        hud.setGarageGoLabel('GAS JALAN-JALAN!');
+        hud.setGarageGoLabel(t('garage_go_freeroam'));
       } else if (mpRole === 'host') {
-        hud.setGarageGoLabel('BUAT ROOM & GAS!');
+        hud.setGarageGoLabel(t('garage_go_host'));
       } else {
-        hud.setGarageGoLabel('GABUNG ROOM');
+        hud.setGarageGoLabel(t('garage_go_join'));
       }
     }
   };
 
+  const ensureDownhillWorld = (): void => {
+    if (downhillWorld) return;
+    downhillTrack = new DownhillTrack();
+    downhillWorld = new DownhillWorld(downhillTrack);
+    downhillSim = new DownhillSimulation();
+    downhillRacers = createDownhillRacers(selectedBike, selectedCyclist);
+    downhillPlayer = downhillRacers.find((r) => r.isPlayer)!;
+    downhillMeshes = downhillRacers.map((r) => new CyclistMesh(downhillWorld!.group, r));
+    downhillMeshes.forEach((m) => m.setHeadlightActive(timeOfDay === 'malam'));
+    downhillGarageWalkerMesh = new WalkingRiderMesh(downhillWorld.group, downhillPlayer);
+    downhillGarageWalkerMesh.root.visible = false;
+    scene.add(downhillWorld.group);
+    weather.applyAtmosphere(
+      weather.mode,
+      timeOfDay,
+      scene,
+      downhillWorld.skyMat,
+      track.roadMat,
+      hemi,
+      sun,
+      bloomPass
+    );
+    hud.initDownhillMinimap(downhillTrack, downhillRacers);
+  };
+
   const applyGameMode = (mode: GameMode): void => {
     gameMode = mode;
+    snapCameraNextFrame = true;
     hud.setMode(mode);
 
     if (mode === 'freeroam') {
       ensureFreeRoamWorld();
       streetEvents.clearParticles();
       raceWorldGroup.visible = false;
+      if (downhillWorld) downhillWorld.group.visible = false;
       if (freeRoamWorld) freeRoamWorld.group.visible = true;
       if (freeRoamSim && freeRoamPlayerMesh) {
         freeRoamSim.player.bikeType = selectedBike;
@@ -886,30 +977,52 @@ function main(): void {
         freeRoamWalkerMesh?.setCyclistId(selectedCyclist);
       }
       updateRoamNetUI();
+    } else if (mode === 'downhill') {
+      ensureDownhillWorld();
+      disconnectMultiplayer();
+      streetEvents.clearParticles();
+      audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
+      raceWorldGroup.visible = false;
+      if (freeRoamWorld) freeRoamWorld.group.visible = false;
+      if (downhillWorld) downhillWorld.group.visible = true;
+      if (downhillPlayer && downhillSim) {
+        downhillPlayer.bikeType = selectedBike;
+        downhillPlayer.cyclistId = selectedCyclist;
+        downhillSim.stats.bikeType = selectedBike;
+        downhillMeshes.forEach((m, i) => {
+          m.setBikeType(downhillRacers[i].bikeType);
+          if (downhillRacers[i].cyclistId) m.setCyclistId(downhillRacers[i].cyclistId);
+        });
+        downhillGarageWalkerMesh?.setCyclistId(selectedCyclist);
+      }
     } else {
       disconnectMultiplayer();
       streetEvents.clearParticles();
       audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
       raceWorldGroup.visible = true;
       if (freeRoamWorld) freeRoamWorld.group.visible = false;
+      if (downhillWorld) downhillWorld.group.visible = false;
     }
   };
 
   const openGarage = (): void => {
     if (phase !== 'title' && phase !== 'paused' && phase !== 'finished') return;
     releaseDesktopPointerLock();
+    snapCameraNextFrame = true;
     if (finishModalTimer !== null) {
       clearTimeout(finishModalTimer);
       finishModalTimer = null;
     }
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
+    audio.setMenuBgmActive(true);
     closeSettingsModal();
     closeModeSelectModal();
     resetCameraOrbit();
     hud.hideModal();
     tryEnterMobileFullscreen();
     audio.unlock();
+    audio.setMenuBgmActive(true);
     phase = 'garage';
     player.bikeType = selectedBike;
     player.cyclistId = selectedCyclist;
@@ -935,6 +1048,21 @@ function main(): void {
       freeRoamWalkerMesh.triggerEmote('wave', 1.8);
       freeRoamWalkerMesh.root.visible = false;
     }
+    if (downhillPlayer && downhillMeshes.length > 0) {
+      downhillPlayer.bikeType = selectedBike;
+      downhillPlayer.cyclistId = selectedCyclist;
+      if (downhillSim) downhillSim.stats.bikeType = selectedBike;
+      downhillMeshes.forEach((m, i) => {
+        m.root.visible = downhillRacers[i].isPlayer;
+        if (downhillRacers[i].isPlayer) {
+          m.setBikeType(selectedBike);
+          m.setCyclistId(selectedCyclist);
+          m.setRiderVisible(false);
+        }
+      });
+      downhillGarageWalkerMesh?.setCyclistId(selectedCyclist);
+      downhillGarageWalkerMesh?.triggerEmote('wave', 1.8);
+    }
     hud.setDismounted(false);
     hud.enterGarage();
     syncBikeCarouselUI(0);
@@ -945,12 +1073,14 @@ function main(): void {
 
   const returnToMainMenu = (): void => {
     releaseDesktopPointerLock();
+    snapCameraNextFrame = true;
     if (finishModalTimer !== null) {
       clearTimeout(finishModalTimer);
       finishModalTimer = null;
     }
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
+    audio.setMenuBgmActive(true);
     closeSettingsModal();
     closeModeSelectModal();
     closeTicketModal();
@@ -962,6 +1092,7 @@ function main(): void {
     phase = 'title';
     raceGarageWalkerMesh.root.visible = false;
     if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
+    if (downhillGarageWalkerMesh) downhillGarageWalkerMesh.root.visible = false;
     cyclistMeshes.forEach((m) => {
       m.root.visible = true;
       m.setRiderVisible(true);
@@ -979,6 +1110,7 @@ function main(): void {
     releaseDesktopPointerLock();
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
+    audio.setMenuBgmActive(true);
     closeSettingsModal();
     closeModeSelectModal();
     closeTicketModal();
@@ -991,6 +1123,7 @@ function main(): void {
   };
 
   const enterFreeRoamPlay = (toastMsg: string): void => {
+    audio.setMenuBgmActive(false);
     phase = 'racing';
     hud.enterCountdown();
     hud.setCountdownText(null);
@@ -1013,8 +1146,7 @@ function main(): void {
   const renderRoomList = (rooms: PublicRoomInfo[]): void => {
     if (!mpRoomListEl) return;
     if (rooms.length === 0) {
-      mpRoomListEl.innerHTML =
-        '<div class="mp-room-empty">Belum ada room publik aktif. Buat room baru atau masukkan kode privat!</div>';
+      mpRoomListEl.innerHTML = `<div class="mp-room-empty">${t('mp_room_empty')}</div>`;
       return;
     }
     mpRoomListEl.innerHTML = '';
@@ -1027,13 +1159,18 @@ function main(): void {
       const title = document.createElement('strong');
       title.textContent = r.roomName;
       const sub = document.createElement('span');
-      sub.textContent = `${r.code} · Host: ${r.hostName} · ${r.players}/${r.maxPlayers}`;
+      sub.textContent = t('mp_room_meta', {
+        code: r.code,
+        host: r.hostName,
+        players: r.players,
+        max: r.maxPlayers,
+      });
       meta.append(title, sub);
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'mp-mini-btn accent';
-      btn.textContent = r.players >= r.maxPlayers ? 'PENUH' : 'GABUNG';
+      btn.textContent = r.players >= r.maxPlayers ? t('mp_full') : t('mp_join_btn');
       btn.disabled = r.players >= r.maxPlayers;
       btn.addEventListener('click', () => {
         void startJoinRoom(r.code);
@@ -1047,7 +1184,7 @@ function main(): void {
   const refreshPublicRooms = async (): Promise<void> => {
     const token = ++scanCounter;
     if (mpRoomListEl) {
-      mpRoomListEl.innerHTML = '<div class="mp-room-empty">Mencari room aktif...</div>';
+      mpRoomListEl.innerHTML = `<div class="mp-room-empty">${t('mp_room_scanning')}</div>`;
     }
     if (mpRefreshBtn) mpRefreshBtn.disabled = true;
     try {
@@ -1057,7 +1194,7 @@ function main(): void {
     } catch {
       if (token !== scanCounter) return;
       if (mpRoomListEl) {
-        mpRoomListEl.innerHTML = '<div class="mp-room-empty">Gagal memindai room. Coba Refresh lagi.</div>';
+        mpRoomListEl.innerHTML = `<div class="mp-room-empty">${t('mp_room_scan_fail')}</div>`;
       }
     } finally {
       if (mpRefreshBtn) mpRefreshBtn.disabled = false;
@@ -1068,11 +1205,13 @@ function main(): void {
     if (mpBusy) return;
     mpBusy = true;
     const token = ++mpAttemptToken;
-    const playerName = (mpPlayerNameInput?.value || 'Goweser').trim().slice(0, 14) || 'Goweser';
-    const roomName = (mpRoomNameInput?.value || 'Gowes Bekasi').trim().slice(0, 20) || 'Gowes Bekasi';
+    const defaultName = t('mp_default_name');
+    const playerName = (mpPlayerNameInput?.value || defaultName).trim().slice(0, 14) || defaultName;
+    const defaultRoom = t('mp_room_default');
+    const roomName = (mpRoomNameInput?.value || defaultRoom).trim().slice(0, 20) || defaultRoom;
     savePlayerName(playerName);
 
-    setMpStatus('Membuat room online P2P...');
+    setMpStatus(t('mp_creating'));
     try {
       resetFreeRoamSession();
       const res = await multiplayer.hostRoom(playerName, roomName, mpPublic, buildLocalPacket());
@@ -1085,13 +1224,13 @@ function main(): void {
       setMpStatus(null);
       hud.setOnlineBadge(res.code, multiplayer.getPlayerCount(), true);
       const msg = res.fallbackPrivate
-        ? `Slot publik penuh — Room Privat ${res.code} dibuat!`
-        : `Room ${res.code} aktif! Bagikan kode ke temanmu.`;
+        ? t('mp_host_fallback_priv', { code: res.code })
+        : t('mp_host_ok', { code: res.code });
       enterFreeRoamPlay(msg);
     } catch (err) {
       if (token !== mpAttemptToken) return;
       mpBusy = false;
-      const msg = err instanceof Error ? err.message : 'Gagal membuat room online.';
+      const msg = err instanceof Error ? err.message : t('mp_err_host');
       setMpStatus(msg, true);
     }
   };
@@ -1100,15 +1239,16 @@ function main(): void {
     if (mpBusy) return;
     const clean = FreeRoamMultiplayer.sanitizeCode(rawCode);
     if (!clean) {
-      setMpStatus('Masukkan kode room terlebih dahulu.', true);
+      setMpStatus(t('mp_enter_code'), true);
       return;
     }
     mpBusy = true;
     const token = ++mpAttemptToken;
-    const playerName = (mpPlayerNameInput?.value || 'Goweser').trim().slice(0, 14) || 'Goweser';
+    const defaultName = t('mp_default_name');
+    const playerName = (mpPlayerNameInput?.value || defaultName).trim().slice(0, 14) || defaultName;
     savePlayerName(playerName);
 
-    setMpStatus(`Menghubungkan ke room ${clean}...`);
+    setMpStatus(t('mp_connecting', { code: clean }));
     try {
       resetFreeRoamSession();
       const res = await multiplayer.joinRoom(clean, playerName, buildLocalPacket());
@@ -1120,11 +1260,11 @@ function main(): void {
       mpBusy = false;
       setMpStatus(null);
       hud.setOnlineBadge(res.code, multiplayer.getPlayerCount(), false);
-      enterFreeRoamPlay(`Berhasil gabung ke ${res.roomName} (${res.code})!`);
+      enterFreeRoamPlay(t('mp_join_ok', { roomName: res.roomName, code: res.code }));
     } catch (err) {
       if (token !== mpAttemptToken) return;
       mpBusy = false;
-      const msg = err instanceof Error ? err.message : 'Gagal bergabung ke room.';
+      const msg = err instanceof Error ? err.message : t('mp_err_join');
       setMpStatus(msg, true);
     }
   };
@@ -1134,6 +1274,7 @@ function main(): void {
     closeSettingsModal();
     closeModeSelectModal();
     resetCameraOrbit();
+    snapCameraNextFrame = true;
     tryEnterMobileFullscreen();
     audio.unlock();
     if (gameMode === 'freeroam') {
@@ -1148,7 +1289,31 @@ function main(): void {
       }
       disconnectMultiplayer();
       resetFreeRoamSession();
-      enterFreeRoamPlay('Jalan-Jalan — Tekan [F] untuk Turun Sepeda!');
+      enterFreeRoamPlay(t('toast_freeroam_start'));
+      return;
+    }
+    if (gameMode === 'downhill') {
+      ensureDownhillWorld();
+      if (downhillSim && downhillTrack && downhillWorld && downhillPlayer) {
+        downhillRacers = createDownhillRacers(selectedBike, selectedCyclist);
+        downhillPlayer = downhillRacers.find((r) => r.isPlayer)!;
+        downhillSim.reset(selectedBike, save.downhillBestSplits ?? []);
+        downhillWorld.reset();
+        if (downhillGarageWalkerMesh) downhillGarageWalkerMesh.root.visible = false;
+        downhillMeshes.forEach((m, i) => {
+          m.root.visible = true;
+          m.setRiderVisible(true);
+          m.setBikeType(downhillRacers[i].bikeType);
+          if (downhillRacers[i].cyclistId) m.setCyclistId(downhillRacers[i].cyclistId);
+        });
+        hud.initDownhillMinimap(downhillTrack, downhillRacers);
+      }
+      audio.setMenuBgmActive(false);
+      phase = 'countdown';
+      countdownTimer = 3.2;
+      lastBeep = 4;
+      hud.enterCountdown();
+      requestDesktopPointerLock();
       return;
     }
 
@@ -1160,6 +1325,7 @@ function main(): void {
       m.setRiderVisible(true);
       m.setBikeType(racers[i].bikeType);
     });
+    audio.setMenuBgmActive(false);
     phase = 'countdown';
     countdownTimer = 3.2;
     lastBeep = 4;
@@ -1168,7 +1334,9 @@ function main(): void {
   };
 
   const restartRace = (): void => {
+    audio.setMenuBgmActive(false);
     resetCameraOrbit();
+    snapCameraNextFrame = true;
     tryEnterMobileFullscreen();
     if (finishModalTimer !== null) {
       clearTimeout(finishModalTimer);
@@ -1187,7 +1355,30 @@ function main(): void {
       phase = 'racing';
       hud.enterCountdown();
       hud.setCountdownText(null);
-      hud.showToast('Jalan-Jalan Dimulai Ulang!', 2.0);
+      hud.showToast(t('toast_freeroam_restart'), 2.0);
+      requestDesktopPointerLock();
+      return;
+    }
+    if (gameMode === 'downhill') {
+      ensureDownhillWorld();
+      if (downhillSim && downhillTrack && downhillWorld) {
+        downhillRacers = createDownhillRacers(selectedBike, selectedCyclist);
+        downhillPlayer = downhillRacers.find((r) => r.isPlayer)!;
+        downhillSim.reset(selectedBike, save.downhillBestSplits ?? []);
+        downhillWorld.reset();
+        if (downhillGarageWalkerMesh) downhillGarageWalkerMesh.root.visible = false;
+        downhillMeshes.forEach((m, i) => {
+          m.root.visible = true;
+          m.setRiderVisible(true);
+          m.setBikeType(downhillRacers[i].bikeType);
+          if (downhillRacers[i].cyclistId) m.setCyclistId(downhillRacers[i].cyclistId);
+        });
+        hud.initDownhillMinimap(downhillTrack, downhillRacers);
+      }
+      phase = 'countdown';
+      countdownTimer = 3.2;
+      lastBeep = 4;
+      hud.enterCountdown();
       requestDesktopPointerLock();
       return;
     }
@@ -1226,7 +1417,7 @@ function main(): void {
       closeSettingsModal();
       return;
     }
-    if (modeSelectModal && !modeSelectModal.hidden) {
+    if (phase === 'title' && mainMenuModes && !mainMenuModes.hidden) {
       closeModeSelectModal();
       return;
     }
@@ -1237,13 +1428,17 @@ function main(): void {
     if (phase === 'racing') {
       releaseDesktopPointerLock();
       phase = 'paused';
+      audio.setMenuBgmActive(true);
       if (gameMode === 'freeroam' && freeRoamSim) {
         hud.showFreeRoamPauseModal(freeRoamSim);
+      } else if (gameMode === 'downhill' && downhillSim && downhillPlayer) {
+        hud.showDownhillPauseModal(downhillPlayer, downhillSim);
       } else {
         hud.showPauseModal(player, sim.raceTime);
       }
     } else if (phase === 'paused') {
       phase = 'racing';
+      audio.setMenuBgmActive(false);
       hud.hideModal();
       requestDesktopPointerLock();
     }
@@ -1254,9 +1449,9 @@ function main(): void {
     const order: CameraMode[] = ['chase', 'low', 'helmet'];
     cameraMode = order[(order.indexOf(cameraMode) + 1) % order.length];
     const label: Record<CameraMode, string> = {
-      chase: 'Kamera: Jarak Jauh',
-      low: 'Kamera: Jarak Dekat',
-      helmet: 'Kamera: Sudut Pandang',
+      chase: t('cam_chase'),
+      low: t('cam_low'),
+      helmet: t('cam_helmet'),
     };
     hud.showToast(label[cameraMode], 1.5);
   };
@@ -1282,6 +1477,19 @@ function main(): void {
     freeRoamWorld?.setTimeOfDay(timeOfDay);
     cyclistMeshes.forEach((m) => m.setHeadlightActive(isNight));
     freeRoamPlayerMesh?.setHeadlightActive(isNight);
+    downhillMeshes.forEach((m) => m.setHeadlightActive(isNight));
+    if (downhillWorld) {
+      weather.applyAtmosphere(
+        weather.mode,
+        timeOfDay,
+        scene,
+        downhillWorld.skyMat,
+        track.roadMat,
+        hemi,
+        sun,
+        bloomPass
+      );
+    }
   };
 
   const toggleWeather = (): void => {
@@ -1291,10 +1499,7 @@ function main(): void {
     streetEvents.setWeather(next);
     freeRoamWorld?.setWeather(next);
     hud.setWeather(next);
-    hud.showToast(
-      next === 'gerimis' ? 'Cuaca: Habis Hujan (Aspal Basah)' : 'Cuaca: Cerah',
-      2.0
-    );
+    hud.showToast(next === 'gerimis' ? t('weather_rain') : t('weather_clear'), 2.0);
   };
 
   const cycleTimeOfDay = (): void => {
@@ -1303,9 +1508,9 @@ function main(): void {
     applyAtmosphereNow();
     hud.setTimeOfDay(timeOfDay);
     const label: Record<TimeOfDay, string> = {
-      pagi: 'Waktu: Pagi 06:45 WIB',
-      sore: 'Waktu: Sore Senja Bekasi',
-      malam: 'Waktu: Night Ride Bekasi! 🌙',
+      pagi: t('time_pagi'),
+      sore: t('time_sore'),
+      malam: t('time_malam'),
     };
     hud.showToast(label[timeOfDay], 2.0);
   };
@@ -1320,6 +1525,8 @@ function main(): void {
       if (phase === 'racing') {
         if (gameMode === 'freeroam' && freeRoamSim) {
           freeRoamSim.secretTurbo = !freeRoamSim.secretTurbo;
+        } else if (gameMode === 'downhill' && downhillSim) {
+          downhillSim.secretTurbo = !downhillSim.secretTurbo;
         } else {
           sim.secretTurbo = !sim.secretTurbo;
         }
@@ -1331,8 +1538,9 @@ function main(): void {
       }
     },
     onStartFromKey: () => {
-      if (phase === 'title' && !isAnyOverlayOpen()) openModeSelectModal();
-      else if (phase === 'garage') launchPlay();
+      if (phase === 'title' && !isAnyOverlayOpen() && (!mainMenuModes || mainMenuModes.hidden)) {
+        openModeSelectModal();
+      } else if (phase === 'garage') launchPlay();
     },
     onToggleDismount: () => {
       if (gameMode === 'freeroam' && phase === 'racing' && freeRoamSim && freeRoamWorld) {
@@ -1401,19 +1609,19 @@ function main(): void {
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(code).catch(() => {});
     }
-    hud.showToast(`Kode room disalin: ${code}`, 1.8);
+    hud.showToast(t('mp_toast_copied', { code }), 1.8);
   });
 
   window.addEventListener('beforeunload', () => {
     multiplayer.leave();
   });
 
-  const BIKE_CATALOG: ReadonlyArray<{ id: BikeType; name: string; tag: string }> = [
-    { id: 'roadbike', name: 'ROADBIKE', tag: '700c Aero' },
-    { id: 'fixie', name: 'FIXIE', tag: 'Deep Dish' },
-    { id: 'seli', name: 'SELI', tag: '20" Lipat' },
-    { id: 'gravel', name: 'GRAVEL', tag: '700×45c Trail' },
-    { id: 'mtb', name: 'MTB', tag: '29" Full-Sus' },
+  const BIKE_CATALOG: ReadonlyArray<{ id: BikeType; name: string; tagKey: 'bike_tag_roadbike' | 'bike_tag_fixie' | 'bike_tag_seli' | 'bike_tag_gravel' | 'bike_tag_mtb' }> = [
+    { id: 'roadbike', name: 'ROADBIKE', tagKey: 'bike_tag_roadbike' },
+    { id: 'fixie', name: 'FIXIE', tagKey: 'bike_tag_fixie' },
+    { id: 'seli', name: 'SELI', tagKey: 'bike_tag_seli' },
+    { id: 'gravel', name: 'GRAVEL', tagKey: 'bike_tag_gravel' },
+    { id: 'mtb', name: 'MTB', tagKey: 'bike_tag_mtb' },
   ];
 
   const bikeSlideEl = document.getElementById('bike-slide');
@@ -1502,7 +1710,7 @@ function main(): void {
     );
     const entry = BIKE_CATALOG[idx];
     if (bikeNameEl) bikeNameEl.textContent = entry.name;
-    if (bikeTagEl) bikeTagEl.textContent = entry.tag;
+    if (bikeTagEl) bikeTagEl.textContent = t(entry.tagKey);
     if (bikeCounterEl) bikeCounterEl.textContent = `${idx + 1} / ${BIKE_CATALOG.length}`;
     bikeDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
     triggerSlideAnim(bikeSlideEl, dir);
@@ -1519,6 +1727,12 @@ function main(): void {
       freeRoamSim.player.bikeType = b;
       freeRoamSim.stats.bikeType = b;
       freeRoamPlayerMesh.setBikeType(b);
+    }
+    if (downhillPlayer && downhillSim) {
+      downhillPlayer.bikeType = b;
+      downhillSim.stats.bikeType = b;
+      const dhIdx = downhillRacers.findIndex((r) => r.isPlayer);
+      if (dhIdx >= 0) downhillMeshes[dhIdx]?.setBikeType(b);
     }
     hud.updateGarageStats(b);
     syncBikeCarouselUI(dir);
@@ -1549,9 +1763,16 @@ function main(): void {
       freeRoamPlayerMesh.setCyclistId(cid);
     }
     freeRoamWalkerMesh?.setCyclistId(cid);
+    if (downhillPlayer) {
+      downhillPlayer.cyclistId = cid;
+      const dhIdx = downhillRacers.findIndex((r) => r.isPlayer);
+      if (dhIdx >= 0) downhillMeshes[dhIdx]?.setCyclistId(cid);
+    }
+    downhillGarageWalkerMesh?.setCyclistId(cid);
     if (playEmote) {
       raceGarageWalkerMesh.triggerEmote();
       freeRoamWalkerMesh?.triggerEmote();
+      downhillGarageWalkerMesh?.triggerEmote();
     }
     syncCyclistCarouselUI(dir);
   };
@@ -1593,6 +1814,125 @@ function main(): void {
     selectCyclistByIndex(cur + delta, delta, true);
   });
 
+  const QUALITY_CATALOG: Array<{
+    id: QualityPreset;
+    nameKey: 'quality_ringan_name' | 'quality_standar_name' | 'quality_tinggi_name';
+    tagKey: 'quality_ringan_tag' | 'quality_standar_tag' | 'quality_tinggi_tag';
+  }> = [
+    { id: 'ringan', nameKey: 'quality_ringan_name', tagKey: 'quality_ringan_tag' },
+    { id: 'standar', nameKey: 'quality_standar_name', tagKey: 'quality_standar_tag' },
+    { id: 'tinggi', nameKey: 'quality_tinggi_name', tagKey: 'quality_tinggi_tag' },
+  ];
+  const qualitySlideEl = document.getElementById('quality-slide');
+  const qualityNameEl = document.getElementById('quality-name');
+  const qualityTagEl = document.getElementById('quality-tag');
+  const qualityCounterEl = document.getElementById('quality-counter');
+  const qualityDotsEl = document.getElementById('quality-dots');
+  let qualityDotBtns: HTMLButtonElement[] = [];
+
+  const syncQualityCarouselUI = (dir: -1 | 0 | 1 = 0): void => {
+    const idx = Math.max(
+      0,
+      QUALITY_CATALOG.findIndex((q) => q.id === qualityPreset)
+    );
+    const entry = QUALITY_CATALOG[idx];
+    if (qualityNameEl) qualityNameEl.textContent = t(entry.nameKey);
+    if (qualityTagEl) qualityTagEl.textContent = t(entry.tagKey);
+    if (qualityCounterEl) qualityCounterEl.textContent = `${idx + 1} / ${QUALITY_CATALOG.length}`;
+    qualityDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
+    triggerSlideAnim(qualitySlideEl, dir);
+  };
+
+  const selectQualityByIndex = (rawIdx: number, dir: -1 | 0 | 1 = 0): void => {
+    const idx = ((rawIdx % QUALITY_CATALOG.length) + QUALITY_CATALOG.length) % QUALITY_CATALOG.length;
+    applyQualityPreset(QUALITY_CATALOG[idx].id);
+    syncQualityCarouselUI(dir);
+  };
+
+  qualityDotBtns = renderCarouselDots(qualityDotsEl, QUALITY_CATALOG.length, (i) => {
+    const cur = QUALITY_CATALOG.findIndex((q) => q.id === qualityPreset);
+    selectQualityByIndex(i, i >= cur ? 1 : -1);
+  });
+  syncQualityCarouselUI(0);
+
+  document.getElementById('quality-prev-btn')?.addEventListener('click', () => {
+    const cur = QUALITY_CATALOG.findIndex((q) => q.id === qualityPreset);
+    selectQualityByIndex(cur - 1, -1);
+  });
+  document.getElementById('quality-next-btn')?.addEventListener('click', () => {
+    const cur = QUALITY_CATALOG.findIndex((q) => q.id === qualityPreset);
+    selectQualityByIndex(cur + 1, 1);
+  });
+  bindCarouselSwipe(qualitySlideEl, (delta) => {
+    const cur = QUALITY_CATALOG.findIndex((q) => q.id === qualityPreset);
+    selectQualityByIndex(cur + delta, delta);
+  });
+
+  const LANG_CATALOG: Array<{
+    id: Language;
+    nameKey: 'lang_en_name' | 'lang_id_name';
+    tagKey: 'lang_en_tag' | 'lang_id_tag';
+  }> = [
+    { id: 'en', nameKey: 'lang_en_name', tagKey: 'lang_en_tag' },
+    { id: 'id', nameKey: 'lang_id_name', tagKey: 'lang_id_tag' },
+  ];
+  const langSlideEl = document.getElementById('lang-slide');
+  const langNameEl = document.getElementById('lang-name');
+  const langTagEl = document.getElementById('lang-tag');
+  const langCounterEl = document.getElementById('lang-counter');
+  const langDotsEl = document.getElementById('lang-dots');
+  let langDotBtns: HTMLButtonElement[] = [];
+
+  const syncLangCarouselUI = (dir: -1 | 0 | 1 = 0): void => {
+    const curLang = getLang();
+    const idx = Math.max(
+      0,
+      LANG_CATALOG.findIndex((l) => l.id === curLang)
+    );
+    const entry = LANG_CATALOG[idx];
+    if (langNameEl) langNameEl.textContent = t(entry.nameKey);
+    if (langTagEl) langTagEl.textContent = t(entry.tagKey);
+    if (langCounterEl) langCounterEl.textContent = `${idx + 1} / ${LANG_CATALOG.length}`;
+    langDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
+    triggerSlideAnim(langSlideEl, dir);
+  };
+
+  const selectLangByIndex = (rawIdx: number, dir: -1 | 0 | 1 = 0): void => {
+    const idx = ((rawIdx % LANG_CATALOG.length) + LANG_CATALOG.length) % LANG_CATALOG.length;
+    setLang(LANG_CATALOG[idx].id);
+    syncLangCarouselUI(dir);
+  };
+
+  langDotBtns = renderCarouselDots(langDotsEl, LANG_CATALOG.length, (i) => {
+    const cur = LANG_CATALOG.findIndex((l) => l.id === getLang());
+    selectLangByIndex(i, i >= cur ? 1 : -1);
+  });
+  syncLangCarouselUI(0);
+
+  document.getElementById('lang-prev-btn')?.addEventListener('click', () => {
+    const cur = LANG_CATALOG.findIndex((l) => l.id === getLang());
+    selectLangByIndex(cur - 1, -1);
+  });
+  document.getElementById('lang-next-btn')?.addEventListener('click', () => {
+    const cur = LANG_CATALOG.findIndex((l) => l.id === getLang());
+    selectLangByIndex(cur + 1, 1);
+  });
+  bindCarouselSwipe(langSlideEl, (delta) => {
+    const cur = LANG_CATALOG.findIndex((l) => l.id === getLang());
+    selectLangByIndex(cur + delta, delta);
+  });
+
+  onLangChange((lang) => {
+    document.documentElement.lang = lang;
+    applyDomTranslations();
+    syncBikeCarouselUI(0);
+    syncQualityCarouselUI(0);
+    syncLangCarouselUI(0);
+    hud.refreshLanguage();
+    if (player) player.name = t('player_you');
+    if (downhillPlayer) downhillPlayer.name = t('player_you');
+  });
+
   document.getElementById('menu-play-btn')?.addEventListener('click', openModeSelectModal);
   document.getElementById('menu-setting-btn')?.addEventListener('click', openSettingsModal);
   document.getElementById('menu-exit-btn')?.addEventListener('click', handleExitGame);
@@ -1607,6 +1947,30 @@ function main(): void {
     applyGameMode('freeroam');
     openGarage();
   });
+  document.getElementById('select-downhill-btn')?.addEventListener('click', () => {
+    if (downhillLoading) return;
+    closeModeSelectModal();
+    if (downhillAssetsLoaded) {
+      applyGameMode('downhill');
+      openGarage();
+      return;
+    }
+    downhillLoading = true;
+    const loadEl = document.getElementById('loading');
+    if (loadEl) loadEl.hidden = false;
+    hud.setLoadingProgress(0, t('loading_downhill'));
+    void preloadPolyAssets(DOWNHILL_POLY_ASSET_PATHS, (done, total) => {
+      const pct = total > 0 ? Math.round((done / total) * 95) : 95;
+      hud.setLoadingProgress(pct, t('loading_downhill_pct', { done, total }));
+    }).then(() => {
+      downhillAssetsLoaded = true;
+      downhillLoading = false;
+      hud.setLoadingProgress(100, t('loading_downhill_ready'));
+      hud.hideLoading();
+      applyGameMode('downhill');
+      openGarage();
+    });
+  });
   document.getElementById('mode-select-back-btn')?.addEventListener('click', closeModeSelectModal);
   document.getElementById('garage-go-btn')?.addEventListener('click', launchPlay);
   document.getElementById('garage-back-btn')?.addEventListener('click', backToTitle);
@@ -1620,25 +1984,8 @@ function main(): void {
       freeRoamSim.buyBoatTicket(kind);
       closeTicketModal();
       audio.playOvertake();
-      hud.showToast(`🎟️ Tiket ${BOAT_LABELS[kind]} aktif! Masuk area merah di Dermaga untuk naik.`, 3.0);
+      hud.showToast(t('toast_ticket_bought', { boat: localizeBoatLabel(kind) }), 3.0);
     });
-  });
-  document.getElementById('fullscreen-btn')?.addEventListener('click', () => {
-    const doc = document as Document & {
-      webkitFullscreenElement?: Element;
-      webkitExitFullscreen?: () => Promise<void> | void;
-    };
-    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
-      if (document.exitFullscreen) void document.exitFullscreen().catch(() => { });
-      else if (doc.webkitExitFullscreen) void doc.webkitExitFullscreen();
-      return;
-    }
-    const ok = requestFullscreenSafe();
-    if (!ok) {
-      window.alert(
-        'Browser ini (seperti Safari iPhone) tidak mendukung Layar Penuh otomatis di tab. Tekan Share (↑) → Add to Home Screen untuk bermain layar penuh.'
-      );
-    }
   });
   document.getElementById('btn-pause-controls')?.addEventListener('click', openSettingsModal);
   document.getElementById('btn-mobile-pause')?.addEventListener('click', () => {
@@ -1772,32 +2119,37 @@ function main(): void {
     openModeSelectModal();
   });
   document.getElementById('btn-main-menu')?.addEventListener('click', returnToMainMenu);
+  document.getElementById('pause-resume-btn')?.addEventListener('click', togglePause);
+  document.getElementById('pause-setting-btn')?.addEventListener('click', openSettingsModal);
+  document.getElementById('pause-restart-btn')?.addEventListener('click', restartRace);
+  document.getElementById('pause-main-menu-btn')?.addEventListener('click', returnToMainMenu);
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && phase === 'racing') {
       togglePause();
     }
+    audio.syncVisibility(document.hidden);
   });
 
   const callbacks: RaceCallbacks = {
     onBoostPad: () => {
       audio.playBoost();
-      hud.showToast('Boost Strip', 1.2);
+      hud.showToast(t('toast_boost_strip'), 1.2);
     },
     onCloseCall: (kind) => {
       audio.playCloseCall();
       if (kind === 'moto' || kind === 'car' || kind === 'emak') {
         audio.playHorn(kind !== 'car');
       }
-      const label =
+      const key =
         kind === 'emak'
-          ? 'Emak-Emak Sein Kanan Belok Kiri!'
+          ? 'toast_emak'
           : kind === 'moto'
-            ? 'Near Miss Motor!'
+            ? 'toast_near_miss_moto'
             : kind === 'car'
-              ? 'Near Miss Mobil!'
-              : 'Close Call!';
-      hud.showToast(`${label}  +Stamina`, 1.5);
+              ? 'toast_near_miss_car'
+              : 'toast_close_call';
+      hud.showToast(t(key), 1.5);
     },
     onHop: () => {
       audio.playHop();
@@ -1807,11 +2159,11 @@ function main(): void {
     },
     onHopClear: () => {
       audio.playCloseCall();
-      hud.showToast('Bunnyhop Clear!  +Stamina', 1.4);
+      hud.showToast(t('toast_hop_clear'), 1.4);
     },
     onWheelieBonus: () => {
       audio.playCloseCall();
-      hud.showToast('🔥 Wheelie Keren!  +Stamina', 1.5);
+      hud.showToast(t('toast_wheelie'), 1.5);
     },
     onSkid: () => {
       audio.playSkid();
@@ -1824,48 +2176,45 @@ function main(): void {
     },
     onBell: (reactedCount) => {
       audio.playBicycleBell();
-      hud.showToast(
-        reactedCount > 0 ? 'Kring-Kring! Jalan Terbuka' : 'Kring-Kring!',
-        1.1
-      );
+      hud.showToast(t(reactedCount > 0 ? 'toast_bell_clear' : 'toast_bell'), 1.1);
     },
     onSidewalkHop: () => {
-      hud.showToast('Naik Trotoar!', 1.2);
+      hud.showToast(t('toast_sidewalk'), 1.2);
     },
     onShortcutEnter: (name) => {
-      hud.showToast(`Jalan Tikus — ${name}!`, 1.7);
+      hud.showToast(t('toast_shortcut_enter', { name: localizeShortcutName(name) }), 1.7);
     },
     onShortcutExit: () => {
       audio.playBoost();
-      hud.showToast('Potong Jalur!  +Boost', 1.5);
+      hud.showToast(t('toast_shortcut_exit'), 1.5);
     },
     onSpeedBumpHit: () => {
       audio.playSpeedBump();
-      hud.showToast('Polisi Tidur!', 1.1);
+      hud.showToast(t('toast_bump'), 1.1);
     },
     onSpeedBumpClear: () => {
       audio.playCloseCall();
-      hud.showToast('Lompati Polisi Tidur!  +Boost', 1.4);
+      hud.showToast(t('toast_bump_clear'), 1.4);
     },
     onHazardHit: () => {
       audio.playHazardBump();
-      hud.showToast('Clipped Cone!', 1.3);
+      hud.showToast(t('toast_cone'), 1.3);
     },
     onTrafficBump: (kind) => {
       audio.playHorn(kind === 'moto');
       audio.playHazardBump();
-      hud.showToast(kind === 'moto' ? 'Senggol Motor!' : 'Senggol Mobil!', 1.4);
+      hud.showToast(t(kind === 'moto' ? 'toast_bump_moto' : 'toast_bump_car'), 1.4);
     },
     onOvertake: (newRank) => {
       audio.playOvertake();
-      hud.showToast(`Naik ke P${newRank}`, 1.3);
+      hud.showToast(t('toast_overtake_race', { rank: newRank }), 1.3);
     },
     onLap: (lap) => {
       audio.playLapBell();
-      hud.showToast(lap === 2 ? 'Putaran Terakhir!' : `Lap ${lap}`, 2.2);
+      hud.showToast(lap === 2 ? t('toast_lap_final') : t('toast_lap_n', { lap }), 2.2);
     },
     onDistrictChange: (district) => {
-      hud.showToast(district.title, 2.0);
+      hud.showToast(localizeDistrictTitle(district.id), 2.0);
     },
     onFinish: (rank, finishTime) => {
       if (phase === 'finished') return;
@@ -1878,7 +2227,7 @@ function main(): void {
           .clone()
           .addScaledVector(sampleTmp.right, track.getRacerLat(player));
         streetEvents.spawnConfetti(partyPos);
-        hud.showToast(`🏆 PODIUM JUARA ${rank}!`, 2.2);
+        hud.showToast(t('toast_podium', { rank }), 2.2);
       } else {
         audio.playFinish(false);
       }
@@ -1973,22 +2322,25 @@ function main(): void {
   const freeRoamCallbacks: FreeRoamCallbacks = {
     onSpotFound: (spot, foundCount, total) => {
       audio.playOvertake();
-      hud.showToast(`📍 ${spot.name} (${foundCount}/${total}) +Boost!`, 2.2);
+      hud.showToast(
+        t('toast_spot_found', { name: localizeSpotName(spot.id), count: foundCount, total }),
+        2.2
+      );
     },
     onAllSpotsFound: () => {
       audio.playCheer();
-      hud.showToast('🏆 Semua 7 Spot Bekasi Ditemukan!', 2.8);
+      hud.showToast(t('toast_all_spots'), 2.8);
     },
     onCoffeeBoost: (shopName) => {
       audio.playBoost();
       if (freeRoamSim?.onFoot) {
         freeRoamWalkerMesh?.triggerEmote('drink', 2.7);
       }
-      hud.showToast(`☕ Kopi Boost di ${shopName}! +Stamina`, 2.0);
+      hud.showToast(t('toast_coffee_boost', { shop: shopName }), 2.0);
     },
     onRampLaunch: () => {
       audio.playHop();
-      hud.showToast('🚀 Ramp Launch Alun-Alun!', 1.5);
+      hud.showToast(t('toast_ramp_alun'), 1.5);
     },
     onHop: () => {
       audio.playHop();
@@ -1998,7 +2350,7 @@ function main(): void {
     },
     onWheelieBonus: () => {
       audio.playCloseCall();
-      hud.showToast('🔥 Wheelie Keren!  +Stamina', 1.5);
+      hud.showToast(t('toast_wheelie'), 1.5);
     },
     onSkid: (pos) => {
       audio.playSkid();
@@ -2009,86 +2361,107 @@ function main(): void {
       if (multiplayer.isConnected() && freeRoamSim) {
         multiplayer.sendBell(freeRoamSim.x, freeRoamSim.z);
       }
-      hud.showToast(reacted > 0 ? 'Kring-Kring! Jalan Terbuka' : 'Kring-Kring!', 1.1);
+      hud.showToast(t(reacted > 0 ? 'toast_bell_clear' : 'toast_bell'), 1.1);
     },
     onTrafficBump: (kind) => {
       audio.playHorn(kind === 'moto');
       audio.playHazardBump();
-      hud.showToast(kind === 'moto' ? 'Senggol Motor!' : 'Senggol Mobil!', 1.4);
+      hud.showToast(t(kind === 'moto' ? 'toast_bump_moto' : 'toast_bump_car'), 1.4);
     },
     onZoneChange: (zoneName) => {
-      hud.showToast(zoneName, 1.8);
+      hud.showToast(localizeFreeRoamZone(zoneName), 1.8);
     },
     onDismount: () => {
       hud.setDismounted(true);
-      hud.showToast('Turun dari Sepeda — Jalan Kaki ([F] Naik lagi)', 2.0);
+      hud.showToast(t('toast_dismount'), 2.0);
     },
     onMount: () => {
       hud.setDismounted(false);
-      hud.showToast('Naik Sepeda!', 1.2);
+      hud.showToast(t('toast_mount'), 1.2);
     },
     onTooFarFromBike: (distMeters) => {
-      hud.showToast(`Terlalu jauh dari sepeda (${distMeters}m)`, 1.5);
+      hud.showToast(t('toast_too_far_bike', { dist: distMeters }), 1.5);
     },
     onNearMiss: (kind, combo) => {
       audio.playCloseCall();
       audio.playHorn(kind !== 'car');
-      const label =
-        kind === 'emak'
-          ? 'Emak-Emak Sein Kanan Belok Kiri!'
-          : kind === 'moto'
-            ? 'Near Miss Motor!'
-            : 'Near Miss Mobil!';
-      hud.showToast(`${label} ${combo >= 2 ? `(${combo}×)` : '+Stamina'}`, 1.5);
+      if (combo >= 2) {
+        const label =
+          kind === 'emak'
+            ? t('combo_emak')
+            : kind === 'moto'
+              ? t('toast_near_miss_moto').replace(/\s*\+Stamina$/i, '')
+              : t('toast_near_miss_car').replace(/\s*\+Stamina$/i, '');
+        hud.showToast(t('toast_near_miss_combo', { label, combo }), 1.5);
+      } else {
+        hud.showToast(
+          t(kind === 'emak' ? 'toast_emak' : kind === 'moto' ? 'toast_near_miss_moto' : 'toast_near_miss_car'),
+          1.5
+        );
+      }
     },
     onCombo: (label, count) => {
-      hud.showToast(`⚡ COMBO ${count}× — ${label}!`, 1.4);
+      hud.showToast(t('toast_combo', { count, label }), 1.4);
     },
     onSegmentStart: (seg) => {
       audio.playSegmentStart();
-      hud.showToast(`🏁 SEGMEN DIMULAI: ${seg.name} (Gold ${seg.goldSec}s)`, 2.2);
+      hud.showToast(
+        t('toast_seg_start', { name: localizeSegmentName(seg.id), sec: seg.goldSec }),
+        2.2
+      );
     },
     onSegmentFinish: (seg, timeSec, medal, isPb) => {
       audio.playMedal(medal === 'GOLD');
       const medalTag = medal ? ` · 🏅 ${medal}` : '';
       const pbTag = isPb ? ' · NEW PB!' : '';
-      hud.showToast(`⏱️ ${seg.name}: ${timeSec.toFixed(2)}s${medalTag}${pbTag}`, 2.8);
+      hud.showToast(
+        t('toast_seg_finish', {
+          name: localizeSegmentName(seg.id),
+          time: timeSec.toFixed(2),
+          medal: medalTag,
+          pb: pbTag,
+        }),
+        2.8
+      );
     },
     onMissionStart: (mission) => {
       audio.playSegmentStart();
-      hud.showToast(`🎯 MISI: ${mission.desc} (${mission.timeLimitSec}s)`, 2.5);
+      const loc = localizeMission(mission.id);
+      hud.showToast(t('toast_mission_start', { desc: loc.desc, sec: mission.timeLimitSec }), 2.5);
     },
     onMissionComplete: (mission) => {
       audio.playMedal(true);
-      hud.showToast(`✅ MISI SELESAI: ${mission.title}! +Full Stamina`, 2.6);
+      const loc = localizeMission(mission.id);
+      hud.showToast(t('toast_mission_done', { title: loc.title }), 2.6);
     },
     onMissionFail: (mission) => {
       audio.playHazardBump();
-      hud.showToast(`⏱️ Waktu Habis: ${mission.title}`, 2.0);
+      const loc = localizeMission(mission.id);
+      hud.showToast(t('toast_mission_fail', { title: loc.title }), 2.0);
     },
     onPhotoSnap: (source, label) => {
       audio.playCameraShutter();
       hud.triggerCameraFlash();
       hud.showToast(
-        source === 'pose' ? `📸 Foto Gowes di ${label}!` : '📸 Pose Keren CFD! +Stamina',
+        source === 'pose' ? t('toast_photo_pose', { label }) : t('toast_photo_cfd'),
         1.8
       );
     },
     onCatHit: () => {
       audio.playCatMeow();
-      hud.showToast('🐈 Kucing Oren Nyebrang di Gang!', 1.5);
+      hud.showToast(t('toast_cat_gang'), 1.5);
     },
     onCatClear: () => {
       audio.playCloseCall();
-      hud.showToast('🐈 Lompati Kucing Oren! +Boost', 1.5);
+      hud.showToast(t('toast_cat_gang_clear'), 1.5);
     },
     onSpeedBumpHit: () => {
       audio.playSpeedBump();
-      hud.showToast('Polisi Tidur Gang Harapan!', 1.1);
+      hud.showToast(t('toast_bump_gang'), 1.1);
     },
     onSpeedBumpClear: () => {
       audio.playCloseCall();
-      hud.showToast('Lompati Polisi Tidur! +Boost', 1.4);
+      hud.showToast(t('toast_bump_clear'), 1.4);
     },
     onBikeSwap: (newBike) => {
       audio.playInteract();
@@ -2097,39 +2470,31 @@ function main(): void {
       document
         .querySelectorAll('#bike-picker .bike-opt')
         .forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.bike === newBike));
-      const label =
-        newBike === 'roadbike'
-          ? 'Roadbike'
-          : newBike === 'fixie'
-            ? 'Fixie'
-            : newBike === 'gravel'
-              ? 'Gravel'
-              : 'Seli';
-      hud.showToast(`🚲 Ganti Sepeda: ${label}!`, 1.8);
+      hud.showToast(t('toast_bike_swap', { bike: localizeBikeLabel(newBike) }), 1.8);
     },
     onShopOrder: (shopName, item) => {
       audio.playInteract();
-      hud.showToast(`☕ Pesan ${item} di ${shopName}! +Full Stamina & Buff`, 2.4);
+      hud.showToast(t('toast_shop_order', { item, shop: shopName }), 2.4);
     },
     onLogHit: () => {
       audio.playSpeedBump();
-      hud.showToast('🪵 Tersandung Batang Kayu!', 1.2);
+      hud.showToast(t('toast_log_hit'), 1.2);
     },
     onLogClear: () => {
       audio.playCloseCall();
-      hud.showToast('🪵 Lompati Batang Kayu! +Boost', 1.4);
+      hud.showToast(t('toast_log_clear'), 1.4);
     },
     onWildlifeHit: (animalName) => {
       audio.playHazardBump();
-      hud.showToast(`🦌 Kaget! Hampir Nabrak ${animalName}!`, 1.5);
+      hud.showToast(t('toast_wild_hit', { animal: animalName }), 1.5);
     },
     onWildlifeClear: (animalName) => {
       audio.playCloseCall();
-      hud.showToast(`🦎 Lompati ${animalName}! +Boost`, 1.5);
+      hud.showToast(t('toast_wild_clear', { animal: animalName }), 1.5);
     },
     onWaterSplash: (isMud) => {
       audio.playSplash();
-      hud.showToast(isMud ? '💦 Cipratan Lumpur Trail!' : '💦 Terjang Sungai Hutan Kota!', 1.3);
+      hud.showToast(t(isMud ? 'toast_splash_mud' : 'toast_splash_river'), 1.3);
     },
     onOpenTicketBooth: () => {
       audio.playInteract();
@@ -2137,42 +2502,150 @@ function main(): void {
     },
     onNeedBoatTicket: () => {
       audio.playHazardBump();
-      hud.showToast('🎟️ Beli tiket dulu di Loket Wisata Air (area merah sebelah dermaga)!', 2.6);
+      hud.showToast(t('toast_need_ticket'), 2.6);
     },
     onBoardBoat: (kind) => {
       audio.playOvertake();
       hud.setDismounted(false);
       const msg =
         kind === 'banana'
-          ? '🍌 Naik Banana Boat! Dikemudikan NPC — nikmati ombak, tekan [F] untuk turun.'
+          ? t('toast_board_banana')
           : kind === 'kapal'
-            ? '⛵ Naik Perahu Wisata! Dikemudikan nahkoda NPC — duduk santai keliling Kalimalang, tekan [F] untuk turun.'
-            : `🚤 Naik ${BOAT_LABELS[kind]}! Tekan [F] untuk turun kembali ke dermaga.`;
+            ? t('toast_board_kapal')
+            : t('toast_board_speed', { boat: localizeBoatLabel(kind) });
       hud.showToast(msg, 2.8);
     },
     onLeaveBoat: () => {
       audio.playInteract();
       hud.setDismounted(true);
-      hud.showToast('🏝️ Turun ke Dermaga Kalimalang. Sepeda terparkir di dekat loket!', 2.2);
+      hud.showToast(t('toast_leave_boat'), 2.2);
     },
-    onEasterEggSpot: (kind, label, foundCount, total, firstTime) => {
+    onEasterEggSpot: (kind, _label, foundCount, total, firstTime) => {
       audio.playEasterEggSound(kind);
       const icon = kind === 'bigfoot' ? '🦶' : '👻';
       const action =
         kind === 'bigfoot'
-          ? 'Awas ketabrak!'
+          ? t('easter_act_bigfoot')
           : kind === 'pocong'
-            ? 'Lompat-lompat di semak!'
-            : 'Melayang di tepi sungai!';
-      const tag = firstTime ? `EASTER EGG ${foundCount}/${total}` : 'EASTER EGG';
-      hud.showToast(`${icon} ${tag}: ${label}! ${action} +Boost`, 3.0);
+            ? t('easter_act_pocong')
+            : t('easter_act_kunti');
+      const tag = firstTime
+        ? t('easter_tag_first', { count: foundCount, total })
+        : t('easter_tag_repeat');
+      hud.showToast(
+        t('toast_easter_egg', {
+          icon,
+          tag,
+          label: localizeEasterEggLabel(kind),
+          action,
+        }),
+        3.0
+      );
     },
     onKuntilanakHit: () => {
       triggerKuntilanakScare();
     },
     onTelolet: () => {
       audio.playTelolet();
-      hud.showToast('🎺 OM TELOLET OM!! Bus/Truk Bekasi Membalas!', 2.2);
+      hud.showToast(t('toast_telolet'), 2.2);
+    },
+  };
+
+  const downhillCallbacks: DownhillCallbacks = {
+    onHop: () => audio.playHop(),
+    onLand: () => audio.playLand(),
+    onCleanLanding: (airtimeSec) => {
+      audio.playCleanLanding();
+      hud.showToast(t('toast_dh_clean', { sec: airtimeSec.toFixed(1) }), 1.5);
+    },
+    onHardLanding: () => {
+      audio.playHardLanding();
+      hud.showToast(t('toast_dh_hard'), 1.3);
+    },
+    onSkid: () => audio.playSkid(),
+    onLogClear: () => {
+      audio.playCloseCall();
+      hud.showToast(t('toast_dh_log_clear'), 1.4);
+    },
+    onLogHit: () => {
+      audio.playHazardBump();
+      hud.showToast(t('toast_dh_log_hit'), 1.4);
+    },
+    onRockHit: () => {
+      audio.playRockClatter();
+      audio.playHazardBump();
+      hud.showToast(t('toast_dh_rock_hit'), 1.4);
+    },
+    onWildlifeDodge: (kind) => {
+      audio.playCloseCall();
+      const label =
+        kind === 'pig' ? t('wild_dh_pig') : kind === 'dog' ? t('wild_dh_dog') : t('wild_dh_chicken');
+      hud.showToast(t('toast_dh_wild_dodge', { animal: label }), 1.4);
+    },
+    onWildlifeHit: (kind) => {
+      audio.playHazardBump();
+      const label =
+        kind === 'pig' ? t('wild_dh_pig') : kind === 'dog' ? t('wild_dh_dog') : t('wild_dh_chicken');
+      hud.showToast(t('toast_dh_wild_hit', { animal: label }), 1.4);
+    },
+    onPhotoSnap: () => {
+      audio.playCameraShutter();
+      hud.triggerCameraFlash();
+      hud.showToast(t('toast_dh_photo'), 1.5);
+    },
+    onWaterSplash: (isMud) => {
+      audio.playSplash();
+      hud.showToast(t(isMud ? 'toast_dh_mud' : 'toast_dh_stream'), 1.2);
+    },
+    onBell: () => audio.playBicycleBell(),
+    onCheckpoint: (sectorIdx, _splitSec, deltaSec) => {
+      audio.playOvertake();
+      const deltaStr =
+        deltaSec === null
+          ? ''
+          : deltaSec <= 0
+            ? ` · ${deltaSec.toFixed(1)}s`
+            : ` · +${deltaSec.toFixed(1)}s`;
+      hud.showToast(t('toast_dh_checkpoint', { idx: sectorIdx, delta: deltaStr }), 2.0);
+    },
+    onSectorChange: (label) => {
+      const idx = ['BASECAMP', 'HUTAN PINUS', 'GERBANG BATU', 'PUNGGUNGAN', 'SPRINT LEMBAH'].findIndex(
+        (k) => label.toUpperCase().includes(k)
+      );
+      hud.showToast(idx >= 0 ? localizeDownhillSectorLabel(idx) : label, 2.0);
+    },
+    onFlowCombo: (label, count) =>
+      hud.showToast(t('toast_dh_flow', { count, label: localizeFlowLabel(label) }), 1.4),
+    onCliffRespawn: () => {
+      audio.playHazardBump();
+      hud.showToast(t('toast_dh_cliff'), 1.6);
+    },
+    onOvertake: (newRank) => {
+      audio.playOvertake();
+      hud.showToast(t('toast_dh_overtake', { rank: newRank }), 1.2);
+    },
+    onFinish: (playerRank, finishTime, medal) => {
+      audio.playFinish(playerRank <= 3);
+      const isNewPb = !save.downhillBestTime || finishTime < save.downhillBestTime;
+      if (isNewPb) {
+        save.downhillBestTime = finishTime;
+        if (downhillSim) save.downhillBestSplits = [...downhillSim.splitTimes];
+        if (medal) save.downhillMedal = medal;
+        writeSave(save);
+      }
+      finishModalTimer = window.setTimeout(() => {
+        if (phase === 'racing' && downhillSim && downhillPlayer) {
+          releaseDesktopPointerLock();
+          phase = 'finished';
+          hud.showDownhillFinishModal(
+            downhillRacers,
+            downhillPlayer,
+            downhillSim,
+            save.downhillBestTime ?? null,
+            isNewPb
+          );
+        }
+      }, 1100);
     },
   };
 
@@ -2220,8 +2693,14 @@ function main(): void {
     const camOrbitActive = camDragActive || isDesktopPointerLocked();
     const posRate = camOrbitActive ? 18 : 10;
     const tgtRate = camOrbitActive ? 20 : 12;
-    camPos.lerp(desiredCamPos, 1 - Math.exp(-posRate * dt));
-    camTarget.lerp(desiredTarget, 1 - Math.exp(-tgtRate * dt));
+    if (snapCameraNextFrame || camPos.distanceToSquared(desiredCamPos) > 1600) {
+      camPos.copy(desiredCamPos);
+      camTarget.copy(desiredTarget);
+      snapCameraNextFrame = false;
+    } else {
+      camPos.lerp(desiredCamPos, 1 - Math.exp(-posRate * dt));
+      camTarget.lerp(desiredTarget, 1 - Math.exp(-tgtRate * dt));
+    }
     camera.position.copy(camPos);
     camera.lookAt(camTarget);
     camera.rotateZ(-lean * 0.16 * (1 - orbitBlend));
@@ -2384,8 +2863,14 @@ function main(): void {
           .copy(garageBikePosTmp)
           .addScaledVector(roamFwdTmp, panFwd - 0.15)
           .addScaledVector(worldUpVec, 0.88);
-        camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
-        camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));
+        if (snapCameraNextFrame || camPos.distanceToSquared(desiredCamPos) > 1600) {
+          camPos.copy(desiredCamPos);
+          camTarget.copy(desiredTarget);
+          snapCameraNextFrame = false;
+        } else {
+          camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
+          camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));
+        }
         camera.position.copy(camPos);
         camera.lookAt(camTarget);
       } else if (cameraMode === 'helmet') {
@@ -2473,6 +2958,172 @@ function main(): void {
       return;
     }
 
+    if (gameMode === 'downhill' && downhillTrack && downhillWorld && downhillSim && downhillPlayer) {
+      downhillWorld.skyMat.uniforms.uTime.value = elapsed;
+      downhillWorld.update(
+        dt,
+        elapsed,
+        camera.position.x,
+        camera.position.z,
+        cullDist,
+        downhillSim.currentWindDir,
+        downhillSim.currentWindSpeedKmh
+      );
+
+      if (phase === 'countdown') {
+        countdownTimer -= dt;
+        const sec = Math.ceil(countdownTimer);
+        if (sec < lastBeep && sec >= 1 && sec <= 3) {
+          lastBeep = sec;
+          hud.setCountdownText(String(sec));
+          audio.playCountdown(false);
+        }
+        if (countdownTimer <= 0) {
+          phase = 'racing';
+          hud.setCountdownText(t('countdown_drop'));
+          audio.playCountdown(true);
+          setTimeout(() => hud.setCountdownText(null), 650);
+        }
+      } else if (phase === 'racing' || phase === 'finished') {
+        const dhInput = input.sample();
+        downhillSim.step(
+          downhillRacers,
+          dhInput,
+          downhillTrack,
+          downhillWorld,
+          downhillCallbacks,
+          dt,
+          weather.mode === 'gerimis'
+        );
+        downhillWorld.applyAltitudeAtmosphere(
+          downhillSim.currentElevation,
+          weather.mode,
+          timeOfDay,
+          scene
+        );
+        const nearPlane =
+          camera.position.distanceTo(downhillWorld.flyingPlanePos) < 160;
+        audio.updateDownhillAmbience(
+          downhillPlayer.speed,
+          downhillPlayer.hopY > 0.08,
+          downhillSim.currentSurface,
+          downhillSim.currentWindSpeedKmh,
+          nearPlane,
+          dt,
+          phase === 'racing',
+          weather.mode
+        );
+        hud.updateDownhill(downhillRacers, downhillPlayer, downhillTrack, downhillSim, dt);
+      }
+
+      for (let i = 0; i < downhillRacers.length; i++) {
+        const dr = downhillRacers[i];
+        downhillTrack.samplePose(dr.totalS, dr.lat, dhSampleTmp);
+        const yaw = Math.atan2(dhSampleTmp.tangent.x, dhSampleTmp.tangent.z);
+        downhillMeshes[i].updateWorld(dr, dhSampleTmp.pos, yaw, dhSampleTmp.slope);
+      }
+
+      downhillTrack.samplePose(downhillPlayer.totalS, downhillPlayer.lat, dhSampleTmp);
+      downhillWorld.skyDome.position.copy(dhSampleTmp.pos);
+
+      if (phase === 'garage') {
+        const anchor = downhillWorld.getGarageAnchor();
+        downhillWorld.skyDome.position.copy(anchor.pos);
+        downhillPlayer.lean = 0;
+        downhillPlayer.hopY = 0;
+        downhillMeshes.forEach((m, i) => {
+          if (downhillRacers[i].isPlayer) {
+            m.updateWorld(downhillPlayer!, anchor.pos, anchor.yaw, 0);
+          }
+        });
+        if (downhillGarageWalkerMesh) {
+          downhillGarageWalkerMesh.root.visible = true;
+          downhillGarageWalkerMesh.update(anchor.walkerPos, anchor.walkerYaw, 0, 0, 0, false);
+        }
+        const { rightDist, panFwd } = getGarageFraming();
+        const sway = Math.sin(elapsed * 0.55) * 0.35;
+        dhFwdTmp.set(Math.sin(anchor.yaw), 0, Math.cos(anchor.yaw));
+        dhRightTmp.set(-dhFwdTmp.z, 0, dhFwdTmp.x);
+        desiredCamPos
+          .copy(anchor.pos)
+          .addScaledVector(dhRightTmp, rightDist)
+          .addScaledVector(dhFwdTmp, panFwd + 0.65 + sway)
+          .addScaledVector(worldUpVec, 1.14);
+        desiredTarget
+          .copy(anchor.pos)
+          .addScaledVector(dhFwdTmp, panFwd - 0.15)
+          .addScaledVector(worldUpVec, 0.88);
+        if (snapCameraNextFrame || camPos.distanceToSquared(desiredCamPos) > 1600) {
+          camPos.copy(desiredCamPos);
+          camTarget.copy(desiredTarget);
+          snapCameraNextFrame = false;
+          if (Math.abs(camera.fov - 64) > 0.05) {
+            camera.fov = 64;
+            camera.updateProjectionMatrix();
+          }
+        } else {
+          camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
+          camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));
+          if (Math.abs(camera.fov - 64) > 0.05) {
+            camera.fov += (64 - camera.fov) * (1 - Math.exp(-6 * dt));
+            camera.updateProjectionMatrix();
+          }
+        }
+        camera.position.copy(camPos);
+        camera.lookAt(camTarget);
+      } else {
+        if (downhillGarageWalkerMesh) downhillGarageWalkerMesh.root.visible = false;
+        dhPosTmp.copy(dhSampleTmp.pos);
+        dhFwdTmp.copy(dhSampleTmp.tangent);
+
+        if (cameraMode === 'helmet') {
+          const clampedYaw = THREE.MathUtils.clamp(camOrbitYaw, -1.35, 1.35);
+          roamLookTmp.copy(dhFwdTmp).applyAxisAngle(worldUpVec, clampedYaw);
+          desiredCamPos.copy(dhPosTmp).addScaledVector(dhFwdTmp, 0.55).addScaledVector(worldUpVec, 1.62);
+          desiredTarget
+            .copy(dhPosTmp)
+            .addScaledVector(roamLookTmp, 28)
+            .addScaledVector(worldUpVec, 1.3 - Math.sin(camOrbitPitch) * 18);
+          camera.position.copy(desiredCamPos);
+          camera.lookAt(desiredTarget);
+          camera.rotateZ(-downhillPlayer.lean * 0.3);
+        } else {
+          const backDist = cameraMode === 'low' ? 4.2 : 6.2;
+          const heightUp = cameraMode === 'low' ? 1.55 : 2.85;
+          applyOrbitChaseCamera(
+            dhPosTmp,
+            dhFwdTmp,
+            backDist,
+            heightUp,
+            1.15,
+            14,
+            dhSampleTmp.slope * 6,
+            downhillPlayer.lean,
+            dt
+          );
+          if (downhillSim.cameraShake > 0.01) {
+            const amp = downhillSim.cameraShake * 0.08;
+            camera.position.x += Math.sin(elapsed * 52) * amp;
+            camera.position.y += Math.cos(elapsed * 47) * amp;
+          }
+        }
+
+        const speedKmh = downhillPlayer.speed * 3.6;
+        const targetFov =
+          64 +
+          Math.max(0, (speedKmh - 42) / 38) * 10 +
+          (downhillPlayer.hopY > 0.2 ? 3.5 : 0) +
+          (downhillPlayer.boostTimer > 0 ? 4 : 0);
+        if (Math.abs(camera.fov - targetFov) > 0.05) {
+          camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-6 * dt));
+          camera.updateProjectionMatrix();
+        }
+      }
+
+      renderScene();
+      return;
+    }
+
     track.boostMat.uniforms.uTime.value = elapsed;
 
     if (phase === 'garage') {
@@ -2480,7 +3131,7 @@ function main(): void {
       garageBikePosTmp
         .copy(sampleTmp.pos)
         .addScaledVector(sampleTmp.right, -10.85)
-        .addScaledVector(sampleTmp.up, 0.22);
+        .addScaledVector(sampleTmp.up, 0.30);
     }
 
     // Update live Indonesian morning traffic, animated Bekasi city, sidewalk pedestrians & street events
@@ -2503,24 +3154,24 @@ function main(): void {
           audio.playCameraShutter();
           hud.triggerCameraFlash();
           sim.stats.photosTaken++;
-          hud.showToast('📸 Pose Keren!  +Stamina', 1.5);
+          hud.showToast(t('toast_photo_race'), 1.5);
         },
         onCatHit: () => {
           audio.playCatMeow();
-          hud.showToast('🐈 Kucing Oren Nyebrang!', 1.5);
+          hud.showToast(t('toast_cat_hit'), 1.5);
         },
         onCatClear: () => {
           audio.playCloseCall();
-          hud.showToast('🐈 Lompati Kucing Oren!  +Boost', 1.5);
+          hud.showToast(t('toast_cat_clear'), 1.5);
         },
         onPotholeHit: (isWet) => {
           if (isWet) audio.playSplash();
           else audio.playSpeedBump();
-          hud.showToast(isWet ? '💦 Genangan Air!' : '🕳️ Lubang Jalan!', 1.2);
+          hud.showToast(t(isWet ? 'toast_pothole_wet' : 'toast_pothole'), 1.2);
         },
         onPotholeClear: () => {
           audio.playCloseCall();
-          hud.showToast('✨ Lompati Lubang!  +Boost', 1.4);
+          hud.showToast(t('toast_pothole_clear'), 1.4);
         },
       },
       phase === 'racing',
@@ -2539,7 +3190,7 @@ function main(): void {
       }
       if (countdownTimer <= 0) {
         phase = 'racing';
-        hud.setCountdownText('GOWES!');
+        hud.setCountdownText(t('countdown_go'));
         audio.playCountdown(true);
         setTimeout(() => hud.setCountdownText(null), 650);
       }
@@ -2554,22 +3205,22 @@ function main(): void {
           cityLife,
           () => {
             // audio.playAnomalyAudio();
-            hud.showToast('⚡ PESEPEDA ANOMALI!', 2.4);
+            hud.showToast(t('toast_anomaly'), 2.4);
           },
           () => {
             anomalyPeloton.scheduleSpawn(20.0);
           }
         );
         anomalyPeloton.update(dt, player, track, cityLife, () => {
-          hud.showToast('🔥 PLETON ANOMALI!', 2.5);
+          hud.showToast(t('toast_anomaly_peloton'), 2.5);
         });
         longAnomaly.update(dt, player, track, cityLife, () => {
           audio.playBicycleBell();
-          hud.showToast('ANOMALI SEPEDA PANJANG LEWAT!', 2.4);
+          hud.showToast(t('toast_anomaly_long'), 2.4);
         });
         tallAnomaly.update(dt, player, track, cityLife, () => {
           audio.playBicycleBell();
-          hud.showToast('ANOMALI SEPEDA TINGGI LEWAT!', 2.4);
+          hud.showToast(t('toast_anomaly_tall'), 2.4);
         });
       }
       audio.updateRace(
@@ -2632,8 +3283,14 @@ function main(): void {
         .copy(garageBikePosTmp)
         .addScaledVector(sampleTmp.tangent, panFwd - 0.15)
         .addScaledVector(sampleTmp.up, 0.88);
-      camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
-      camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));
+      if (snapCameraNextFrame || camPos.distanceToSquared(desiredCamPos) > 1600) {
+        camPos.copy(desiredCamPos);
+        camTarget.copy(desiredTarget);
+        snapCameraNextFrame = false;
+      } else {
+        camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
+        camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));
+      }
       camera.position.copy(camPos);
       camera.lookAt(camTarget);
     } else {
@@ -2649,8 +3306,14 @@ function main(): void {
         .addScaledVector(sampleTmp.right, Math.sin(angle) * 10)
         .addScaledVector(sampleTmp.up, 4.2);
       desiredTarget.copy(riderPos).addScaledVector(sampleTmp.tangent, 12).addScaledVector(sampleTmp.up, 1.2);
-      camPos.lerp(desiredCamPos, 1 - Math.exp(-4 * dt));
-      camTarget.lerp(desiredTarget, 1 - Math.exp(-4 * dt));
+      if (snapCameraNextFrame || camPos.distanceToSquared(desiredCamPos) > 1600) {
+        camPos.copy(desiredCamPos);
+        camTarget.copy(desiredTarget);
+        snapCameraNextFrame = false;
+      } else {
+        camPos.lerp(desiredCamPos, 1 - Math.exp(-4 * dt));
+        camTarget.lerp(desiredTarget, 1 - Math.exp(-4 * dt));
+      }
       camera.position.copy(camPos);
       camera.lookAt(camTarget);
     } else if (cameraMode === 'helmet') {
