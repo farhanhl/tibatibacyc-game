@@ -12,8 +12,11 @@ import {
   ALL_CYCLIST_IDS,
   extractPolyMixamoRig,
   instantiatePolyCharacter,
+  instantiatePolyStatic,
   loadPolyAsset,
+  loadSharedCyclistExtraClips,
   POLY_CYCLISTS,
+  POLY_UTILITIES,
   PolyCharacterInstance,
   PolyMixamoRig,
   posePolyRiderOnTwoWheeler,
@@ -928,7 +931,7 @@ export class CyclistMesh {
       this.crankGroup.visible = false;
       this.saddleMesh.visible = false;
     } else {
-      const wY = bikeType === 'seli' ? 0.27 : bikeType === 'gravel' ? 0.43 : 0.42;
+      const wY = bikeType === 'seli' ? 0.27 : bikeType === 'gravel' || bikeType === 'mtb' ? 0.43 : 0.42;
       this.grips = GRIPS_BY_BIKE[idx];
       this.chainStd.visible = bikeType !== 'seli';
       this.chainSeli.visible = bikeType === 'seli';
@@ -1299,7 +1302,8 @@ export class CyclistMesh {
         );
 
         _ikSeat.set(sway, hipY + 0.19, hipZ + 0.07 + stand * 0.04);
-        const baseLean = this.currentBikeType === 'seli' ? 0.72 : 1.02;
+        const baseLean =
+          this.currentBikeType === 'seli' ? 0.72 : this.currentBikeType === 'mtb' ? 0.84 : 1.02;
         const torsoLean = baseLean + (racer.sprinting || racer.boostTimer > 0 ? 0.12 : 0);
 
         posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
@@ -1321,6 +1325,10 @@ export class CyclistMesh {
   }
 }
 
+export type WalkerEmote = 'wave' | 'dance' | 'drink' | 'relaxed';
+
+const WALKER_EMOTE_CYCLE: readonly WalkerEmote[] = ['wave', 'drink', 'dance', 'relaxed'];
+
 export class WalkingRiderMesh {
   readonly root = new THREE.Group();
   private readonly bodyGroup = new THREE.Group();
@@ -1336,7 +1344,15 @@ export class WalkingRiderMesh {
   private currentCyclistId: CyclistId;
   private cyclistLoadToken = 0;
   private polyInst: PolyCharacterInstance | null = null;
-  private currentClip: 'idle' | 'walk' | 'run' | 'dance' = 'idle';
+  private currentClip: 'idle' | 'walk' | 'run' | 'wave' | 'dance' | 'drink' | 'relaxed' = 'idle';
+  private emoteClip: WalkerEmote | null = null;
+  private emoteTimer = 0;
+  private emoteCycleIdx = 0;
+  private idleRelaxTimer = 0;
+  private drinkMount: THREE.Group | null = null;
+  private drinkCupProp: THREE.Group | null = null;
+  private drinkBottleProp: THREE.Group | null = null;
+  private activeDrinkKind: 'cup' | 'bottle' = 'cup';
   private lastUpdateMs = performance.now();
   private disposed = false;
 
@@ -1424,25 +1440,98 @@ export class WalkingRiderMesh {
     this.setCyclistId(this.currentCyclistId);
   }
 
+  private syncDrinkPropVisibility(clipName: string): void {
+    const isDrinking = clipName === 'drink';
+    if (this.drinkMount) this.drinkMount.visible = isDrinking;
+    if (this.drinkCupProp) this.drinkCupProp.visible = isDrinking && this.activeDrinkKind === 'cup';
+    if (this.drinkBottleProp) this.drinkBottleProp.visible = isDrinking && this.activeDrinkKind === 'bottle';
+  }
+
+  triggerEmote(preferred?: WalkerEmote, duration?: number): void {
+    const clip = preferred ?? WALKER_EMOTE_CYCLE[this.emoteCycleIdx % WALKER_EMOTE_CYCLE.length];
+    if (!preferred) this.emoteCycleIdx++;
+    if (clip === 'drink') {
+      this.activeDrinkKind = this.activeDrinkKind === 'cup' ? 'bottle' : 'cup';
+    }
+    const defaultDur = clip === 'drink' ? 2.7 : clip === 'relaxed' ? 2.5 : 2.35;
+    this.emoteClip = clip;
+    this.emoteTimer = duration ?? defaultDur;
+    this.idleRelaxTimer = 0;
+    if (this.polyInst) {
+      const startAtZero = clip === 'drink' || clip === 'wave' || clip === 'dance';
+      if (this.currentClip !== clip || startAtZero) {
+        this.currentClip = clip;
+        this.polyInst.play(clip, 1.0, startAtZero);
+      }
+      this.syncDrinkPropVisibility(clip);
+    }
+  }
+
   setCyclistId(cyclistId: CyclistId): void {
     const token = ++this.cyclistLoadToken;
     this.currentCyclistId = cyclistId;
-    void loadPolyAsset(POLY_CYCLISTS[cyclistId])
-      .then((tpl) => {
+    void Promise.all([
+      loadPolyAsset(POLY_CYCLISTS[cyclistId]),
+      loadSharedCyclistExtraClips().catch(() => [] as THREE.AnimationClip[]),
+    ])
+      .then(([tpl, extraClips]) => {
         if (this.disposed || token !== this.cyclistLoadToken) return;
         if (this.polyInst) {
           this.root.remove(this.polyInst.group);
         }
+        this.drinkMount = null;
+        this.drinkCupProp = null;
+        this.drinkBottleProp = null;
+
         const scale = 0.96 * (1.76 / Math.max(1.4, tpl.size.y));
+        const initialClip = this.emoteTimer > 0 && this.emoteClip ? this.emoteClip : this.currentClip;
         const inst = instantiatePolyCharacter(
           tpl,
-          this.currentClip,
+          initialClip,
           scale,
-          this.currentClip === 'run' ? 1.15 : 1.0
+          initialClip === 'run' ? 1.15 : 1.0,
+          extraClips
         );
+        this.currentClip = initialClip;
         this.bodyGroup.visible = false;
         this.root.add(inst.group);
         this.polyInst = inst;
+
+        let rightHandBone: THREE.Object3D | null = null;
+        inst.group.traverse((obj) => {
+          if (rightHandBone) return;
+          if (obj.name === 'mixamorig:RightHand' || /righthand/i.test(obj.name)) {
+            rightHandBone = obj;
+          }
+        });
+
+        if (rightHandBone) {
+          const mount = new THREE.Group();
+          mount.position.set(-0.06, -0.07, 0.03);
+          mount.visible = this.currentClip === 'drink';
+          (rightHandBone as THREE.Object3D).add(mount);
+          this.drinkMount = mount;
+
+          void Promise.all([
+            loadPolyAsset(POLY_UTILITIES.sodaCup),
+            loadPolyAsset(POLY_UTILITIES.sodaBottle),
+          ])
+            .then(([cupTpl, bottleTpl]) => {
+              if (this.disposed || token !== this.cyclistLoadToken || this.drinkMount !== mount) return;
+              const cupScale = 0.18 / Math.max(0.004, cupTpl.size.y);
+              const cup = instantiatePolyStatic(cupTpl, cupScale).group;
+              mount.add(cup);
+              this.drinkCupProp = cup;
+
+              const bottleScale = 0.24 / Math.max(0.05, bottleTpl.size.y);
+              const bottle = instantiatePolyStatic(bottleTpl, bottleScale).group;
+              mount.add(bottle);
+              this.drinkBottleProp = bottle;
+
+              this.syncDrinkPropVisibility(this.currentClip);
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {});
   }
@@ -1460,21 +1549,40 @@ export class WalkingRiderMesh {
     this.tmpTarget.set(pos.x + Math.sin(headingYaw), baseY, pos.z + Math.cos(headingYaw));
     this.root.lookAt(this.tmpTarget);
 
+    const nowMs = performance.now();
+    const dt = Math.min(0.1, Math.max(0.001, (nowMs - this.lastUpdateMs) / 1000));
+    this.lastUpdateMs = nowMs;
+    if (this.emoteTimer > 0) {
+      this.emoteTimer = Math.max(0, this.emoteTimer - dt);
+      if (this.emoteTimer === 0) {
+        this.emoteClip = null;
+      }
+    }
+
+    if (Math.abs(moveSpeed) <= 0.2 && !celebrating && this.emoteTimer <= 0) {
+      this.idleRelaxTimer += dt;
+    } else {
+      this.idleRelaxTimer = 0;
+    }
+
     if (this.polyInst) {
-      const nowMs = performance.now();
-      const dt = Math.min(0.1, Math.max(0.001, (nowMs - this.lastUpdateMs) / 1000));
-      this.lastUpdateMs = nowMs;
-      const wanted: 'idle' | 'walk' | 'run' | 'dance' = celebrating
+      const wanted: 'idle' | 'walk' | 'run' | 'wave' | 'dance' | 'drink' | 'relaxed' = celebrating
         ? 'dance'
         : Math.abs(moveSpeed) > 3.6
           ? 'run'
           : Math.abs(moveSpeed) > 0.2
             ? 'walk'
-            : 'idle';
+            : this.emoteTimer > 0 && this.emoteClip
+              ? this.emoteClip
+              : this.idleRelaxTimer > 3.5
+                ? 'relaxed'
+                : 'idle';
       if (wanted !== this.currentClip) {
         this.currentClip = wanted;
-        this.polyInst.play(wanted, wanted === 'run' ? 1.15 : 1.0);
+        const startAtZero = wanted === 'drink' || wanted === 'wave' || wanted === 'dance';
+        this.polyInst.play(wanted, wanted === 'run' ? 1.15 : 1.0, startAtZero);
       }
+      this.syncDrinkPropVisibility(this.currentClip);
       this.polyInst.mixer.update(dt);
     } else {
       const amp = Math.min(1, Math.abs(moveSpeed) / 3.5) * 0.62;
@@ -1486,6 +1594,12 @@ export class WalkingRiderMesh {
         this.rightShoulder.rotation.x = -2.65;
         this.leftShoulder.rotation.z = -0.28;
         this.rightShoulder.rotation.z = 0.28;
+      } else if (this.emoteTimer > 0 && Math.abs(moveSpeed) <= 0.2) {
+        const waveT = performance.now() * 0.008;
+        this.rightShoulder.rotation.x = -2.4;
+        this.rightShoulder.rotation.z = 0.35 + Math.sin(waveT) * 0.32;
+        this.leftShoulder.rotation.x = 0;
+        this.leftShoulder.rotation.z = 0;
       } else {
         this.leftShoulder.rotation.x = -swing * 0.8;
         this.rightShoulder.rotation.x = swing * 0.8;

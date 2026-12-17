@@ -277,6 +277,10 @@ interface Palette {
   gravelTanWall: THREE.Material;
   gravelLeather: THREE.Material;
   gravelBag: THREE.Material;
+  mtbCarbon: THREE.Material;
+  mtbKashima: THREE.Material;
+  mtbAccent: THREE.Material;
+  mtbRim: THREE.Material;
 }
 
 function createPalette(): Palette {
@@ -304,6 +308,10 @@ function createPalette(): Palette {
     gravelTanWall: new THREE.MeshStandardMaterial({ color: 0xc89b6e, metalness: 0.05, roughness: 0.72 }),
     gravelLeather: new THREE.MeshStandardMaterial({ color: 0x3b2a20, metalness: 0.08, roughness: 0.68 }),
     gravelBag: new THREE.MeshStandardMaterial({ color: 0x1f2630, metalness: 0.1, roughness: 0.78 }),
+    mtbCarbon: new THREE.MeshStandardMaterial({ color: 0x272b33, metalness: 0.34, roughness: 0.42 }),
+    mtbKashima: new THREE.MeshStandardMaterial({ color: 0xd4a029, metalness: 0.72, roughness: 0.22 }),
+    mtbAccent: new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.42, roughness: 0.3 }),
+    mtbRim: new THREE.MeshStandardMaterial({ color: 0x1e242d, metalness: 0.48, roughness: 0.34 }),
   };
 }
 
@@ -334,6 +342,7 @@ function buildAllBikeTemplates(scene: THREE.Object3D): AllBikeTemplates {
     fixie: buildFixie(rawMeshes, rawMainFrame, rawFork, pal),
     seli: buildSeli(rawMeshes, pal),
     gravel: buildGravel(rawMeshes, rawMainFrame, rawFork, pal),
+    mtb: buildMtb(rawMeshes, rawMainFrame, pal),
   };
 
   for (const g of rawMeshes.values()) g.dispose();
@@ -1500,6 +1509,339 @@ function buildGravel(
     { geometry: bakeGlbToPivot(bidon, ZERO_PIVOT, glbToBike), material: pal.gravelTerracotta },
     { geometry: bakeGlbToPivot(saddleBag, ZERO_PIVOT, glbToBike), material: pal.gravelBag }
   );
+
+  return {
+    spec,
+    frameParts,
+    forkParts,
+    frontWheelParts,
+    rearWheelParts,
+    crankParts,
+    pedalRParts,
+    pedalLParts,
+    jockeyUpperParts: upperParts,
+    jockeyLowerParts: lowerParts,
+    jockeyUpperPos: upperPos,
+    jockeyLowerPos: lowerPos,
+  };
+}
+
+// ============================================================================
+// 5. MTB (29" Full-Suspension: Kashima Fork, Coil Shock, 203mm Discs, 1x12 Eagle)
+// ============================================================================
+function buildMtb(
+  rawMeshes: Map<string, THREE.BufferGeometry>,
+  rawMainFrame: THREE.BufferGeometry,
+  pal: Palette
+): BikeModelTemplate {
+  const glbToBike = makeGlbToBikeMatrix(0.475, 0.44, -0.041, -0.01);
+  const rearWheelPos = new THREE.Vector3(0, 0.377, -0.686);
+  const frontWheelLocalPos = new THREE.Vector3(0, 0.377, 0.276);
+  const frontWheelWorld = new THREE.Vector3(0, 0.377, 0.716);
+  const crankPos = new THREE.Vector3(0, 0.382, -0.059);
+  const pedalROffset = new THREE.Vector3(-0.230, 0.170, 0);
+  const pedalLOffset = new THREE.Vector3(0.216, -0.169, 0);
+  const pedalRWorld = crankPos.clone().add(pedalROffset);
+  const pedalLWorld = crankPos.clone().add(pedalLOffset);
+
+  const spec: BikeRigSpec = {
+    rearWheelPos,
+    frontWheelLocalPos,
+    crankPos,
+    crankR: 0.170,
+    pedalROffset,
+    pedalLOffset,
+    hipX: 0.165,
+    hipY: 1.08,
+    hipZ: -0.22,
+    pelvisOffsetY: 0.02,
+    torsoExtraTuck: 0.08,
+    grips: [new THREE.Vector3(-0.34, 1.12, 0.05), new THREE.Vector3(0.34, 1.12, 0.05)],
+    blurRadius: 0.37,
+  };
+
+  const frameParts: BakedPart[] = [
+    { geometry: bakeGlbToPivot(rawMainFrame.clone(), ZERO_PIVOT, glbToBike), material: pal.mtbCarbon },
+  ];
+  const forkParts: BakedPart[] = [];
+  const frontWheelParts: BakedPart[] = [];
+  const rearWheelParts: BakedPart[] = [];
+  const crankParts: BakedPart[] = [];
+  const pedalRParts: BakedPart[] = [];
+  const pedalLParts: BakedPart[] = [];
+
+  const skip = new Set([
+    'Frame',
+    'BrakeF',
+    'BrakeB',
+    'BrakePadsF',
+    'BrakePadsB',
+    'BrakeDetailF',
+    'BrakeDetailB',
+    'BrakeCableF',
+    'BrakeCableB',
+    'Cassette',
+    'CockpitStem',
+    'CockpitHandlebar',
+    'FasteningF',
+  ]);
+
+  const widenMtbWheel = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    g.translate(0, 0, -0.005);
+    g.scale(1, 1, 1.32);
+    g.translate(0, 0, 0.005);
+    return g;
+  };
+
+  for (const [name, raw] of rawMeshes) {
+    if (skip.has(name)) continue;
+    const g = raw.clone();
+    if (name === 'TireF' || name === 'RimF' || name === 'RimInnerF') {
+      const mat =
+        name === 'TireF' ? pal.rubber : name === 'RimF' ? pal.mtbRim : pal.mtbAccent;
+      frontWheelParts.push({ geometry: bakeGlbToPivot(widenMtbWheel(g), frontWheelWorld, glbToBike), material: mat });
+    } else if (name === 'TireB' || name === 'RimB' || name === 'RimInnerB') {
+      const mat =
+        name === 'TireB' ? pal.rubber : name === 'RimB' ? pal.mtbRim : pal.mtbAccent;
+      rearWheelParts.push({ geometry: bakeGlbToPivot(widenMtbWheel(g), rearWheelPos, glbToBike), material: mat });
+    } else if (name === 'SpokesF' || name === 'HubF') {
+      frontWheelParts.push({
+        geometry: bakeGlbToPivot(g, frontWheelWorld, glbToBike),
+        material: name === 'SpokesF' ? pal.darkMetal : pal.mtbAccent,
+        isSpoke: name === 'SpokesF',
+      });
+    } else if (name === 'SpokesB' || name === 'HubB') {
+      rearWheelParts.push({
+        geometry: bakeGlbToPivot(g, rearWheelPos, glbToBike),
+        material: name === 'SpokesB' ? pal.darkMetal : pal.mtbAccent,
+        isSpoke: name === 'SpokesB',
+      });
+    } else if (name === 'CrankArm' || name === 'ChainringsCover') {
+      crankParts.push({
+        geometry: bakeGlbToPivot(g, crankPos, glbToBike),
+        material: name === 'CrankArm' ? pal.gsDark : pal.darkMetal,
+      });
+    } else if (name === 'PedalR' || name === 'PedalGripR') {
+      pedalRParts.push({ geometry: bakeGlbToPivot(g, pedalRWorld, glbToBike), material: pal.darkMetal });
+    } else if (name === 'PedalL' || name === 'PedalGripL') {
+      pedalLParts.push({ geometry: bakeGlbToPivot(g, pedalLWorld, glbToBike), material: pal.darkMetal });
+    } else {
+      frameParts.push({ geometry: bakeGlbToPivot(g, ZERO_PIVOT, glbToBike), material: pal.darkMetal });
+    }
+  }
+
+  // Aggressive Knobby 29" Tread Lugs + 203mm Hydraulic Disc Rotors
+  const addMtbWheelExtras = (parts: BakedPart[], cx: number, cy: number, pivot: THREE.Vector3): void => {
+    const knobCount = 24;
+    for (let k = 0; k < knobCount; k++) {
+      const ang = (k * Math.PI * 2) / knobCount;
+      const zOff = (k % 2 === 0 ? 1 : -1) * 0.042;
+      const lug = new THREE.BoxGeometry(0.056, 0.036, 0.095);
+      lug.rotateZ(ang);
+      lug.translate(cx + Math.cos(ang) * 0.818, cy + Math.sin(ang) * 0.818, zOff);
+      parts.push({ geometry: bakeGlbToPivot(lug, pivot, glbToBike), material: pal.rubber });
+    }
+
+    const rotor = createToothedDiscGeometry(0.265, 0.155, 28, 0.011);
+    rotor.translate(cx, cy, -0.195);
+    const spider = new THREE.CylinderGeometry(0.165, 0.165, 0.013, 6);
+    spider.rotateX(Math.PI / 2);
+    spider.translate(cx, cy, -0.195);
+    parts.push(
+      { geometry: bakeGlbToPivot(rotor, pivot, glbToBike), material: pal.gsChrome },
+      { geometry: bakeGlbToPivot(spider, pivot, glbToBike), material: pal.mtbAccent }
+    );
+  };
+  addMtbWheelExtras(frontWheelParts, 1.529, 0.88, frontWheelWorld);
+  addMtbWheelExtras(rearWheelParts, -1.423, 0.88, rearWheelPos);
+
+  // Rear Coil-Over Suspension Shock + CNC Rocker Link + Dropper Post + Bashguard
+  const shockShaft = createCylBetween([0.46, 2.02, 0.005], [-0.18, 1.44, 0.005], 0.030, 0.030, 10);
+  const shockBody = createCylBetween([0.46, 2.02, 0.005], [0.22, 1.80, 0.005], 0.052, 0.052, 10);
+  const piggyback = new THREE.CylinderGeometry(0.036, 0.036, 0.22, 8);
+  piggyback.rotateZ(0.75);
+  piggyback.translate(0.32, 2.00, 0.055);
+  frameParts.push(
+    { geometry: bakeGlbToPivot(shockShaft, ZERO_PIVOT, glbToBike), material: pal.mtbKashima },
+    { geometry: bakeGlbToPivot(shockBody, ZERO_PIVOT, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(piggyback, ZERO_PIVOT, glbToBike), material: pal.gsDark }
+  );
+  for (let c = 0; c < 6; c++) {
+    const t = 0.25 + c * 0.11;
+    const cx = THREE.MathUtils.lerp(0.46, -0.18, t);
+    const cy = THREE.MathUtils.lerp(2.02, 1.44, t);
+    const ring = new THREE.TorusGeometry(0.055, 0.015, 6, 12);
+    ring.rotateY(Math.PI / 2);
+    ring.rotateZ(0.72);
+    ring.translate(cx, cy, 0.005);
+    frameParts.push({ geometry: bakeGlbToPivot(ring, ZERO_PIVOT, glbToBike), material: pal.mtbAccent });
+  }
+  const rockerL = createCylBetween([-0.24, 1.56, 0.06], [-0.52, 1.44, 0.06], 0.032, 0.028, 6);
+  const rockerR = createCylBetween([-0.24, 1.56, -0.05], [-0.52, 1.44, -0.05], 0.032, 0.028, 6);
+  const dropperStanchion = createCylBetween([-0.36, 2.02, 0.005], [-0.42, 2.34, 0.005], 0.034, 0.034, 10);
+  const dropperCollar = new THREE.CylinderGeometry(0.054, 0.054, 0.045, 10);
+  dropperCollar.rotateZ(0.24);
+  dropperCollar.translate(-0.37, 2.06, 0.005);
+  const downtubeArmor = createCylBetween([0.08, 0.94, 0.005], [0.68, 1.58, 0.005], 0.068, 0.062, 8);
+  const rearCaliper = new THREE.BoxGeometry(0.15, 0.12, 0.08);
+  rearCaliper.translate(-1.24, 1.01, -0.195);
+  frameParts.push(
+    { geometry: bakeGlbToPivot(rockerL, ZERO_PIVOT, glbToBike), material: pal.metalSilver },
+    { geometry: bakeGlbToPivot(rockerR, ZERO_PIVOT, glbToBike), material: pal.metalSilver },
+    { geometry: bakeGlbToPivot(dropperStanchion, ZERO_PIVOT, glbToBike), material: pal.mtbKashima },
+    { geometry: bakeGlbToPivot(dropperCollar, ZERO_PIVOT, glbToBike), material: pal.mtbAccent },
+    { geometry: bakeGlbToPivot(downtubeArmor, ZERO_PIVOT, glbToBike), material: pal.rubber },
+    { geometry: bakeGlbToPivot(rearCaliper, ZERO_PIVOT, glbToBike), material: pal.gsDark }
+  );
+
+  // 1x12 Wide-Range 10-52T Eagle Cassette + 32T Chainring + Bashguard + Long-Cage RD
+  const hubX = -1.425;
+  const hubY = 0.882;
+  const mCogs = [0.305, 0.270, 0.240, 0.214, 0.192, 0.172, 0.154, 0.138, 0.123, 0.110, 0.097, 0.085];
+  const mTeeth = [52, 42, 36, 32, 28, 24, 21, 18, 16, 14, 12, 10];
+  for (let i = 0; i < mCogs.length; i++) {
+    const z = 0.105 + i * 0.0088;
+    const cog = createToothedDiscGeometry(mCogs[i], Math.max(0.040, mCogs[i] * 0.56), mTeeth[i], 0.005);
+    cog.translate(hubX, hubY, z);
+    rearWheelParts.push({
+      geometry: bakeGlbToPivot(cog, rearWheelPos, glbToBike),
+      material: i === 0 ? pal.gsDark : pal.gsChrome,
+    });
+  }
+  const mLock = new THREE.CylinderGeometry(0.064, 0.064, 0.010, 12);
+  mLock.rotateX(Math.PI / 2);
+  mLock.translate(hubX, hubY, 0.214);
+  rearWheelParts.push({ geometry: bakeGlbToPivot(mLock, rearWheelPos, glbToBike), material: pal.mtbAccent });
+
+  const bbX = -0.104;
+  const bbY = 0.890;
+  const ring32 = createToothedDiscGeometry(0.198, 0.135, 32, 0.010);
+  ring32.translate(bbX, bbY, 0.165);
+  const bashPlate = new THREE.CylinderGeometry(0.215, 0.215, 0.014, 14, 1, false, -0.4, Math.PI * 0.85);
+  bashPlate.rotateX(Math.PI / 2);
+  bashPlate.translate(bbX, bbY, 0.195);
+  crankParts.push(
+    { geometry: bakeGlbToPivot(ring32, crankPos, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(bashPlate, crankPos, glbToBike), material: pal.mtbAccent }
+  );
+  for (const ang of [0.25, 1.82, 3.39, 4.96]) {
+    const arm = new THREE.BoxGeometry(0.16, 0.056, 0.016);
+    arm.translate(0.08, 0, 0);
+    arm.rotateZ(ang);
+    arm.translate(bbX, bbY, 0.188);
+    crankParts.push({ geometry: bakeGlbToPivot(arm, crankPos, glbToBike), material: pal.gsDark });
+  }
+
+  // Wider Alloy Flat Platform Pedals
+  const platR = new THREE.BoxGeometry(0.22, 0.036, 0.26);
+  platR.translate(-0.104, 1.247, 0.522);
+  pedalRParts.push({ geometry: bakeGlbToPivot(platR, pedalRWorld, glbToBike), material: pal.mtbAccent });
+  const platL = new THREE.BoxGeometry(0.22, 0.036, 0.26);
+  platL.translate(-0.104, 0.534, -0.490);
+  pedalLParts.push({ geometry: bakeGlbToPivot(platL, pedalLWorld, glbToBike), material: pal.mtbAccent });
+
+  const { upperPos, lowerPos, upperParts, lowerParts } = addRearDerailleurAssembly(
+    frameParts,
+    pal,
+    glbToBike,
+    true
+  );
+
+  // Telescopic Kashima Front Suspension Fork + Arch + Fender + 780mm Wide Riser Cockpit
+  const steerer = createCylBetween([1.03, 2.38, 0.005], [1.12, 1.86, 0.005], 0.044, 0.044, 10);
+  const crownBridge = createCylBetween([1.12, 1.86, -0.19], [1.12, 1.86, 0.20], 0.048, 0.048, 10);
+  const forkArch = createTubePart(
+    [
+      [1.30, 1.45, -0.19],
+      [1.34, 1.72, -0.12],
+      [1.36, 1.76, 0.005],
+      [1.34, 1.72, 0.13],
+      [1.30, 1.45, 0.20],
+    ],
+    0.032,
+    12,
+    8
+  );
+  const frontFender = new THREE.BoxGeometry(0.42, 0.022, 0.24);
+  frontFender.rotateZ(-0.18);
+  frontFender.translate(1.37, 1.71, 0.005);
+  const thruAxle = createCylBetween([1.529, 0.88, -0.22], [1.529, 0.88, 0.23], 0.028, 0.028, 8);
+  const frontCaliper = new THREE.BoxGeometry(0.14, 0.17, 0.08);
+  frontCaliper.rotateZ(0.32);
+  frontCaliper.translate(1.36, 1.11, -0.195);
+  forkParts.push(
+    { geometry: bakeGlbToPivot(steerer, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(crownBridge, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(forkArch, FORK_PIVOT_WORLD, glbToBike), material: pal.mtbAccent },
+    { geometry: bakeGlbToPivot(frontFender, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(thruAxle, FORK_PIVOT_WORLD, glbToBike), material: pal.metalSilver },
+    { geometry: bakeGlbToPivot(frontCaliper, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark }
+  );
+
+  for (const s of [-1, 1]) {
+    const zLeg = s * 0.19 + 0.005;
+    const stanchion = createCylBetween([1.12, 1.86, zLeg], [1.30, 1.42, zLeg], 0.044, 0.044, 10);
+    const seal = new THREE.CylinderGeometry(0.056, 0.056, 0.036, 10);
+    seal.rotateZ(0.39);
+    seal.translate(1.30, 1.42, zLeg);
+    const lowerLeg = createCylBetween([1.30, 1.42, zLeg], [1.529, 0.88, zLeg], 0.056, 0.050, 10);
+    forkParts.push(
+      { geometry: bakeGlbToPivot(stanchion, FORK_PIVOT_WORLD, glbToBike), material: pal.mtbKashima },
+      { geometry: bakeGlbToPivot(seal, FORK_PIVOT_WORLD, glbToBike), material: pal.rubber },
+      { geometry: bakeGlbToPivot(lowerLeg, FORK_PIVOT_WORLD, glbToBike), material: pal.mtbAccent }
+    );
+  }
+
+  // Short Enduro CNC Stem + Wide 780mm Riser Bar + Lock-On Grips + Hydraulic Levers
+  const stemBody = createCylBetween([1.03, 2.38, 0.005], [1.15, 2.43, 0.005], 0.054, 0.054, 10);
+  const faceplate = new THREE.BoxGeometry(0.036, 0.10, 0.12);
+  faceplate.translate(1.17, 2.43, 0.005);
+  const shifter = new THREE.BoxGeometry(0.08, 0.06, 0.09);
+  shifter.translate(1.17, 2.43, 0.60);
+  forkParts.push(
+    { geometry: bakeGlbToPivot(stemBody, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+    { geometry: bakeGlbToPivot(faceplate, FORK_PIVOT_WORLD, glbToBike), material: pal.mtbAccent },
+    { geometry: bakeGlbToPivot(shifter, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark }
+  );
+
+  for (const s of [-1, 1]) {
+    const riser = createTubePart(
+      [
+        [1.15, 2.43, 0.005],
+        [1.15, 2.46, s * 0.25],
+        [1.14, 2.52, s * 0.54],
+        [1.10, 2.53, s * 0.88],
+      ],
+      0.036,
+      12,
+      8
+    );
+    const grip = createCylBetween([1.12, 2.525, s * 0.66], [1.10, 2.53, s * 0.88], 0.048, 0.048, 10);
+    const collar = new THREE.CylinderGeometry(0.052, 0.052, 0.028, 10);
+    collar.rotateX(Math.PI / 2);
+    collar.translate(1.12, 2.525, s * 0.66);
+    const lever = new THREE.BoxGeometry(0.045, 0.028, 0.16);
+    lever.rotateY(s * 0.35);
+    lever.translate(1.20, 2.48, s * 0.60);
+    const hose = createTubePart(
+      [
+        [1.18, 2.48, s * 0.56],
+        [1.15, 2.40, s * 0.34],
+        [1.08, 2.24, s * 0.14],
+        [1.04, 2.04, s * 0.06],
+      ],
+      0.011,
+      10,
+      6
+    );
+    forkParts.push(
+      { geometry: bakeGlbToPivot(riser, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+      { geometry: bakeGlbToPivot(grip, FORK_PIVOT_WORLD, glbToBike), material: pal.rubber },
+      { geometry: bakeGlbToPivot(collar, FORK_PIVOT_WORLD, glbToBike), material: pal.mtbAccent },
+      { geometry: bakeGlbToPivot(lever, FORK_PIVOT_WORLD, glbToBike), material: pal.metalSilver },
+      { geometry: bakeGlbToPivot(hose, FORK_PIVOT_WORLD, glbToBike), material: pal.gsCable }
+    );
+  }
 
   return {
     spec,

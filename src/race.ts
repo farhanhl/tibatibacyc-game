@@ -309,11 +309,13 @@ export class RaceSimulation {
         r.hopVel =
           r.bikeType === 'seli'
             ? 7.45
-            : r.bikeType === 'gravel'
-              ? 6.85
-              : r.bikeType === 'fixie'
-                ? 6.35
-                : 6.2;
+            : r.bikeType === 'mtb'
+              ? 7.15
+              : r.bikeType === 'gravel'
+                ? 6.85
+                : r.bikeType === 'fixie'
+                  ? 6.35
+                  : 6.2;
         r.hopY = 0.02;
         r.wheelieAngle = 0;
         r.wheelieHoldTimer = 0;
@@ -410,36 +412,44 @@ export class RaceSimulation {
             ? 29.6
             : r.bikeType === 'gravel'
               ? 28.6
-              : r.bikeType === 'fixie'
-                ? 28.2
-                : 27.6;
+              : r.bikeType === 'mtb'
+                ? 28.3
+                : r.bikeType === 'fixie'
+                  ? 28.2
+                  : 27.6;
         const downhillExtra =
           this.tmpSample.slope < -0.01 ? Math.min(3.5, -this.tmpSample.slope * 55) : 0;
         const topSpeed = this.secretTurbo ? 45.0 : baseTopSpeed + downhillExtra;
         const powerMult =
           r.bikeType === 'fixie'
             ? 1.13
-            : r.bikeType === 'gravel'
-              ? 1.09
-              : r.bikeType === 'seli'
-                ? 1.07
-                : 1.0;
+            : r.bikeType === 'mtb'
+              ? 1.11
+              : r.bikeType === 'gravel'
+                ? 1.09
+                : r.bikeType === 'seli'
+                  ? 1.07
+                  : 1.0;
         const cdaMult =
           r.bikeType === 'roadbike'
             ? 0.94
             : r.bikeType === 'gravel'
               ? 0.99
-              : r.bikeType === 'seli'
-                ? 1.03
-                : 1.0;
+              : r.bikeType === 'mtb'
+                ? 1.04
+                : r.bikeType === 'seli'
+                  ? 1.03
+                  : 1.0;
         const steerMult =
           r.bikeType === 'seli'
             ? 1.24
-            : r.bikeType === 'gravel'
-              ? 1.12
-              : r.bikeType === 'fixie'
-                ? 1.08
-                : 1.0;
+            : r.bikeType === 'mtb'
+              ? 1.18
+              : r.bikeType === 'gravel'
+                ? 1.12
+                : r.bikeType === 'fixie'
+                  ? 1.08
+                  : 1.0;
 
         const fatigueMult = !this.secretTurbo && !wantsSprint && r.stamina < 0.14 ? 0.91 : 1.0;
         const basePower = wantsSprint ? 156 : input.pedal ? 84 * fatigueMult : 0;
@@ -456,27 +466,33 @@ export class RaceSimulation {
         const dragForce = cda * r.speed * r.speed;
         const baseRoll =
           r.shortcutId >= 0
-            ? r.bikeType === 'gravel'
-              ? 0.34
-              : r.bikeType === 'roadbike'
-                ? 0.56
-                : 0.44
-            : onSidewalk
-              ? r.bikeType === 'gravel'
-                ? 0.35
+            ? r.bikeType === 'mtb'
+              ? 0.31
+              : r.bikeType === 'gravel'
+                ? 0.34
                 : r.bikeType === 'roadbike'
-                  ? 0.64
-                  : 0.5
+                  ? 0.56
+                  : 0.44
+            : onSidewalk
+              ? r.bikeType === 'mtb'
+                ? 0.31
+                : r.bikeType === 'gravel'
+                  ? 0.35
+                  : r.bikeType === 'roadbike'
+                    ? 0.64
+                    : 0.5
               : 0.34;
         const rollingRes = r.speed > 0.2 ? baseRoll + (isWet ? 0.08 : 0) : 0;
         const climbMult =
           r.bikeType === 'roadbike'
             ? 3.1
-            : r.bikeType === 'gravel'
-              ? 3.3
-              : r.bikeType === 'seli'
-                ? 3.5
-                : 4.0;
+            : r.bikeType === 'mtb'
+              ? 3.2
+              : r.bikeType === 'gravel'
+                ? 3.3
+                : r.bikeType === 'seli'
+                  ? 3.5
+                  : 4.0;
         const gradeForce =
           -9.81 * this.tmpSample.slope * (this.tmpSample.slope > 0 ? climbMult : 3.1);
         const boostForce = r.boostTimer > 0 ? 4.8 : 0;
@@ -743,7 +759,14 @@ export class RaceSimulation {
             }
           }
           if (wantsHop) {
-            r.hopVel = r.bikeType === 'seli' ? 7.1 : r.bikeType === 'gravel' ? 6.5 : 6.0;
+            r.hopVel =
+              r.bikeType === 'seli'
+                ? 7.1
+                : r.bikeType === 'mtb'
+                  ? 6.8
+                  : r.bikeType === 'gravel'
+                    ? 6.5
+                    : 6.0;
             r.hopY = 0.02;
             r.stamina = Math.max(0, r.stamina - 0.05);
           }

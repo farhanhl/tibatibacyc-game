@@ -215,7 +215,8 @@ export class CityLife {
     elapsed = 0,
     viewX = 0,
     viewZ = 0,
-    cullDist = 120
+    cullDist = 120,
+    excludePos?: THREE.Vector3
   ): void {
     const len = track.length;
     const cullSq = cullDist * cullDist;
@@ -343,7 +344,12 @@ export class CityLife {
       const dxp = baseX - viewX;
       const dzp = baseZ - viewZ;
       const dSqP = dxp * dxp + dzp * dzp;
-      if (dSqP > cullSq) {
+      const nearExcluded =
+        excludePos !== undefined &&
+        (baseX - excludePos.x) * (baseX - excludePos.x) +
+          (baseZ - excludePos.z) * (baseZ - excludePos.z) <
+          81.0;
+      if (dSqP > cullSq || nearExcluded) {
         if (p.group) p.group.visible = false;
         continue;
       }

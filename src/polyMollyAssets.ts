@@ -14,7 +14,7 @@ export interface PolyAssetTemplate {
 export interface PolyCharacterInstance {
   group: THREE.Group;
   mixer: THREE.AnimationMixer;
-  play: (clipName: string, speed?: number) => void;
+  play: (clipName: string, speed?: number, startAtZero?: boolean) => void;
 }
 
 export const POLY_BUILDINGS = {
@@ -66,6 +66,8 @@ export const POLY_UTILITIES = {
   busShelter: 'utilities/bus-shelter.glb',
   carriage: 'utilities/carriage.glb',
   rock: 'utilities/rock.glb',
+  sodaBottle: 'utilities/soda-bottle.glb',
+  sodaCup: 'utilities/soda-cup.glb',
   streetBench: 'utilities/street-bench.glb',
   trafficLight: 'utilities/traffic-light.glb',
 } as const;
@@ -311,11 +313,25 @@ export function instantiatePolyStatic(
   return { group: cloned, wheels };
 }
 
+let sharedCyclistExtraClipsPromise: Promise<THREE.AnimationClip[]> | null = null;
+
+export function loadSharedCyclistExtraClips(): Promise<THREE.AnimationClip[]> {
+  if (sharedCyclistExtraClipsPromise) return sharedCyclistExtraClipsPromise;
+  sharedCyclistExtraClipsPromise = loadPolyAsset(POLY_CHARACTERS.deliveryMan)
+    .then((tpl) => {
+      const wanted = new Set(['relaxed', 'drink']);
+      return tpl.animations.filter((c) => wanted.has(c.name.toLowerCase()));
+    })
+    .catch(() => []);
+  return sharedCyclistExtraClipsPromise;
+}
+
 export function instantiatePolyCharacter(
   tpl: PolyAssetTemplate,
   defaultClip = 'idle',
   scale = 1,
-  timeScale = 1
+  timeScale = 1,
+  extraClips: readonly THREE.AnimationClip[] = []
 ): PolyCharacterInstance {
   const cloned = cloneSkeleton(tpl.scene) as THREE.Group;
   cloned.scale.setScalar(scale);
@@ -327,13 +343,15 @@ export function instantiatePolyCharacter(
     const lower = name.toLowerCase();
     return (
       tpl.animations.find((c) => c.name.toLowerCase() === lower) ||
+      extraClips.find((c) => c.name.toLowerCase() === lower) ||
       tpl.animations.find((c) => c.name.toLowerCase().includes(lower)) ||
+      extraClips.find((c) => c.name.toLowerCase().includes(lower)) ||
       tpl.animations.find((c) => c.name.toLowerCase() === 'idle') ||
       tpl.animations[0]
     );
   };
 
-  const play = (clipName: string, speed = timeScale): void => {
+  const play = (clipName: string, speed = timeScale, startAtZero = false): void => {
     const clip = findClip(clipName);
     if (!clip) return;
     const next = mixer.clipAction(clip);
@@ -344,11 +362,11 @@ export function instantiatePolyCharacter(
     } else if (!activeAction) {
       next.reset().setEffectiveWeight(1).play();
     }
-    next.time = Math.random() * Math.max(0.1, clip.duration);
+    next.time = startAtZero ? 0 : Math.random() * Math.max(0.1, clip.duration);
     activeAction = next;
   };
 
-  play(defaultClip, timeScale);
+  play(defaultClip, timeScale, defaultClip === 'drink' || defaultClip === 'wave');
   return { group: cloned, mixer, play };
 }
 

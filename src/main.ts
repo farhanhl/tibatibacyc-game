@@ -29,7 +29,7 @@ import {
   PublicRoomInfo,
   RemotePlayerState,
 } from './multiplayer';
-import { ALL_CYCLIST_IDS, ALL_POLY_ASSET_PATHS, preloadPolyAssets } from './polyMollyAssets';
+import { ALL_CYCLIST_IDS, ALL_POLY_ASSET_PATHS, CYCLIST_CATALOG, preloadPolyAssets } from './polyMollyAssets';
 import { createInitialRacers, RaceCallbacks, RaceSimulation } from './race';
 import { CityTrack } from './track';
 import { CityLife } from './traffic';
@@ -272,6 +272,10 @@ function main(): void {
   let racers = createInitialRacers(selectedBike, selectedCyclist);
   const cyclistMeshes = racers.map((r) => new CyclistMesh(raceWorldGroup, r));
   let player = racers.find((r) => r.isPlayer)!;
+  const raceGarageWalkerMesh = new WalkingRiderMesh(raceWorldGroup, player);
+  raceGarageWalkerMesh.root.visible = false;
+  const garageWalkerPosTmp = new THREE.Vector3();
+  const garageBikePosTmp = new THREE.Vector3();
   let finishModalTimer: number | null = null;
 
   let freeRoamWorld: FreeRoamWorld | null = null;
@@ -643,13 +647,22 @@ function main(): void {
   const isMobileTouch = (): boolean =>
     window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
+  const settingsModal = document.getElementById('settings-modal');
+  const modeSelectModal = document.getElementById('mode-select-modal');
+  const exitScreen = document.getElementById('exit-screen');
+  const isAnyOverlayOpen = (): boolean =>
+    ticketModalOpen ||
+    Boolean(settingsModal && !settingsModal.hidden) ||
+    Boolean(modeSelectModal && !modeSelectModal.hidden) ||
+    Boolean(exitScreen && !exitScreen.hidden);
+
   let suppressPauseOnUnlock = false;
   const isDesktopPointerLocked = (): boolean =>
     document.pointerLockElement === renderer.domElement;
   const requestDesktopPointerLock = (): void => {
     if (isMobileTouch()) return;
     if (phase !== 'racing' && phase !== 'countdown') return;
-    if (ticketModalOpen || (infoModal && !infoModal.hidden)) return;
+    if (isAnyOverlayOpen()) return;
     if (isDesktopPointerLocked()) return;
     try {
       const maybePromise = renderer.domElement.requestPointerLock() as unknown as
@@ -728,14 +741,20 @@ function main(): void {
     });
   });
 
-  const infoModal = document.getElementById('info-modal');
-  const infoStartBtn = document.getElementById('info-start-btn');
-  const openInfoModal = (): void => {
-    if (infoStartBtn) infoStartBtn.hidden = phase !== 'title';
-    if (infoModal) infoModal.hidden = false;
+  const openSettingsModal = (): void => {
+    if (settingsModal) settingsModal.hidden = false;
   };
-  const closeInfoModal = (): void => {
-    if (infoModal) infoModal.hidden = true;
+  const closeSettingsModal = (): void => {
+    if (settingsModal) settingsModal.hidden = true;
+  };
+  const openModeSelectModal = (): void => {
+    if (modeSelectModal) modeSelectModal.hidden = false;
+  };
+  const closeModeSelectModal = (): void => {
+    if (modeSelectModal) modeSelectModal.hidden = true;
+  };
+  const closeExitScreen = (): void => {
+    if (exitScreen) exitScreen.hidden = true;
   };
 
   const ticketModal = document.getElementById('ticket-modal');
@@ -852,9 +871,6 @@ function main(): void {
   const applyGameMode = (mode: GameMode): void => {
     gameMode = mode;
     hud.setMode(mode);
-    document
-      .querySelectorAll('#mode-picker .mode-opt')
-      .forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.mode === mode));
 
     if (mode === 'freeroam') {
       ensureFreeRoamWorld();
@@ -888,7 +904,8 @@ function main(): void {
     }
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
-    closeInfoModal();
+    closeSettingsModal();
+    closeModeSelectModal();
     resetCameraOrbit();
     hud.hideModal();
     tryEnterMobileFullscreen();
@@ -901,37 +918,76 @@ function main(): void {
       if (racers[i].isPlayer) {
         m.setBikeType(selectedBike);
         m.setCyclistId(selectedCyclist);
+        m.setRiderVisible(false);
       }
     });
+    raceGarageWalkerMesh.setCyclistId(selectedCyclist);
+    raceGarageWalkerMesh.triggerEmote('wave', 1.8);
     if (freeRoamSim && freeRoamPlayerMesh) {
       freeRoamSim.player.bikeType = selectedBike;
       freeRoamSim.player.cyclistId = selectedCyclist;
       freeRoamPlayerMesh.setBikeType(selectedBike);
       freeRoamPlayerMesh.setCyclistId(selectedCyclist);
-      freeRoamPlayerMesh.setRiderVisible(true);
+      freeRoamPlayerMesh.setRiderVisible(false);
     }
     if (freeRoamWalkerMesh) {
       freeRoamWalkerMesh.setCyclistId(selectedCyclist);
+      freeRoamWalkerMesh.triggerEmote('wave', 1.8);
       freeRoamWalkerMesh.root.visible = false;
     }
     hud.setDismounted(false);
     hud.enterGarage();
+    syncBikeCarouselUI(0);
+    syncCyclistCarouselUI(0);
     hud.updateGarageStats(selectedBike);
     updateRoamNetUI();
   };
 
-  const backToTitle = (): void => {
-    if (phase !== 'garage') return;
+  const returnToMainMenu = (): void => {
     releaseDesktopPointerLock();
+    if (finishModalTimer !== null) {
+      clearTimeout(finishModalTimer);
+      finishModalTimer = null;
+    }
     disconnectMultiplayer();
+    audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
+    closeSettingsModal();
+    closeModeSelectModal();
+    closeTicketModal();
+    closeExitScreen();
+    resetCameraOrbit();
     if (gameMode !== 'race') {
       applyGameMode('race');
     }
     phase = 'title';
+    raceGarageWalkerMesh.root.visible = false;
+    if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
     cyclistMeshes.forEach((m) => {
       m.root.visible = true;
+      m.setRiderVisible(true);
     });
-    hud.leaveGarageToTitle();
+    hud.enterTitle();
+  };
+
+  const backToTitle = (): void => {
+    if (phase !== 'garage') return;
+    returnToMainMenu();
+    openModeSelectModal();
+  };
+
+  const handleExitGame = (): void => {
+    releaseDesktopPointerLock();
+    disconnectMultiplayer();
+    audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
+    closeSettingsModal();
+    closeModeSelectModal();
+    closeTicketModal();
+    try {
+      window.close();
+    } catch {
+      // ignore if browser blocks window.close()
+    }
+    if (exitScreen) exitScreen.hidden = false;
   };
 
   const enterFreeRoamPlay = (toastMsg: string): void => {
@@ -1075,7 +1131,8 @@ function main(): void {
 
   const launchPlay = (): void => {
     if (phase !== 'garage' && phase !== 'title') return;
-    closeInfoModal();
+    closeSettingsModal();
+    closeModeSelectModal();
     resetCameraOrbit();
     tryEnterMobileFullscreen();
     audio.unlock();
@@ -1097,8 +1154,10 @@ function main(): void {
 
     player.bikeType = selectedBike;
     sim.stats.bikeType = selectedBike;
+    raceGarageWalkerMesh.root.visible = false;
     cyclistMeshes.forEach((m, i) => {
       m.root.visible = true;
+      m.setRiderVisible(true);
       m.setBikeType(racers[i].bikeType);
     });
     phase = 'countdown';
@@ -1135,7 +1194,10 @@ function main(): void {
 
     racers = createInitialRacers(selectedBike, selectedCyclist);
     player = racers.find((r) => r.isPlayer)!;
+    raceGarageWalkerMesh.root.visible = false;
     cyclistMeshes.forEach((m, i) => {
+      m.root.visible = true;
+      m.setRiderVisible(true);
       m.setBikeType(racers[i].bikeType);
       if (racers[i].cyclistId) m.setCyclistId(racers[i].cyclistId);
     });
@@ -1160,8 +1222,16 @@ function main(): void {
       closeTicketModal();
       return;
     }
-    if (infoModal && !infoModal.hidden) {
-      closeInfoModal();
+    if (settingsModal && !settingsModal.hidden) {
+      closeSettingsModal();
+      return;
+    }
+    if (modeSelectModal && !modeSelectModal.hidden) {
+      closeModeSelectModal();
+      return;
+    }
+    if (exitScreen && !exitScreen.hidden) {
+      closeExitScreen();
       return;
     }
     if (phase === 'racing') {
@@ -1261,7 +1331,7 @@ function main(): void {
       }
     },
     onStartFromKey: () => {
-      if (phase === 'title') openGarage();
+      if (phase === 'title' && !isAnyOverlayOpen()) openModeSelectModal();
       else if (phase === 'garage') launchPlay();
     },
     onToggleDismount: () => {
@@ -1274,13 +1344,6 @@ function main(): void {
         freeRoamSim.tryInteract(freeRoamWorld, freeRoamCallbacks);
       }
     },
-  });
-
-  document.querySelectorAll<HTMLButtonElement>('#mode-picker .mode-opt').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const m = btn.dataset.mode as GameMode | undefined;
-      if (m) applyGameMode(m);
-    });
   });
 
   document.querySelectorAll<HTMLButtonElement>('#net-mode-picker .net-opt').forEach((btn) => {
@@ -1345,63 +1408,210 @@ function main(): void {
     multiplayer.leave();
   });
 
-  const syncCyclistPickerUI = (): void => {
-    document.querySelectorAll<HTMLButtonElement>('#cyclist-picker .cyclist-opt').forEach((el) => {
-      el.classList.toggle('active', el.dataset.cyclist === selectedCyclist);
+  const BIKE_CATALOG: ReadonlyArray<{ id: BikeType; name: string; tag: string }> = [
+    { id: 'roadbike', name: 'ROADBIKE', tag: '700c Aero' },
+    { id: 'fixie', name: 'FIXIE', tag: 'Deep Dish' },
+    { id: 'seli', name: 'SELI', tag: '20" Lipat' },
+    { id: 'gravel', name: 'GRAVEL', tag: '700×45c Trail' },
+    { id: 'mtb', name: 'MTB', tag: '29" Full-Sus' },
+  ];
+
+  const bikeSlideEl = document.getElementById('bike-slide');
+  const bikeNameEl = document.getElementById('bike-name');
+  const bikeTagEl = document.getElementById('bike-tag');
+  const bikeCounterEl = document.getElementById('bike-counter');
+  const bikeDotsEl = document.getElementById('bike-dots');
+
+  const cyclistSlideEl = document.getElementById('cyclist-slide');
+  const cyclistNameEl = document.getElementById('cyclist-name');
+  const cyclistCounterEl = document.getElementById('cyclist-counter');
+  const cyclistDotsEl = document.getElementById('cyclist-dots');
+
+  const triggerSlideAnim = (stage: HTMLElement | null, dir: -1 | 0 | 1): void => {
+    if (!stage || dir === 0) return;
+    stage.classList.remove('slide-next', 'slide-prev');
+    void stage.offsetWidth;
+    stage.classList.add(dir > 0 ? 'slide-next' : 'slide-prev');
+  };
+
+  const renderCarouselDots = (
+    container: HTMLElement | null,
+    count: number,
+    onPick: (index: number) => void
+  ): HTMLButtonElement[] => {
+    if (!container) return [];
+    container.innerHTML = '';
+    const dots: HTMLButtonElement[] = [];
+    for (let i = 0; i < count; i++) {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'carousel-dot';
+      dot.setAttribute('aria-label', `Pilih item ${i + 1}`);
+      dot.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onPick(i);
+      });
+      container.appendChild(dot);
+      dots.push(dot);
+    }
+    return dots;
+  };
+
+  const bindCarouselSwipe = (stage: HTMLElement | null, onStep: (delta: -1 | 1) => void): void => {
+    if (!stage) return;
+    let swipeId: number | null = null;
+    let startX = 0;
+    let startY = 0;
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      swipeId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+    });
+    const finishSwipe = (e: PointerEvent): void => {
+      if (swipeId !== e.pointerId) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      swipeId = null;
+      if (Math.abs(dx) >= 26 && Math.abs(dx) > Math.abs(dy)) {
+        onStep(dx < 0 ? 1 : -1);
+      }
+    };
+    stage.addEventListener('pointerup', finishSwipe);
+    stage.addEventListener('pointercancel', () => {
+      swipeId = null;
+    });
+    stage.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        onStep(-1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        onStep(1);
+      }
     });
   };
-  syncCyclistPickerUI();
 
-  document.querySelectorAll<HTMLButtonElement>('#cyclist-picker .cyclist-opt').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const cid = btn.dataset.cyclist as CyclistId | undefined;
-      if (!cid || !(ALL_CYCLIST_IDS as readonly string[]).includes(cid)) return;
-      selectedCyclist = cid;
-      saveSelectedCyclist(cid);
-      player.cyclistId = cid;
-      cyclistMeshes[player.id]?.setCyclistId(cid);
-      if (freeRoamSim && freeRoamPlayerMesh) {
-        freeRoamSim.player.cyclistId = cid;
-        freeRoamPlayerMesh.setCyclistId(cid);
-      }
-      freeRoamWalkerMesh?.setCyclistId(cid);
-      syncCyclistPickerUI();
-    });
+  let bikeDotBtns: HTMLButtonElement[] = [];
+  let cyclistDotBtns: HTMLButtonElement[] = [];
+
+  const syncBikeCarouselUI = (dir: -1 | 0 | 1 = 0): void => {
+    const idx = Math.max(
+      0,
+      BIKE_CATALOG.findIndex((b) => b.id === selectedBike)
+    );
+    const entry = BIKE_CATALOG[idx];
+    if (bikeNameEl) bikeNameEl.textContent = entry.name;
+    if (bikeTagEl) bikeTagEl.textContent = entry.tag;
+    if (bikeCounterEl) bikeCounterEl.textContent = `${idx + 1} / ${BIKE_CATALOG.length}`;
+    bikeDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
+    triggerSlideAnim(bikeSlideEl, dir);
+  };
+
+  const selectBikeByIndex = (rawIdx: number, dir: -1 | 0 | 1 = 0): void => {
+    const idx = ((rawIdx % BIKE_CATALOG.length) + BIKE_CATALOG.length) % BIKE_CATALOG.length;
+    const b = BIKE_CATALOG[idx].id;
+    selectedBike = b;
+    player.bikeType = b;
+    sim.stats.bikeType = b;
+    cyclistMeshes[player.id]?.setBikeType(b);
+    if (freeRoamSim && freeRoamPlayerMesh) {
+      freeRoamSim.player.bikeType = b;
+      freeRoamSim.stats.bikeType = b;
+      freeRoamPlayerMesh.setBikeType(b);
+    }
+    hud.updateGarageStats(b);
+    syncBikeCarouselUI(dir);
+  };
+
+  const syncCyclistCarouselUI = (dir: -1 | 0 | 1 = 0): void => {
+    const idx = Math.max(
+      0,
+      CYCLIST_CATALOG.findIndex((c) => c.id === selectedCyclist)
+    );
+    const entry = CYCLIST_CATALOG[idx];
+    if (cyclistNameEl) cyclistNameEl.textContent = entry.name.toUpperCase();
+    if (cyclistCounterEl) cyclistCounterEl.textContent = `${idx + 1} / ${CYCLIST_CATALOG.length}`;
+    cyclistDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
+    triggerSlideAnim(cyclistSlideEl, dir);
+  };
+
+  const selectCyclistByIndex = (rawIdx: number, dir: -1 | 0 | 1 = 0, playEmote = true): void => {
+    const idx = ((rawIdx % CYCLIST_CATALOG.length) + CYCLIST_CATALOG.length) % CYCLIST_CATALOG.length;
+    const cid = CYCLIST_CATALOG[idx].id as CyclistId;
+    selectedCyclist = cid;
+    saveSelectedCyclist(cid);
+    player.cyclistId = cid;
+    cyclistMeshes[player.id]?.setCyclistId(cid);
+    raceGarageWalkerMesh.setCyclistId(cid);
+    if (freeRoamSim && freeRoamPlayerMesh) {
+      freeRoamSim.player.cyclistId = cid;
+      freeRoamPlayerMesh.setCyclistId(cid);
+    }
+    freeRoamWalkerMesh?.setCyclistId(cid);
+    if (playEmote) {
+      raceGarageWalkerMesh.triggerEmote();
+      freeRoamWalkerMesh?.triggerEmote();
+    }
+    syncCyclistCarouselUI(dir);
+  };
+
+  bikeDotBtns = renderCarouselDots(bikeDotsEl, BIKE_CATALOG.length, (i) => {
+    const cur = BIKE_CATALOG.findIndex((b) => b.id === selectedBike);
+    selectBikeByIndex(i, i >= cur ? 1 : -1);
+  });
+  cyclistDotBtns = renderCarouselDots(cyclistDotsEl, CYCLIST_CATALOG.length, (i) => {
+    const cur = CYCLIST_CATALOG.findIndex((c) => c.id === selectedCyclist);
+    selectCyclistByIndex(i, i >= cur ? 1 : -1, true);
+  });
+  syncBikeCarouselUI(0);
+  syncCyclistCarouselUI(0);
+
+  document.getElementById('bike-prev-btn')?.addEventListener('click', () => {
+    const cur = BIKE_CATALOG.findIndex((b) => b.id === selectedBike);
+    selectBikeByIndex(cur - 1, -1);
+  });
+  document.getElementById('bike-next-btn')?.addEventListener('click', () => {
+    const cur = BIKE_CATALOG.findIndex((b) => b.id === selectedBike);
+    selectBikeByIndex(cur + 1, 1);
+  });
+  bindCarouselSwipe(bikeSlideEl, (delta) => {
+    const cur = BIKE_CATALOG.findIndex((b) => b.id === selectedBike);
+    selectBikeByIndex(cur + delta, delta);
   });
 
-  document.querySelectorAll<HTMLButtonElement>('#bike-picker .bike-opt').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const b = btn.dataset.bike as BikeType | undefined;
-      if (!b) return;
-      selectedBike = b;
-      player.bikeType = b;
-      sim.stats.bikeType = b;
-      cyclistMeshes[player.id]?.setBikeType(b);
-      if (freeRoamSim && freeRoamPlayerMesh) {
-        freeRoamSim.player.bikeType = b;
-        freeRoamSim.stats.bikeType = b;
-        freeRoamPlayerMesh.setBikeType(b);
-      }
-      hud.updateGarageStats(b);
-      document
-        .querySelectorAll('#bike-picker .bike-opt')
-        .forEach((el) => el.classList.toggle('active', el === btn));
-    });
+  document.getElementById('cyclist-prev-btn')?.addEventListener('click', () => {
+    const cur = CYCLIST_CATALOG.findIndex((c) => c.id === selectedCyclist);
+    selectCyclistByIndex(cur - 1, -1, true);
+  });
+  document.getElementById('cyclist-next-btn')?.addEventListener('click', () => {
+    const cur = CYCLIST_CATALOG.findIndex((c) => c.id === selectedCyclist);
+    selectCyclistByIndex(cur + 1, 1, true);
+  });
+  bindCarouselSwipe(cyclistSlideEl, (delta) => {
+    const cur = CYCLIST_CATALOG.findIndex((c) => c.id === selectedCyclist);
+    selectCyclistByIndex(cur + delta, delta, true);
   });
 
-  document.getElementById('start-race-btn')?.addEventListener('click', () => {
+  document.getElementById('menu-play-btn')?.addEventListener('click', openModeSelectModal);
+  document.getElementById('menu-setting-btn')?.addEventListener('click', openSettingsModal);
+  document.getElementById('menu-exit-btn')?.addEventListener('click', handleExitGame);
+  document.getElementById('exit-back-btn')?.addEventListener('click', closeExitScreen);
+  document.getElementById('select-race-btn')?.addEventListener('click', () => {
+    closeModeSelectModal();
     applyGameMode('race');
     openGarage();
   });
-  document.getElementById('start-freeroam-btn')?.addEventListener('click', () => {
+  document.getElementById('select-freeroam-btn')?.addEventListener('click', () => {
+    closeModeSelectModal();
     applyGameMode('freeroam');
     openGarage();
   });
-  document.getElementById('info-start-btn')?.addEventListener('click', openGarage);
+  document.getElementById('mode-select-back-btn')?.addEventListener('click', closeModeSelectModal);
   document.getElementById('garage-go-btn')?.addEventListener('click', launchPlay);
   document.getElementById('garage-back-btn')?.addEventListener('click', backToTitle);
-  document.getElementById('controls-btn')?.addEventListener('click', openInfoModal);
-  document.getElementById('info-close-btn')?.addEventListener('click', closeInfoModal);
+  document.getElementById('settings-close-btn')?.addEventListener('click', closeSettingsModal);
+  document.getElementById('setting-mute-btn')?.addEventListener('click', toggleMute);
   document.getElementById('ticket-close-btn')?.addEventListener('click', closeTicketModal);
   document.querySelectorAll<HTMLButtonElement>('#ticket-modal .ticket-opt').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1430,7 +1640,7 @@ function main(): void {
       );
     }
   });
-  document.getElementById('btn-pause-controls')?.addEventListener('click', openInfoModal);
+  document.getElementById('btn-pause-controls')?.addEventListener('click', openSettingsModal);
   document.getElementById('btn-mobile-pause')?.addEventListener('click', () => {
     if (phase === 'racing') togglePause();
   });
@@ -1466,7 +1676,7 @@ function main(): void {
   document.addEventListener('mousemove', (e) => {
     if (!isDesktopPointerLocked()) return;
     if (phase !== 'racing' && phase !== 'countdown') return;
-    if (ticketModalOpen || (infoModal && !infoModal.hidden)) return;
+    if (isAnyOverlayOpen()) return;
     if (Math.abs(e.movementX) > 250 || Math.abs(e.movementY) > 250) return;
     camOrbitIdleTimer = 0;
     camOrbitYaw -= e.movementX * 0.0032;
@@ -1481,7 +1691,7 @@ function main(): void {
 
   canvasEl.addEventListener('pointerdown', (e) => {
     if (phase !== 'racing' && phase !== 'countdown') return;
-    if (ticketModalOpen || (infoModal && !infoModal.hidden)) return;
+    if (isAnyOverlayOpen()) return;
     if (e.pointerType === 'mouse') {
       e.preventDefault();
       if (!isDesktopPointerLocked()) {
@@ -1558,8 +1768,10 @@ function main(): void {
   });
   document.getElementById('btn-restart')?.addEventListener('click', restartRace);
   document.getElementById('btn-mode')?.addEventListener('click', () => {
-    openGarage();
+    returnToMainMenu();
+    openModeSelectModal();
   });
+  document.getElementById('btn-main-menu')?.addEventListener('click', returnToMainMenu);
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && phase === 'racing') {
@@ -1724,7 +1936,7 @@ function main(): void {
     const w = Math.max(320, window.innerWidth);
     const h = Math.max(240, window.innerHeight);
     const isCompact = w <= 860 || h <= 500;
-    const rightDist = isCompact ? 3.45 : 3.1;
+    const rightDist = isCompact ? 3.65 : 3.35;
     if (w <= 640) return { rightDist, panFwd: 0.25 };
     const cardPx = Math.min(356, w * (isCompact ? 0.54 : 0.46)) + 24;
     const cardFrac = THREE.MathUtils.clamp(cardPx / w, 0.18, 0.58);
@@ -1769,6 +1981,9 @@ function main(): void {
     },
     onCoffeeBoost: (shopName) => {
       audio.playBoost();
+      if (freeRoamSim?.onFoot) {
+        freeRoamWalkerMesh?.triggerEmote('drink', 2.7);
+      }
       hud.showToast(`☕ Kopi Boost di ${shopName}! +Stamina`, 2.0);
     },
     onRampLaunch: () => {
@@ -2033,7 +2248,17 @@ function main(): void {
     weather.update(dt, camera.position);
 
     if (gameMode === 'freeroam' && freeRoamWorld && freeRoamSim && freeRoamPlayerMesh) {
-      freeRoamWorld.update(dt, elapsed, camera.position.x, camera.position.z, cullDist);
+      if (phase === 'garage') {
+        garageBikePosTmp.set(-10.1, 0.22, 42);
+      }
+      freeRoamWorld.update(
+        dt,
+        elapsed,
+        camera.position.x,
+        camera.position.z,
+        cullDist,
+        phase === 'garage' ? garageBikePosTmp : undefined
+      );
       streetEvents.updateParticles(dt);
 
       if (phase === 'racing') {
@@ -2077,12 +2302,33 @@ function main(): void {
           updateRemoteRiders(dt);
         }
       } else if (phase === 'garage') {
-        freeRoamSim.player.wheelAngle += 2.2 * dt;
-        freeRoamSim.player.pedalPhase += 1.6 * dt;
+        freeRoamSim.player.lean = 0;
+        freeRoamSim.player.hopY = 0;
       }
 
       roamPosTmp.set(freeRoamSim.x, freeRoamSim.y, freeRoamSim.z);
-      if (freeRoamSim.activeBoat) {
+      roamFwdTmp.set(Math.sin(freeRoamSim.yaw), 0, Math.cos(freeRoamSim.yaw));
+      roamRightTmp.crossVectors(roamFwdTmp, worldUpVec).normalize();
+
+      if (phase === 'garage') {
+        roamFwdTmp.set(0, 0, -1);
+        roamRightTmp.set(1, 0, 0);
+        freeRoamWorld.hidePlayerBoat();
+        freeRoamPlayerMesh.setRiderVisible(false);
+        freeRoamPlayerMesh.updateWorld(freeRoamSim.player, garageBikePosTmp, Math.PI, 0);
+        if (freeRoamWalkerMesh) {
+          garageWalkerPosTmp
+            .copy(garageBikePosTmp)
+            .addScaledVector(roamRightTmp, 0.55)
+            .addScaledVector(roamFwdTmp, -0.82);
+          const standYaw = Math.atan2(
+            roamRightTmp.x * 0.92 + roamFwdTmp.x * 0.38,
+            roamRightTmp.z * 0.92 + roamFwdTmp.z * 0.38
+          );
+          freeRoamWalkerMesh.root.visible = true;
+          freeRoamWalkerMesh.update(garageWalkerPosTmp, standYaw, 0, 0, 0, false);
+        }
+      } else if (freeRoamSim.activeBoat) {
         freeRoamPlayerMesh.setRiderVisible(false);
         bikePosTmp.set(freeRoamSim.bikeX, freeRoamSim.bikeY, freeRoamSim.bikeZ);
         freeRoamPlayerMesh.updateWorld(freeRoamSim.player, bikePosTmp, freeRoamSim.bikeYaw, 0);
@@ -2124,22 +2370,20 @@ function main(): void {
         );
       }
 
-      city.skyDome.position.copy(roamPosTmp);
-      roamFwdTmp.set(Math.sin(freeRoamSim.yaw), 0, Math.cos(freeRoamSim.yaw));
-      roamRightTmp.crossVectors(roamFwdTmp, worldUpVec).normalize();
+      city.skyDome.position.copy(phase === 'garage' ? garageBikePosTmp : roamPosTmp);
 
       if (phase === 'garage') {
         const { rightDist, panFwd } = getGarageFraming();
         const sway = Math.sin(elapsed * 0.55) * 0.35;
         desiredCamPos
-          .copy(roamPosTmp)
+          .copy(garageBikePosTmp)
           .addScaledVector(roamRightTmp, rightDist)
-          .addScaledVector(roamFwdTmp, panFwd + 0.85 + sway)
-          .addScaledVector(worldUpVec, 1.05);
+          .addScaledVector(roamFwdTmp, panFwd + 0.65 + sway)
+          .addScaledVector(worldUpVec, 1.14);
         desiredTarget
-          .copy(roamPosTmp)
-          .addScaledVector(roamFwdTmp, panFwd)
-          .addScaledVector(worldUpVec, 0.78);
+          .copy(garageBikePosTmp)
+          .addScaledVector(roamFwdTmp, panFwd - 0.15)
+          .addScaledVector(worldUpVec, 0.88);
         camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
         camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));
         camera.position.copy(camPos);
@@ -2231,9 +2475,25 @@ function main(): void {
 
     track.boostMat.uniforms.uTime.value = elapsed;
 
+    if (phase === 'garage') {
+      track.sampleRacerPose(player, sampleTmp);
+      garageBikePosTmp
+        .copy(sampleTmp.pos)
+        .addScaledVector(sampleTmp.right, -10.85)
+        .addScaledVector(sampleTmp.up, 0.22);
+    }
+
     // Update live Indonesian morning traffic, animated Bekasi city, sidewalk pedestrians & street events
     city.update(dt, elapsed, camera.position.x, camera.position.z, cullDist);
-    cityLife.update(dt, track, elapsed, camera.position.x, camera.position.z, cullDist);
+    cityLife.update(
+      dt,
+      track,
+      elapsed,
+      camera.position.x,
+      camera.position.z,
+      cullDist,
+      phase === 'garage' ? garageBikePosTmp : undefined
+    );
     streetEvents.update(
       dt,
       player,
@@ -2326,14 +2586,19 @@ function main(): void {
     }
 
     if (phase === 'garage') {
-      player.wheelAngle += 2.2 * dt;
-      player.pedalPhase += 1.6 * dt;
+      player.lean = 0;
+      player.hopY = 0;
     }
 
     // Update all 8 cyclist meshes
     for (let i = 0; i < racers.length; i++) {
       track.sampleRacerPose(racers[i], sampleTmp);
-      cyclistMeshes[i].update(racers[i], sampleTmp);
+      if (phase === 'garage' && racers[i].isPlayer) {
+        const bikeYaw = Math.atan2(sampleTmp.tangent.x, sampleTmp.tangent.z);
+        cyclistMeshes[i].updateWorld(racers[i], garageBikePosTmp, bikeYaw, 0);
+      } else {
+        cyclistMeshes[i].update(racers[i], sampleTmp);
+      }
     }
 
     // Update Camera relative to player
@@ -2342,24 +2607,40 @@ function main(): void {
       .clone()
       .addScaledVector(sampleTmp.right, track.getRacerLat(player))
       .addScaledVector(sampleTmp.up, player.surfaceY);
-    city.skyDome.position.copy(riderPos);
+    city.skyDome.position.copy(phase === 'garage' ? garageBikePosTmp : riderPos);
 
     if (phase === 'garage') {
+      garageWalkerPosTmp
+        .copy(garageBikePosTmp)
+        .addScaledVector(sampleTmp.right, 0.55)
+        .addScaledVector(sampleTmp.tangent, -0.82);
+      const standYaw = Math.atan2(
+        sampleTmp.right.x * 0.92 + sampleTmp.tangent.x * 0.38,
+        sampleTmp.right.z * 0.92 + sampleTmp.tangent.z * 0.38
+      );
+      raceGarageWalkerMesh.root.visible = true;
+      raceGarageWalkerMesh.update(garageWalkerPosTmp, standYaw, 0, 0, 0, false);
+
       const { rightDist, panFwd } = getGarageFraming();
       const sway = Math.sin(elapsed * 0.55) * 0.35;
       desiredCamPos
-        .copy(riderPos)
+        .copy(garageBikePosTmp)
         .addScaledVector(sampleTmp.right, rightDist)
-        .addScaledVector(sampleTmp.tangent, panFwd + 0.85 + sway)
-        .addScaledVector(sampleTmp.up, 1.05);
+        .addScaledVector(sampleTmp.tangent, panFwd + 0.65 + sway)
+        .addScaledVector(sampleTmp.up, 1.14);
       desiredTarget
-        .copy(riderPos)
-        .addScaledVector(sampleTmp.tangent, panFwd)
-        .addScaledVector(sampleTmp.up, 0.78);
+        .copy(garageBikePosTmp)
+        .addScaledVector(sampleTmp.tangent, panFwd - 0.15)
+        .addScaledVector(sampleTmp.up, 0.88);
       camPos.lerp(desiredCamPos, 1 - Math.exp(-7 * dt));
       camTarget.lerp(desiredTarget, 1 - Math.exp(-8 * dt));
       camera.position.copy(camPos);
       camera.lookAt(camTarget);
+    } else {
+      raceGarageWalkerMesh.root.visible = false;
+    }
+    if (phase === 'garage') {
+      // camera already positioned above
     } else if (phase === 'title') {
       const angle = elapsed * 0.25;
       desiredCamPos

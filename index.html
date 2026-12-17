@@ -52,17 +52,30 @@
     </div>
   </div>
 
-  <!-- Minimal Title Overlay -->
+  <!-- Main Menu Overlay -->
   <section id="title" aria-labelledby="title-heading">
+    <img class="menu-wallpaper" src="./assets/images/wallpaper.webp" alt="" aria-hidden="true" />
+    <div class="menu-scrim" aria-hidden="true"></div>
     <div class="title-hero">
-      <img class="title-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling Logo" />
-      <h1 id="title-heading">TIBA-TIBA CYCLING</h1>
-      <div class="hero-actions">
-        <button id="start-race-btn" type="button" class="btn-primary">BALAPAN</button>
-        <button id="start-freeroam-btn" type="button" class="btn-primary btn-roam">JALAN-JALAN</button>
-        <button id="controls-btn" type="button" class="btn-secondary">KONTROL</button>
-        <button id="fullscreen-btn" type="button" class="btn-secondary">LAYAR PENUH</button>
+      <div class="title-brand">
+        <div class="title-brand-text">
+          <h1 id="title-heading">TIBA-TIBA CYCLING</h1>
+        </div>
       </div>
+      <nav class="main-menu-nav" aria-label="Menu Utama">
+        <button id="menu-play-btn" type="button" class="btn-primary menu-btn">
+          <span>PLAY</span>
+          <span class="menu-arrow" aria-hidden="true">▸</span>
+        </button>
+        <button id="menu-setting-btn" type="button" class="btn-secondary menu-btn">
+          <span>SETTING</span>
+          <span class="menu-arrow" aria-hidden="true">⚙</span>
+        </button>
+        <button id="menu-exit-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
+          <span>EXIT</span>
+          <span class="menu-arrow" aria-hidden="true">✕</span>
+        </button>
+      </nav>
     </div>
   </section>
 
@@ -70,18 +83,8 @@
   <section id="garage" aria-labelledby="garage-heading" hidden>
     <div class="garage-card">
       <div class="garage-head">
-        <h2 id="garage-heading">PILIH SEPEDA</h2>
-        <p id="garage-sub">Sirkuit 2 Lap · 8 Pembalap</p>
-      </div>
-      <div id="mode-picker" role="radiogroup" aria-label="Pilih Mode">
-        <button type="button" class="mode-opt active" data-mode="race">
-          <strong>RACE</strong>
-          <span>Sirkuit 2 Lap</span>
-        </button>
-        <button type="button" class="mode-opt" data-mode="freeroam">
-          <strong>FREE ROAM</strong>
-          <span>Jalan-Jalan</span>
-        </button>
+        <h2 id="garage-heading">GARASI</h2>
+        <p id="garage-sub">MODE RACE · Sirkuit 2 Lap · 8 Pembalap</p>
       </div>
       <div id="roam-net-panel" hidden>
         <div id="net-mode-picker" role="radiogroup" aria-label="Pilih Mode Koneksi">
@@ -125,77 +128,32 @@
           <div id="mp-status" class="mp-status" hidden></div>
         </div>
       </div>
-      <div id="bike-picker" role="radiogroup" aria-label="Pilih Jenis Sepeda">
-        <button type="button" class="bike-opt active" data-bike="roadbike">
-          <strong>ROADBIKE</strong>
-          <span>700c Aero</span>
-        </button>
-        <button type="button" class="bike-opt" data-bike="fixie">
-          <strong>FIXIE</strong>
-          <span>Deep Dish</span>
-        </button>
-        <button type="button" class="bike-opt" data-bike="seli">
-          <strong>SELI</strong>
-          <span>20&quot; Lipat</span>
-        </button>
-        <button type="button" class="bike-opt" data-bike="gravel">
-          <strong>GRAVEL</strong>
-          <span>700×45c Trail</span>
-        </button>
+      <div class="garage-subhead">
+        <span>SEPEDA</span>
+        <span id="bike-counter" class="picker-counter">1 / 5</span>
+      </div>
+      <div id="bike-picker" class="carousel-picker" role="group" aria-label="Pilih Jenis Sepeda">
+        <button id="bike-prev-btn" type="button" class="carousel-arrow" aria-label="Sepeda sebelumnya">‹</button>
+        <div id="bike-slide" class="carousel-stage" tabindex="0">
+          <strong id="bike-name">ROADBIKE</strong>
+          <span id="bike-tag">700c Aero</span>
+          <div id="bike-dots" class="carousel-dots" aria-hidden="true"></div>
+        </div>
+        <button id="bike-next-btn" type="button" class="carousel-arrow" aria-label="Sepeda berikutnya">›</button>
       </div>
       <p id="bike-desc">Ringan &amp; aerodinamis. Top speed tertinggi di trek lurus Jl. Ahmad Yani &amp; turunan
         Flyover.</p>
-      <div class="garage-subhead">PILIH KARAKTER</div>
-      <div id="cyclist-picker" role="radiogroup" aria-label="Pilih Karakter">
-        <button type="button" class="cyclist-opt active" data-cyclist="cyclist-1">
-          <strong>
-            RAKA
-          </strong>
-        </button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-2">
-          <strong>
-            BIMA
-          </strong>
-        </button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-3">
-          <strong>
-            DIMAS
-          </strong>
-        </button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-4">
-          <strong>
-            FAJAR
-          </strong>
-        </button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-1">
-          <strong>
-            NADIA
-          </strong>
-        </button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-2">
-          <strong>
-            SINTA
-          </strong>
-        </button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-3">
-          <strong>
-            CLARA
-          </strong>
-        </button>
-        <button type="button" class="cyclist-opt" data-cyclist="cyclist-female-4">
-          <strong>
-            PUTRI
-          </strong>
-        </button>
+      <div class="garage-subhead">
+        <span>KARAKTER</span>
+        <span id="cyclist-counter" class="picker-counter">1 / 8</span>
       </div>
-      <div class="garage-subhead">KUALITAS GRAFIS</div>
-      <div id="quality-picker" role="radiogroup" aria-label="Kualitas Grafis">
-        <button type="button" class="quality-opt" data-quality="ringan"><strong>RINGAN</strong><span>Hemat
-            FPS</span></button>
-        <button type="button" class="quality-opt active"
-          data-quality="standar"><strong>STANDAR</strong><span>Seimbang</span></button>
-        <button type="button" class="quality-opt" data-quality="tinggi"><strong>TINGGI</strong><span>Bloom
-            Penuh</span></button>
+      <div id="cyclist-picker" class="carousel-picker" role="group" aria-label="Pilih Karakter">
+        <button id="cyclist-prev-btn" type="button" class="carousel-arrow" aria-label="Karakter sebelumnya">‹</button>
+        <div id="cyclist-slide" class="carousel-stage" tabindex="0">
+          <strong id="cyclist-name">RAKA</strong>
+          <div id="cyclist-dots" class="carousel-dots" aria-hidden="true"></div>
+        </div>
+        <button id="cyclist-next-btn" type="button" class="carousel-arrow" aria-label="Karakter berikutnya">›</button>
       </div>
       <div class="stat-bars">
         <div class="stat-row"><span>TOP SPEED</span>
@@ -364,6 +322,8 @@
 
   <!-- Pause / Finish Leaderboard Modal -->
   <section id="modal" role="dialog" aria-labelledby="modal-heading" hidden>
+    <img class="modal-wallpaper" src="./assets/images/wallpaper.webp" alt="" aria-hidden="true" />
+    <div class="modal-wallpaper-scrim" aria-hidden="true"></div>
     <div class="modal-card">
       <h2 id="modal-heading">Balapan Dijeda</h2>
       <p id="modal-sub"></p>
@@ -372,52 +332,104 @@
       <div class="modal-actions">
         <button id="btn-resume" type="button" class="btn-primary">Lanjutkan</button>
         <button id="btn-finish-roam" type="button" class="btn-primary" hidden>Selesai Gowes</button>
-        <button id="btn-pause-controls" type="button" class="btn-secondary">Kontrol</button>
+        <button id="btn-pause-controls" type="button" class="btn-secondary">Setting</button>
         <button id="btn-restart" type="button" class="btn-secondary">Ulangi Balapan</button>
         <button id="btn-mode" type="button" class="btn-secondary">Ganti Mode</button>
+        <button id="btn-main-menu" type="button" class="btn-secondary">Main Menu</button>
       </div>
     </div>
   </section>
 
-  <!-- Info / Controls & Route Modal -->
-  <section id="info-modal" role="dialog" aria-labelledby="info-heading" hidden>
-    <div class="modal-card info-card">
-      <h2 id="info-heading">Rute Bekasi &amp; Kontrol</h2>
-      <div class="info-grid">
-        <div class="info-block">
-          <h3>Rute Pagi (2 Lap)</h3>
-          <ul>
-            <li><strong>01 / Jl. Ahmad Yani Bekasi</strong> — Trek lurus lebar dengan jalur sepeda hijau &amp; flag
-              Merah-Putih.</li>
-            <li><strong>02 / Flyover Summarecon</strong> — Tanjakan fisik &amp; turunan cepat untuk ngebut maksimal.
-            </li>
-            <li><strong>03 / Harapan Indah — Ngopi</strong> — Tikungan teknis ruko kota &amp; sprint garis finish.</li>
-            <li><strong>Free Roam (Jalan-Jalan)</strong> — Peta terbuka luas dengan Stadion Patriot, Alun-Alun +
-              Ramp, Flyover KH Noer Ali, Kanal Kalimalang, <strong>Hutan Kota &amp; Gravel Park</strong> (trek tanah,
-              sungai &amp; satwa liar), 7 Spot Gowes &amp; Kopi Boost (tekan <kbd>E</kbd> dekat kafe/rak sepeda).</li>
-          </ul>
+  <!-- Game Mode Selection Modal -->
+  <section id="mode-select-modal" role="dialog" aria-labelledby="mode-select-heading" hidden>
+    <div class="modal-card mode-select-card">
+      <h2 id="mode-select-heading">PILIH MODE PERMAINAN</h2>
+      <p class="mode-select-sub">Pilih mode gowes sebelum masuk garasi sepeda</p>
+      <div class="mode-select-grid">
+        <button id="select-race-btn" type="button" class="mode-card mode-card-race">
+          <span class="mode-badge">BALAPAN</span>
+          <strong>RACE</strong>
+          <span>Sirkuit 2 Lap · 8 Pembalap · Jl. Ahmad Yani → Flyover → Harapan Indah</span>
+        </button>
+        <button id="select-freeroam-btn" type="button" class="mode-card mode-card-roam">
+          <span class="mode-badge">JALAN-JALAN</span>
+          <strong>FREE ROAM</strong>
+          <span>Peta Terbuka Bekasi · Offline / Online Mabar · 7 Spot &amp; Wisata Air</span>
+        </button>
+      </div>
+      <div class="modal-actions">
+        <button id="mode-select-back-btn" type="button" class="btn-secondary">KEMBALI</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Settings Modal (Graphics, Display & Controls) -->
+  <section id="settings-modal" role="dialog" aria-labelledby="settings-heading" hidden>
+    <div class="modal-card settings-card">
+      <h2 id="settings-heading">SETTING</h2>
+      <div class="settings-section">
+        <h3>PENGATURAN GRAFIK &amp; TAMPILAN</h3>
+        <div id="quality-picker" role="radiogroup" aria-label="Kualitas Grafis">
+          <button type="button" class="quality-opt" data-quality="ringan"><strong>RINGAN</strong><span>Hemat
+              FPS</span></button>
+          <button type="button" class="quality-opt active"
+            data-quality="standar"><strong>STANDAR</strong><span>Seimbang</span></button>
+          <button type="button" class="quality-opt" data-quality="tinggi"><strong>TINGGI</strong><span>Bloom
+              Penuh</span></button>
         </div>
-        <div class="info-block">
-          <h3>Kontrol &amp; Tips</h3>
-          <ul>
-            <li><kbd>W</kbd> / <kbd>↑</kbd> Kayuh · <kbd>S</kbd> / <kbd>↓</kbd> Rem · <kbd>A</kbd><kbd>D</kbd> Belok
-            </li>
-            <li><kbd>SHIFT</kbd> Sprint · <kbd>SPACE</kbd> Bunnyhop (naik trotoar, lompati cone, kucing &amp; polisi
-              tidur!)</li>
-            <li><kbd>E</kbd> Wheelie · <kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>B</kbd> Bel · <kbd>C</kbd> Mode
-              Kamera · <kbd>ESC</kbd> Jeda
-            </li>
-            <li><kbd>T</kbd> Cuaca · <kbd>N</kbd> Waktu · <kbd>M</kbd> Suara · <kbd>R</kbd> Ulang</li>
-            <li><strong>Kamera Mouse (Desktop):</strong> Gerakkan mouse untuk memutar kamera (klik layar agar kursor terkunci · <kbd>ESC</kbd> untuk Jeda).</li>
-            <li><strong>Fotografer CFD &amp; Jalan Tikus:</strong> Sprint/Bunnyhop/Wheelie depan fotografer untuk bonus
-              stamina, atau potong tikungan lewat gang!</li>
-            <li><strong>Mobile:</strong> Joystick kiri untuk belok &amp; maju/rem · Geser layar sebelah kanan untuk memutar kamera · Ketuk logo kiri atas untuk Jeda · Tahan <strong>SPRINT</strong> untuk langsung ngebut!</li>
-          </ul>
+        <div class="settings-util-row">
+          <button id="setting-mute-btn" type="button" class="btn-secondary settings-mini-btn">SUARA: AKTIF</button>
+          <button id="fullscreen-btn" type="button" class="btn-secondary settings-mini-btn">LAYAR PENUH</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h3>KONTROL</h3>
+        <div class="info-grid">
+          <div class="info-block">
+            <h3>Desktop</h3>
+            <ul>
+              <li><kbd>W</kbd> / <kbd>↑</kbd> Kayuh · <kbd>S</kbd> / <kbd>↓</kbd> Rem · <kbd>A</kbd><kbd>D</kbd> Belok
+              </li>
+              <li><kbd>SHIFT</kbd> Sprint · <kbd>SPACE</kbd> Bunnyhop · <kbd>E</kbd> Wheelie / Aksi</li>
+              <li><kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>F</kbd> Turun/Naik · <kbd>B</kbd> Bel</li>
+              <li><kbd>C</kbd> Kamera · <kbd>T</kbd> Cuaca · <kbd>N</kbd> Waktu · <kbd>M</kbd> Suara · <kbd>R</kbd>
+                Ulang</li>
+              <li><strong>Kamera Mouse:</strong> Gerakkan mouse untuk memutar kamera (klik layar agar kursor terkunci ·
+                <kbd>ESC</kbd> untuk Jeda).
+              </li>
+            </ul>
+          </div>
+          <div class="info-block">
+            <h3>Mobile</h3>
+            <ul>
+              <li><strong>Joystick Kiri:</strong> Belok, kayuh maju &amp; rem.</li>
+              <li><strong>Layar Kanan:</strong> Geser untuk memutar kamera.</li>
+              <li><strong>Tombol Aksi:</strong> Tahan <strong>SPRINT</strong> untuk ngebut · <strong>HOP</strong>,
+                <strong>WLI</strong>, <strong>BEL</strong>, <strong>TURUN</strong>, <strong>AKSI</strong>.
+              </li>
+              <li><strong>Jeda:</strong> Ketuk tombol Pause di bawah minimap atau ketuk logo kiri atas.</li>
+            </ul>
+          </div>
         </div>
       </div>
       <div class="modal-actions">
-        <button id="info-start-btn" type="button" class="btn-primary">MULAI GOWES</button>
-        <button id="info-close-btn" type="button" class="btn-secondary">TUTUP</button>
+        <button id="settings-close-btn" type="button" class="btn-secondary">TUTUP</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Exit Screen Fallback -->
+  <section id="exit-screen" role="dialog" aria-labelledby="exit-heading" hidden>
+    <img class="menu-wallpaper" src="./assets/images/wallpaper.webp" alt="" aria-hidden="true" />
+    <div class="menu-scrim menu-scrim-center" aria-hidden="true"></div>
+    <div class="modal-card exit-card">
+      <img class="title-logo exit-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling Logo" />
+      <h2 id="exit-heading">SAMPAI JUMPA!</h2>
+      <p class="exit-desc">Terima kasih sudah gowes di TIBA-TIBA CYCLING. Silakan tutup tab browser ini untuk keluar
+        dari
+        game.</p>
+      <div class="modal-actions">
+        <button id="exit-back-btn" type="button" class="btn-primary">KEMBALI KE MENU</button>
       </div>
     </div>
   </section>

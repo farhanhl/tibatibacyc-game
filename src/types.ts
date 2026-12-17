@@ -6,7 +6,7 @@ export type CameraMode = 'chase' | 'low' | 'helmet';
 export type WeatherMode = 'cerah' | 'gerimis';
 export type TimeOfDay = 'pagi' | 'sore' | 'malam';
 export type QualityPreset = 'ringan' | 'standar' | 'tinggi';
-export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel';
+export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel' | 'mtb';
 export type CyclistId =
   | 'cyclist-1'
   | 'cyclist-2'

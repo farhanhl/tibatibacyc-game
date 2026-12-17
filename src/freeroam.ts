@@ -6097,7 +6097,14 @@ export class FreeRoamWorld {
     return { reacted, telolet };
   }
 
-  update(dt: number, elapsed: number, viewX = 0, viewZ = 0, cullDist = 120): void {
+  update(
+    dt: number,
+    elapsed: number,
+    viewX = 0,
+    viewZ = 0,
+    cullDist = 120,
+    excludePos?: THREE.Vector3
+  ): void {
     const cullSq = cullDist * cullDist;
     const midSq = 45 * 45;
     this.waterMat.uniforms.uTime.value = elapsed;
@@ -6141,7 +6148,12 @@ export class FreeRoamWorld {
       const dx = po.x - viewX;
       const dz = po.z - viewZ;
       const dSq = dx * dx + dz * dz;
-      const vis = dSq <= cullSq;
+      const nearEx =
+        excludePos !== undefined &&
+        (po.x - excludePos.x) * (po.x - excludePos.x) +
+          (po.z - excludePos.z) * (po.z - excludePos.z) <
+          72.25;
+      const vis = dSq <= cullSq && !nearEx;
       if (po.group) po.group.visible = vis;
       if (vis && po.mixer) {
         const rate = po.waveTimer > 0 ? 2.2 : 1.0;
@@ -6189,7 +6201,12 @@ export class FreeRoamWorld {
       const dx = actor.x - viewX;
       const dz = actor.z - viewZ;
       const dSq = dx * dx + dz * dz;
-      if (dSq > cullSq) {
+      const nearEx =
+        excludePos !== undefined &&
+        (actor.x - excludePos.x) * (actor.x - excludePos.x) +
+          (actor.z - excludePos.z) * (actor.z - excludePos.z) <
+          72.25;
+      if (dSq > cullSq || nearEx) {
         actor.group.visible = false;
         continue;
       }
@@ -6874,7 +6891,7 @@ export class FreeRoamSimulation {
     }
 
     if (prompt.kind === 'rack') {
-      const order: BikeType[] = ['roadbike', 'fixie', 'seli', 'gravel'];
+      const order: BikeType[] = ['roadbike', 'fixie', 'seli', 'gravel', 'mtb'];
       const next = order[(order.indexOf(this.player.bikeType) + 1) % order.length];
       this.player.bikeType = next;
       this.stats.bikeType = next;
@@ -7246,19 +7263,23 @@ export class FreeRoamSimulation {
     const bikeSteerMult =
       r.bikeType === 'seli'
         ? 1.24
-        : r.bikeType === 'fixie'
-          ? 1.12
-          : r.bikeType === 'gravel'
+        : r.bikeType === 'mtb'
+          ? 1.18
+          : r.bikeType === 'fixie'
             ? 1.12
-            : 1.0;
+            : r.bikeType === 'gravel'
+              ? 1.12
+              : 1.0;
     const bikeHopVel =
       r.bikeType === 'seli'
         ? 8.2
-        : r.bikeType === 'gravel'
-          ? 7.4
-          : r.bikeType === 'fixie'
-            ? 6.9
-            : 6.7;
+        : r.bikeType === 'mtb'
+          ? 7.8
+          : r.bikeType === 'gravel'
+            ? 7.4
+            : r.bikeType === 'fixie'
+              ? 6.9
+              : 6.7;
 
     if (input.bell && r.bellCooldown <= 0) {
       r.bellCooldown = 0.6;
@@ -7438,9 +7459,11 @@ export class FreeRoamSimulation {
           ? { pMult: 1.0, cdaMult: 0.86, climbMult: 3.3, rollAsph: 0.28, topFlat: 26.8 }
           : r.bikeType === 'gravel'
             ? { pMult: 1.04, cdaMult: 0.96, climbMult: 3.5, rollAsph: 0.34, topFlat: 25.8 }
-            : r.bikeType === 'fixie'
-              ? { pMult: 1.06, cdaMult: 1.0, climbMult: 4.4, rollAsph: 0.32, topFlat: 25.4 }
-              : { pMult: 0.96, cdaMult: 1.12, climbMult: 3.8, rollAsph: 0.36, topFlat: 24.0 };
+            : r.bikeType === 'mtb'
+              ? { pMult: 1.08, cdaMult: 1.04, climbMult: 3.1, rollAsph: 0.36, topFlat: 25.2 }
+              : r.bikeType === 'fixie'
+                ? { pMult: 1.06, cdaMult: 1.0, climbMult: 4.4, rollAsph: 0.32, topFlat: 25.4 }
+                : { pMult: 0.96, cdaMult: 1.12, climbMult: 3.8, rollAsph: 0.36, topFlat: 24.0 };
 
       let driveEff = 1.0;
       let roll = bikeProf.rollAsph + (isWet ? 0.09 : 0);
@@ -7448,7 +7471,10 @@ export class FreeRoamSimulation {
       let quadDrag = 0;
 
       if (this.currentSurface === 'gravel') {
-        if (r.bikeType === 'gravel') {
+        if (r.bikeType === 'mtb') {
+          driveEff = 1.05;
+          roll = 0.36;
+        } else if (r.bikeType === 'gravel') {
           driveEff = 1.02;
           roll = 0.4;
         } else if (r.bikeType === 'roadbike') {
@@ -7461,7 +7487,11 @@ export class FreeRoamSimulation {
           linDrag = 0.05;
         }
       } else if (this.currentSurface === 'mud') {
-        if (r.bikeType === 'gravel') {
+        if (r.bikeType === 'mtb') {
+          driveEff = 1.0;
+          roll = 0.45;
+          linDrag = 0.015;
+        } else if (r.bikeType === 'gravel') {
           driveEff = 0.96;
           roll = 0.55;
           linDrag = 0.03;
@@ -7477,7 +7507,12 @@ export class FreeRoamSimulation {
           if (input.pedal && r.speed > 3.0) r.wobbleTimer = Math.max(r.wobbleTimer, 0.14);
         }
       } else if (this.currentSurface === 'river') {
-        if (r.bikeType === 'gravel') {
+        if (r.bikeType === 'mtb') {
+          driveEff = 0.9;
+          roll = 0.68;
+          linDrag = 0.04;
+          quadDrag = 0.01;
+        } else if (r.bikeType === 'gravel') {
           driveEff = 0.84;
           roll = 0.8;
           linDrag = 0.06;
@@ -7489,11 +7524,11 @@ export class FreeRoamSimulation {
           quadDrag = 0.045;
         }
       } else if (this.currentSurface === 'bridge') {
-        driveEff = r.bikeType === 'gravel' ? 1.0 : 0.95;
-        roll = r.bikeType === 'gravel' ? 0.4 : 0.52;
+        driveEff = r.bikeType === 'gravel' || r.bikeType === 'mtb' ? 1.0 : 0.95;
+        roll = r.bikeType === 'gravel' || r.bikeType === 'mtb' ? 0.38 : 0.52;
       } else if (onSidewalk) {
-        driveEff = r.bikeType === 'gravel' ? 0.99 : 0.94;
-        roll = r.bikeType === 'gravel' ? 0.38 : 0.56;
+        driveEff = r.bikeType === 'gravel' || r.bikeType === 'mtb' ? 1.0 : 0.94;
+        roll = r.bikeType === 'gravel' || r.bikeType === 'mtb' ? 0.36 : 0.56;
       }
 
       if (input.brake) {
@@ -7747,7 +7782,7 @@ export class FreeRoamSimulation {
             this.addCombo('Lompati Batang Kayu', 0.14, 1.0, callbacks);
             callbacks.onLogClear();
           } else {
-            r.speed *= r.bikeType === 'gravel' ? 0.84 : 0.68;
+            r.speed *= r.bikeType === 'mtb' ? 0.88 : r.bikeType === 'gravel' ? 0.84 : 0.68;
             r.wobbleTimer = 0.35;
             callbacks.onLogHit();
           }

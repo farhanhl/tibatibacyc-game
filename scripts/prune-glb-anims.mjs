@@ -7,7 +7,7 @@ const CHUNK_JSON = 0x4e4f534a;
 const CHUNK_BIN = 0x004e4942;
 
 const KEEP_BY_FOLDER = {
-  cyclists: new Set(['idle', 'tpose', 'walk', 'run', 'wave', 'dance']),
+  cyclists: new Set(['idle', 'tpose', 'relaxed', 'wave', 'walk', 'run', 'drink', 'dance']),
   characters: new Set([
     'idle',
     'tpose',

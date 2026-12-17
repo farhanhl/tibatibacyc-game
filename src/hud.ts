@@ -132,8 +132,8 @@ export class HudController {
     this.minimapFreeroamEl.toggleAttribute('hidden', !isRoam);
     this.garageGoBtnEl.textContent = isRoam ? 'GAS JALAN-JALAN!' : 'GAS BALAPAN!';
     this.garageSubEl.textContent = isRoam
-      ? 'Peta Terbuka Bekasi · 7 Spot Gowes'
-      : 'Sirkuit 2 Lap · 8 Pembalap';
+      ? 'MODE FREE ROAM · Peta Terbuka Bekasi · 7 Spot Gowes'
+      : 'MODE RACE · Sirkuit 2 Lap · 8 Pembalap';
     this.posDenomEl.textContent = isRoam ? '/ 7' : '/ 8';
     this.helpDismountEl.toggleAttribute('hidden', !isRoam);
     this.helpInteractEl.toggleAttribute('hidden', !isRoam);
@@ -436,16 +436,25 @@ export class HudController {
     this.loadingEl.textContent = msg;
   }
 
+  enterTitle(): void {
+    this.titleEl.hidden = false;
+    this.garageEl.hidden = true;
+    this.hudEl.hidden = true;
+    this.modalEl.hidden = true;
+    this.modalEl.classList.remove('is-paused');
+    this.countdownEl.hidden = true;
+  }
+
   enterGarage(): void {
     this.titleEl.hidden = true;
     this.garageEl.hidden = false;
     this.hudEl.hidden = true;
     this.modalEl.hidden = true;
+    this.modalEl.classList.remove('is-paused');
   }
 
   leaveGarageToTitle(): void {
-    this.garageEl.hidden = true;
-    this.titleEl.hidden = false;
+    this.enterTitle();
   }
 
   updateGarageStats(bikeType: BikeType): void {
@@ -481,6 +490,13 @@ export class HudController {
         hop: 86,
         agile: 90,
       },
+      mtb: {
+        desc: 'MTB 29" Full-Suspension, fork Kashima, cakram 203mm & 1×12 Eagle. Raja off-road, lumpur, bunnyhop & jalur ekstrem!',
+        speed: 84,
+        accel: 92,
+        hop: 94,
+        agile: 93,
+      },
     };
     const s = specs[bikeType];
     this.bikeDescEl.textContent = s.desc;
@@ -495,6 +511,7 @@ export class HudController {
     this.garageEl.hidden = true;
     this.hudEl.hidden = false;
     this.modalEl.hidden = true;
+    this.modalEl.classList.remove('is-paused');
     this.countdownEl.hidden = false;
     this.helpEl.classList.remove('fade');
     this.helpFadeTimer = 8.0;
@@ -519,6 +536,7 @@ export class HudController {
   }
 
   showPauseModal(player: RacerState, raceTime: number): void {
+    this.modalEl.classList.add('is-paused');
     this.modalHeadingEl.textContent = 'Balapan Dijeda';
     this.modalSubEl.textContent = `${ordinal(player.rank)} / 8  ·  ${formatTime(raceTime)}`;
     this.stravaCardEl.hidden = true;
@@ -534,6 +552,7 @@ export class HudController {
   }
 
   showFreeRoamPauseModal(sim: FreeRoamSimulation): void {
+    this.modalEl.classList.add('is-paused');
     const found = sim.stats.spotsFound ?? 0;
     const total = sim.stats.totalSpots ?? 7;
     this.modalHeadingEl.textContent = 'Jalan-Jalan';
@@ -550,6 +569,7 @@ export class HudController {
   }
 
   showFreeRoamFinishModal(sim: FreeRoamSimulation): void {
+    this.modalEl.classList.remove('is-paused');
     const found = sim.stats.spotsFound ?? 0;
     const total = sim.stats.totalSpots ?? 7;
     this.modalHeadingEl.textContent =
@@ -569,7 +589,9 @@ export class HudController {
           ? 'FIXIE'
           : sim.stats.bikeType === 'gravel'
             ? 'GRAVEL'
-            : 'SELI';
+            : sim.stats.bikeType === 'mtb'
+              ? 'MTB'
+              : 'SELI';
     const badge =
       found >= total ? '🗺️ Master Bekasi' : sim.stats.distanceKm >= 2 ? '☕ Sobat Ngopi' : '🚴 Gowes Santai';
 
@@ -603,6 +625,7 @@ export class HudController {
   }
 
   showFinishModal(racers: RacerState[], player: RacerState, stats: RaceStats): void {
+    this.modalEl.classList.remove('is-paused');
     this.modalHeadingEl.textContent =
       player.rank <= 3
         ? `Podium — Juara ${player.rank}!`
@@ -622,7 +645,9 @@ export class HudController {
           ? 'FIXIE'
           : stats.bikeType === 'gravel'
             ? 'GRAVEL'
-            : 'SELI';
+            : stats.bikeType === 'mtb'
+              ? 'MTB'
+              : 'SELI';
     const titleBadge = this.getFunnyTitle(player.rank, stats);
     this.stravaCardEl.innerHTML = `
       <div class="strava-head">
@@ -661,12 +686,18 @@ export class HudController {
   }
 
   hideModal(): void {
+    this.modalEl.classList.remove('is-paused');
     this.modalEl.hidden = true;
   }
 
   setMuted(muted: boolean): void {
     this.soundWavesEl?.toggleAttribute('hidden', muted);
     this.soundOffEl?.toggleAttribute('hidden', !muted);
+    const muteBtn = document.getElementById('setting-mute-btn');
+    if (muteBtn) {
+      muteBtn.textContent = muted ? 'SUARA: BISU' : 'SUARA: AKTIF';
+      muteBtn.classList.toggle('is-muted', muted);
+    }
   }
 
   setWeather(mode: WeatherMode): void {
@@ -839,11 +870,26 @@ export class HudController {
     } else {
       const nearest = sim.getNearestUndiscoveredDist(world);
       if (sim.currentSurface === 'mud') {
-        gapStr = r.bikeType === 'gravel' ? 'LUMPUR · GRAVEL STABIL' : 'LUMPUR · BAN SELIP & BERAT!';
+        gapStr =
+          r.bikeType === 'mtb'
+            ? 'LUMPUR · MTB FULL-SUS'
+            : r.bikeType === 'gravel'
+              ? 'LUMPUR · GRAVEL STABIL'
+              : 'LUMPUR · BAN SELIP & BERAT!';
       } else if (sim.currentSurface === 'river') {
-        gapStr = r.bikeType === 'gravel' ? 'SUNGAI · GRAVEL TERJANG' : 'SUNGAI · ARUS BERAT!';
+        gapStr =
+          r.bikeType === 'mtb'
+            ? 'SUNGAI · MTB TERJANG'
+            : r.bikeType === 'gravel'
+              ? 'SUNGAI · GRAVEL TERJANG'
+              : 'SUNGAI · ARUS BERAT!';
       } else if (sim.currentSurface === 'gravel') {
-        gapStr = r.bikeType === 'gravel' ? 'TRAIL GRAVEL · STABIL' : 'TRAIL GRAVEL · BAN KERIKIL';
+        gapStr =
+          r.bikeType === 'mtb'
+            ? 'TRAIL · MTB FULL-SUS'
+            : r.bikeType === 'gravel'
+              ? 'TRAIL GRAVEL · STABIL'
+              : 'TRAIL GRAVEL · BAN KERIKIL';
       } else if (Math.abs(sim.pitchSlope) >= 0.035) {
         const pctGrade = Math.round(Math.abs(sim.pitchSlope) * 100);
         gapStr = sim.pitchSlope > 0 ? `TANJAKAN +${pctGrade}%` : `TURUNAN -${pctGrade}%`;
