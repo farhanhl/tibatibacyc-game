@@ -240,8 +240,21 @@ function main(): void {
     return;
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  const getViewportSize = (): { w: number; h: number } => {
+    const w = Math.max(
+      1,
+      Math.round(canvas.clientWidth || window.visualViewport?.width || window.innerWidth)
+    );
+    const h = Math.max(
+      1,
+      Math.round(canvas.clientHeight || window.visualViewport?.height || window.innerHeight)
+    );
+    return { w, h };
+  };
+
+  const initSize = getViewportSize();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(initSize.w, initSize.h, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -251,7 +264,7 @@ function main(): void {
 
   const camera = new THREE.PerspectiveCamera(
     65,
-    window.innerWidth / window.innerHeight,
+    initSize.w / initSize.h,
     0.3,
     1550
   );
@@ -259,13 +272,35 @@ function main(): void {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
+    new THREE.Vector2(Math.max(1, Math.floor(initSize.w * 0.5)), Math.max(1, Math.floor(initSize.h * 0.5))),
     0.20,
     0.45,
     0.88
   );
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
+
+  let lastRenderW = initSize.w;
+  let lastRenderH = initSize.h;
+  let lastRenderDpr = renderer.getPixelRatio();
+
+  const syncViewportSize = (force = false): { w: number; h: number } => {
+    const { w, h } = getViewportSize();
+    const dpr = renderer.getPixelRatio();
+    if (!force && w === lastRenderW && h === lastRenderH && dpr === lastRenderDpr) {
+      return { w, h };
+    }
+    lastRenderW = w;
+    lastRenderH = h;
+    lastRenderDpr = dpr;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+    composer.setPixelRatio(dpr);
+    composer.setSize(w, h);
+    bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    return { w, h };
+  };
 
   // Crisp Indonesian Morning Sunlight (~06:45 WIB)
   const hemi = new THREE.HemisphereLight('#bfe6ff', '#6c7a6e', 1.25);
@@ -769,13 +804,13 @@ function main(): void {
     saveQualityPreset(preset);
     cullDist = preset === 'ringan' ? 75 : preset === 'standar' ? 120 : 160;
     const maxDpr = preset === 'ringan' ? 1.0 : preset === 'standar' ? 1.35 : 1.5;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    composer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    syncViewportSize(true);
   };
   applyQualityPreset(qualityPreset);
 
   const renderScene = (): void => {
+    syncViewportSize(false);
     const useBloom =
       qualityPreset === 'tinggi' || (qualityPreset === 'standar' && timeOfDay === 'malam');
     if (useBloom) {
@@ -2290,20 +2325,25 @@ function main(): void {
   };
 
   const handleResizeOrRotate = (): void => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-    composer.setSize(w, h);
-    bloomPass.resolution.set(Math.floor(w * 0.5), Math.floor(h * 0.5));
+    const { w, h } = syncViewportSize(true);
 
     if (isMobileTouch() && h > w && phase === 'racing') {
       togglePause();
     }
   };
+  let rotateTimers: number[] = [];
+  const handleOrientationChange = (): void => {
+    handleResizeOrRotate();
+    for (const id of rotateTimers) window.clearTimeout(id);
+    rotateTimers = [120, 350, 700].map((ms) => window.setTimeout(handleResizeOrRotate, ms));
+  };
   window.addEventListener('resize', handleResizeOrRotate);
-  window.addEventListener('orientationchange', handleResizeOrRotate);
+  window.addEventListener('orientationchange', handleOrientationChange);
+  window.visualViewport?.addEventListener('resize', handleResizeOrRotate);
+  if (typeof ResizeObserver !== 'undefined') {
+    const canvasResizeObserver = new ResizeObserver(() => handleResizeOrRotate());
+    canvasResizeObserver.observe(canvas);
+  }
 
   const sampleTmp: TrackSample = {
     pos: new THREE.Vector3(),

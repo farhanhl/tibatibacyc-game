@@ -135,6 +135,25 @@ const CYCLIST_HELMET_FIT: Record<CyclistId, { width: number; y: number; z: numbe
   'cyclist-female-4': { width: 0.386, y: 0.038, z: 0.022, pitch: -0.05 },
 };
 
+const HELMET_COLOR_BLACK = 0x1c2028;
+const HELMET_COLOR_PINK = 0xec4899;
+const NPC_HELMET_COLORS = [0xf1f5f9, 0x1c2028, 0x7b8494, 0xdc2626, 0x2563eb, 0xec4899] as const;
+const helmetMatCache = new Map<number, THREE.MeshStandardMaterial>();
+
+function getHelmetMaterial(hex: number): THREE.MeshStandardMaterial {
+  let mat = helmetMatCache.get(hex);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color: hex,
+      roughness: 0.48,
+      metalness: 0.1,
+      side: THREE.DoubleSide,
+    });
+    helmetMatCache.set(hex, mat);
+  }
+  return mat;
+}
+
 interface ArmRig {
   side: number;
   shoulder: THREE.Vector3; // torsoPivot-local
@@ -993,10 +1012,21 @@ export class CyclistMesh {
         if (this.polyRig.head) {
           const headBone = this.polyRig.head;
           const fit = CYCLIST_HELMET_FIT[cyclistId];
+          const helmetHex = this.isPlayerRacer
+            ? cyclistId.startsWith('cyclist-female-')
+              ? HELMET_COLOR_PINK
+              : HELMET_COLOR_BLACK
+            : NPC_HELMET_COLORS[Math.floor(Math.random() * NPC_HELMET_COLORS.length)];
+          const helmetMat = getHelmetMaterial(helmetHex);
           void loadPolyAsset(POLY_UTILITIES.helmet)
             .then((helmetTpl) => {
               if (this.disposed || token !== this.cyclistLoadToken) return;
               const helmetNode = helmetTpl.scene.clone(true);
+              helmetNode.traverse((obj) => {
+                if (obj instanceof THREE.Mesh) {
+                  obj.material = helmetMat;
+                }
+              });
               const s = fit.width / Math.max(0.05, helmetTpl.size.x);
               helmetNode.scale.setScalar(s);
               helmetNode.position.set(0, fit.y, fit.z);
