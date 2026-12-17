@@ -9,6 +9,34 @@ export const BGM_DOWNHILL_AUDIO_URL = './assets/sound/bgm-downhill.mp3';
 export const CLICK_AUDIO_URL = './assets/sound/click.mp3';
 export const COUNTDOWN_AUDIO_URL = './assets/sound/countdown.mp3';
 export const FINISH_AUDIO_URL = './assets/sound/finish.mp3';
+export const ALLIGATOR_AUDIO_URL = './assets/sound/alligator.mp3';
+export const BICYCLE_BELL_AUDIO_URL = './assets/sound/bicycle-bell.mp3';
+export const CAT_AUDIO_URL = './assets/sound/cat.mp3';
+export const PIG_AUDIO_URL = './assets/sound/pig.mp3';
+export const DOG_AUDIO_URL = './assets/sound/dog.mp3';
+
+export type AnimalSoundKind = 'alligator' | 'cat' | 'pig' | 'dog';
+
+const ANIMAL_URLS: Record<AnimalSoundKind, string> = {
+  alligator: ALLIGATOR_AUDIO_URL,
+  cat: CAT_AUDIO_URL,
+  pig: PIG_AUDIO_URL,
+  dog: DOG_AUDIO_URL,
+};
+
+const ANIMAL_BASE_VOLUMES: Record<AnimalSoundKind, number> = {
+  alligator: 0.78,
+  cat: 0.75,
+  pig: 0.78,
+  dog: 0.78,
+};
+
+const ANIMAL_COOLDOWN_MS: Record<AnimalSoundKind, number> = {
+  alligator: 7000,
+  cat: 4200,
+  pig: 3200,
+  dog: 3500,
+};
 
 export type BgmTrack = 'none' | 'menu' | 'freeroam' | 'race' | 'downhill';
 
@@ -50,6 +78,18 @@ export class ProceduralAudio {
   private finishBuffer: AudioBuffer | null = null;
   private finishFallback: HTMLAudioElement | null = null;
   private finishSource: AudioBufferSourceNode | null = null;
+  private bellBuffer: AudioBuffer | null = null;
+  private bellFallback: HTMLAudioElement | null = null;
+  private bellSource: AudioBufferSourceNode | null = null;
+  private lastNpcBellMs = 0;
+  private animalBuffers: Partial<Record<AnimalSoundKind, AudioBuffer>> = {};
+  private animalFallbacks: Partial<Record<AnimalSoundKind, HTMLAudioElement>> = {};
+  private animalLastPlayedMs: Record<AnimalSoundKind, number> = {
+    alligator: 0,
+    cat: 0,
+    pig: 0,
+    dog: 0,
+  };
   private bgmElements: Partial<Record<Exclude<BgmTrack, 'none'>, HTMLAudioElement>> = {};
   private activeBgmTrack: BgmTrack = 'none';
   private muted = false;
@@ -88,12 +128,36 @@ export class ProceduralAudio {
     if (this.finishFallback) {
       this.finishFallback.muted = this.muted;
     }
+    if (this.bellFallback) {
+      this.bellFallback.muted = this.muted;
+    }
+    for (const el of Object.values(this.animalFallbacks)) {
+      if (el) el.muted = this.muted;
+    }
     for (const el of Object.values(this.bgmElements)) {
       if (el) el.muted = this.muted;
     }
     if (this.muted) {
       this.stopCountdown();
       this.stopFinish();
+      if (this.bellSource) {
+        try {
+          this.bellSource.stop();
+        } catch {
+          // ignore if already stopped
+        }
+        this.bellSource = null;
+      }
+      if (this.bellFallback && !this.bellFallback.paused) {
+        this.bellFallback.pause();
+        this.bellFallback.currentTime = 0;
+      }
+      for (const el of Object.values(this.animalFallbacks)) {
+        if (el && !el.paused) {
+          el.pause();
+          el.currentTime = 0;
+        }
+      }
     }
     this.syncBgmPlayback();
     return this.muted;
@@ -136,6 +200,20 @@ export class ProceduralAudio {
       fin.preload = 'auto';
       fin.muted = this.muted;
       this.finishFallback = fin;
+    }
+    if (!this.bellFallback) {
+      const bell = new Audio(BICYCLE_BELL_AUDIO_URL);
+      bell.preload = 'auto';
+      bell.muted = this.muted;
+      this.bellFallback = bell;
+    }
+    for (const kind of ['alligator', 'cat', 'pig', 'dog'] as const) {
+      if (!this.animalFallbacks[kind]) {
+        const el = new Audio(ANIMAL_URLS[kind]);
+        el.preload = 'auto';
+        el.muted = this.muted;
+        this.animalFallbacks[kind] = el;
+      }
     }
   }
 
@@ -182,6 +260,12 @@ export class ProceduralAudio {
       }
       if (this.finishFallback && !this.finishFallback.paused) {
         this.finishFallback.pause();
+      }
+      if (this.bellFallback && !this.bellFallback.paused) {
+        this.bellFallback.pause();
+      }
+      for (const el of Object.values(this.animalFallbacks)) {
+        if (el && !el.paused) el.pause();
       }
     } else {
       this.syncBgmPlayback();
@@ -363,6 +447,24 @@ export class ProceduralAudio {
       })
       .catch(() => {});
 
+    fetch(BICYCLE_BELL_AUDIO_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+      .then((decoded) => {
+        if (decoded) this.bellBuffer = decoded;
+      })
+      .catch(() => {});
+
+    for (const kind of ['alligator', 'cat', 'pig', 'dog'] as const) {
+      fetch(ANIMAL_URLS[kind])
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded) this.animalBuffers[kind] = decoded;
+        })
+        .catch(() => {});
+    }
+
     this.initialized = true;
     if (this.activeBgmTrack !== 'none' && !this.muted && !document.hidden) {
       this.syncBgmPlayback();
@@ -543,15 +645,48 @@ export class ProceduralAudio {
     }
   }
 
-  playBicycleBell(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+  playBicycleBell(volumeScale = 1.0): void {
+    if (this.muted) return;
+    const scale = Math.max(0.15, Math.min(1.2, volumeScale));
+    if (this.ctx && this.masterGain && this.bellBuffer) {
+      if (this.bellSource) {
+        try {
+          this.bellSource.stop();
+        } catch {
+          // ignore if already stopped
+        }
+        this.bellSource = null;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.bellBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.78 * scale;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.onended = () => {
+        if (this.bellSource === src) {
+          this.bellSource = null;
+        }
+      };
+      this.bellSource = src;
+      src.start();
+      return;
+    }
+    this.ensureSfxFallbacks();
+    if (this.bellFallback) {
+      this.bellFallback.currentTime = 0;
+      this.bellFallback.volume = Math.min(1, 0.72 * scale);
+      void this.bellFallback.play().catch(() => {});
+      return;
+    }
+    if (!this.ctx || !this.masterGain) return;
     const ringOnce = (delaySec: number): void => {
       if (!this.ctx || !this.masterGain) return;
       const t = this.ctx.currentTime + delaySec;
       const partials = [
-        { freq: 2680, vol: 0.13, dur: 0.28 },
-        { freq: 5360, vol: 0.06, dur: 0.2 },
-        { freq: 7120, vol: 0.035, dur: 0.14 },
+        { freq: 2680, vol: 0.13 * scale, dur: 0.28 },
+        { freq: 5360, vol: 0.06 * scale, dur: 0.2 },
+        { freq: 7120, vol: 0.035 * scale, dur: 0.14 },
       ];
       for (const p of partials) {
         const osc = this.ctx.createOscillator();
@@ -569,6 +704,59 @@ export class ProceduralAudio {
     };
     ringOnce(0);
     ringOnce(0.115);
+  }
+
+  playNearbyCyclistBell(distRatio = 1.0): void {
+    if (this.muted) return;
+    const now = performance.now();
+    if (now - this.lastNpcBellMs < 3800) return;
+    this.lastNpcBellMs = now;
+    const scale = 0.42 + 0.36 * Math.max(0, Math.min(1, distRatio));
+    if (this.ctx && this.masterGain && this.bellBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.bellBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.72 * scale;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+      return;
+    }
+    this.ensureSfxFallbacks();
+    if (this.bellFallback && this.bellFallback.paused) {
+      this.bellFallback.currentTime = 0;
+      this.bellFallback.volume = Math.min(1, 0.65 * scale);
+      void this.bellFallback.play().catch(() => {});
+    }
+  }
+
+  playAnimalSound(kind: AnimalSoundKind, volumeScale = 1.0, force = false): void {
+    if (this.muted) return;
+    const now = performance.now();
+    const cooldown = force ? 1200 : ANIMAL_COOLDOWN_MS[kind];
+    if (now - this.animalLastPlayedMs[kind] < cooldown) return;
+    this.animalLastPlayedMs[kind] = now;
+
+    const scale = Math.max(0.25, Math.min(1.15, volumeScale));
+    const baseVol = ANIMAL_BASE_VOLUMES[kind];
+    const buf = this.animalBuffers[kind];
+    if (this.ctx && this.masterGain && buf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      g.gain.value = baseVol * scale;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+      return;
+    }
+    this.ensureSfxFallbacks();
+    const fallback = this.animalFallbacks[kind];
+    if (fallback) {
+      fallback.currentTime = 0;
+      fallback.volume = Math.min(1, baseVol * scale);
+      void fallback.play().catch(() => {});
+    }
   }
 
   playSpeedBump(): void {
@@ -627,7 +815,17 @@ export class ProceduralAudio {
   }
 
   playCatMeow(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.muted) return;
+    if ((this.ctx && this.masterGain && this.animalBuffers.cat) || this.animalFallbacks.cat) {
+      this.playAnimalSound('cat', 1.0, true);
+      return;
+    }
+    this.ensureSfxFallbacks();
+    if (this.animalFallbacks.cat) {
+      this.playAnimalSound('cat', 1.0, true);
+      return;
+    }
+    if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();

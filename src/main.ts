@@ -2620,6 +2620,9 @@ function main(): void {
     },
     onWildlifeHit: (kind) => {
       audio.playHazardBump();
+      if (kind === 'pig' || kind === 'dog') {
+        audio.playAnimalSound(kind, 1.0, true);
+      }
       const label =
         kind === 'pig' ? t('wild_dh_pig') : kind === 'dog' ? t('wild_dh_dog') : t('wild_dh_chicken');
       hud.showToast(t('toast_dh_wild_hit', { animal: label }), 1.4);
@@ -2688,6 +2691,16 @@ function main(): void {
 
   let prevTime = performance.now();
   let elapsed = 0;
+  const raceBellCooldowns = new Map<number, number>();
+  const dhBellCooldowns = new Map<number, number>();
+  const roamBellCooldowns = new Map<number, number>();
+  const tickCooldownMap = (map: Map<number, number>, dt: number): void => {
+    for (const [id, rem] of map.entries()) {
+      const next = rem - dt;
+      if (next <= 0) map.delete(id);
+      else map.set(id, next);
+    }
+  };
   const roamPosTmp = new THREE.Vector3();
   const bikePosTmp = new THREE.Vector3();
   const roamFwdTmp = new THREE.Vector3();
@@ -2782,6 +2795,33 @@ function main(): void {
           ? { steer: 0, pedal: false, brake: false, sprint: false, hop: false, wheelie: false, bell: false }
           : input.sample();
         freeRoamSim.step(roamInput, freeRoamWorld, freeRoamCallbacks, dt, weather.mode === 'gerimis');
+        tickCooldownMap(roamBellCooldowns, dt);
+        for (const w of freeRoamWorld.wildlife) {
+          const d = Math.hypot(freeRoamSim.x - w.x, freeRoamSim.z - w.z);
+          if (w.kind === 'buaya' && d < 20) {
+            audio.playAnimalSound('alligator', Math.max(0.35, 1 - d / 20));
+          } else if (w.kind === 'babi' && d < 15) {
+            audio.playAnimalSound('pig', Math.max(0.35, 1 - d / 15));
+          } else if (w.kind === 'anjing' && d < 15) {
+            audio.playAnimalSound('dog', Math.max(0.35, 1 - d / 15));
+          } else if (w.kind === 'kucing' && d < 14) {
+            audio.playAnimalSound('cat', Math.max(0.35, 1 - d / 14));
+          }
+        }
+        for (const cat of freeRoamWorld.gangCats) {
+          const d = Math.hypot(freeRoamSim.x - cat.x, freeRoamSim.z - cat.z);
+          if (d < 14) {
+            audio.playAnimalSound('cat', Math.max(0.4, 1 - d / 14));
+          }
+        }
+        for (let i = 0; i < freeRoamWorld.roamingPleton.length; i++) {
+          const rider = freeRoamWorld.roamingPleton[i];
+          const d = Math.hypot(freeRoamSim.x - rider.x, freeRoamSim.z - rider.z);
+          if (d < 9.5 && !roamBellCooldowns.has(i)) {
+            roamBellCooldowns.set(i, 7.5);
+            audio.playNearbyCyclistBell(Math.max(0.4, 1 - d / 9.5));
+          }
+        }
         audio.updateRace(
           Math.abs(freeRoamSim.player.speed),
           freeRoamSim.player.drafting,
@@ -3034,6 +3074,25 @@ function main(): void {
           dt,
           weather.mode === 'gerimis'
         );
+        if (phase === 'racing') {
+          tickCooldownMap(dhBellCooldowns, dt);
+          for (const w of downhillTrack.wildlife) {
+            if (w.kind === 'pig' || w.kind === 'dog') {
+              const d = Math.hypot(downhillPlayer.totalS - w.s, downhillPlayer.lat - w.lat);
+              if (d < 16) {
+                audio.playAnimalSound(w.kind, Math.max(0.4, 1 - d / 16));
+              }
+            }
+          }
+          for (const dr of downhillRacers) {
+            if (dr.isPlayer) continue;
+            const d = Math.hypot(downhillPlayer.totalS - dr.totalS, downhillPlayer.lat - dr.lat);
+            if (d < 8.5 && !dhBellCooldowns.has(dr.id)) {
+              dhBellCooldowns.set(dr.id, 7.0);
+              audio.playNearbyCyclistBell(Math.max(0.4, 1 - d / 8.5));
+            }
+          }
+        }
         downhillWorld.applyAltitudeAtmosphere(
           downhillSim.currentElevation,
           weather.mode,
@@ -3203,6 +3262,9 @@ function main(): void {
           audio.playCloseCall();
           hud.showToast(t('toast_cat_clear'), 1.5);
         },
+        onCatNearby: (distRatio) => {
+          audio.playAnimalSound('cat', distRatio);
+        },
         onPotholeHit: (isWet) => {
           if (isWet) audio.playSplash();
           else audio.playSpeedBump();
@@ -3239,6 +3301,15 @@ function main(): void {
       const raceInput = input.sample();
       sim.step(racers, raceInput, track, cityLife, callbacks, dt, weather.mode === 'gerimis');
       if (phase === 'racing') {
+        tickCooldownMap(raceBellCooldowns, dt);
+        for (const r of racers) {
+          if (r.isPlayer) continue;
+          const d = Math.hypot(player.totalS - r.totalS, player.lat - r.lat);
+          if (d < 7.5 && !raceBellCooldowns.has(r.id)) {
+            raceBellCooldowns.set(r.id, 7.0);
+            audio.playNearbyCyclistBell(Math.max(0.4, 1 - d / 7.5));
+          }
+        }
         anomaly.update(
           dt,
           player,

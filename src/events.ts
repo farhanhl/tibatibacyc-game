@@ -47,6 +47,7 @@ export interface StreetEventCallbacks {
   onPhotoSnap: () => void;
   onCatHit: () => void;
   onCatClear: () => void;
+  onCatNearby?: (distRatio: number) => void;
   onPotholeHit: (isWet: boolean) => void;
   onPotholeClear: () => void;
 }
@@ -382,10 +383,14 @@ export class StreetEvents {
         c.group.position.z + this.tmpSample.right.z * c.dir * 3
       );
 
-      if (activeRace && !player.finished && player.shortcutId < 0 && c.cooldown <= 0) {
+      if (activeRace && !player.finished && player.shortcutId < 0) {
         let ds = Math.abs(wrappedS - c.s);
         if (ds > track.length * 0.5) ds = track.length - ds;
-        if (ds < 1.55 && Math.abs(player.lat - c.lat) < 1.25) {
+        const dist = Math.hypot(ds, player.lat - c.lat);
+        if (dist < 14) {
+          callbacks.onCatNearby?.(Math.max(0.35, 1 - dist / 14));
+        }
+        if (c.cooldown <= 0 && ds < 1.55 && Math.abs(player.lat - c.lat) < 1.25) {
           c.cooldown = 4.0;
           if (player.hopY > 0.25) {
             player.stamina = Math.min(1, player.stamina + 0.18);
