@@ -124,6 +124,17 @@ const GRIPS_BY_BIKE = [
   makeGrips(0.27, 1.08, 0.04),
 ];
 
+const CYCLIST_HELMET_FIT: Record<CyclistId, { width: number; y: number; z: number; pitch: number }> = {
+  'cyclist-1': { width: 0.425, y: 0.056, z: 0.028, pitch: -0.05 },
+  'cyclist-2': { width: 0.436, y: 0.055, z: 0.028, pitch: -0.05 },
+  'cyclist-3': { width: 0.405, y: 0.058, z: 0.030, pitch: -0.05 },
+  'cyclist-4': { width: 0.442, y: 0.045, z: 0.024, pitch: -0.05 },
+  'cyclist-female-1': { width: 0.418, y: 0.054, z: 0.022, pitch: -0.05 },
+  'cyclist-female-2': { width: 0.372, y: 0.026, z: 0.022, pitch: -0.05 },
+  'cyclist-female-3': { width: 0.364, y: 0.024, z: 0.022, pitch: -0.05 },
+  'cyclist-female-4': { width: 0.386, y: 0.038, z: 0.022, pitch: -0.05 },
+};
+
 interface ArmRig {
   side: number;
   shoulder: THREE.Vector3; // torsoPivot-local
@@ -979,6 +990,21 @@ export class CyclistMesh {
         this.polyRiderScale = scale;
         this.polyRig = extractPolyMixamoRig(inst.group);
         this.polyCelebrating = false;
+        if (this.polyRig.head) {
+          const headBone = this.polyRig.head;
+          const fit = CYCLIST_HELMET_FIT[cyclistId];
+          void loadPolyAsset(POLY_UTILITIES.helmet)
+            .then((helmetTpl) => {
+              if (this.disposed || token !== this.cyclistLoadToken) return;
+              const helmetNode = helmetTpl.scene.clone(true);
+              const s = fit.width / Math.max(0.05, helmetTpl.size.x);
+              helmetNode.scale.setScalar(s);
+              helmetNode.position.set(0, fit.y, fit.z);
+              helmetNode.rotation.set(fit.pitch, 0, 0);
+              headBone.add(helmetNode);
+            })
+            .catch(() => {});
+        }
         if (this.lastRacerRef) {
           this.applyPose(this.lastRacerRef);
         }

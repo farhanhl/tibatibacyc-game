@@ -80,6 +80,7 @@ export const POLY_UTILITIES = {
   bikeRack: 'utilities/bike-rack.glb',
   busShelter: 'utilities/bus-shelter.glb',
   carriage: 'utilities/carriage.glb',
+  helmet: 'utilities/helmet.glb',
   rock: 'utilities/rock.glb',
   rockArch: 'utilities/rock-arch.glb',
   sodaBottle: 'utilities/soda-bottle.glb',
