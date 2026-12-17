@@ -3,7 +3,28 @@ import { WeatherMode } from './types';
 export const KUNTILANAK_AUDIO_URL = './assets/audio/kuntilanak.mp3';
 export const CAMERA_AUDIO_URL = './assets/sound/camera.mp3';
 export const BGM_MENU_AUDIO_URL = './assets/sound/bgm-menu.mp3';
+export const BGM_FREEROAM_AUDIO_URL = './assets/sound/bgm-freeroam.mp3';
+export const BGM_RACE_AUDIO_URL = './assets/sound/bgm-race.mp3';
+export const BGM_DOWNHILL_AUDIO_URL = './assets/sound/bgm-downhill.mp3';
 export const CLICK_AUDIO_URL = './assets/sound/click.mp3';
+export const COUNTDOWN_AUDIO_URL = './assets/sound/countdown.mp3';
+export const FINISH_AUDIO_URL = './assets/sound/finish.mp3';
+
+export type BgmTrack = 'none' | 'menu' | 'freeroam' | 'race' | 'downhill';
+
+const BGM_URLS: Record<Exclude<BgmTrack, 'none'>, string> = {
+  menu: BGM_MENU_AUDIO_URL,
+  freeroam: BGM_FREEROAM_AUDIO_URL,
+  race: BGM_RACE_AUDIO_URL,
+  downhill: BGM_DOWNHILL_AUDIO_URL,
+};
+
+const BGM_VOLUMES: Record<Exclude<BgmTrack, 'none'>, number> = {
+  menu: 0.36,
+  freeroam: 0.34,
+  race: 0.36,
+  downhill: 0.38,
+};
 
 export class ProceduralAudio {
   private ctx: AudioContext | null = null;
@@ -23,8 +44,14 @@ export class ProceduralAudio {
   private cameraFallback: HTMLAudioElement | null = null;
   private clickBuffer: AudioBuffer | null = null;
   private clickFallback: HTMLAudioElement | null = null;
-  private menuBgmEl: HTMLAudioElement | null = null;
-  private menuBgmWanted = false;
+  private countdownBuffer: AudioBuffer | null = null;
+  private countdownFallback: HTMLAudioElement | null = null;
+  private countdownSource: AudioBufferSourceNode | null = null;
+  private finishBuffer: AudioBuffer | null = null;
+  private finishFallback: HTMLAudioElement | null = null;
+  private finishSource: AudioBufferSourceNode | null = null;
+  private bgmElements: Partial<Record<Exclude<BgmTrack, 'none'>, HTMLAudioElement>> = {};
+  private activeBgmTrack: BgmTrack = 'none';
   private muted = false;
   private initialized = false;
   private ratchetTimer = 0;
@@ -55,23 +82,34 @@ export class ProceduralAudio {
     if (this.clickFallback) {
       this.clickFallback.muted = this.muted;
     }
-    if (this.menuBgmEl) {
-      this.menuBgmEl.muted = this.muted;
+    if (this.countdownFallback) {
+      this.countdownFallback.muted = this.muted;
     }
-    this.syncMenuBgmPlayback();
+    if (this.finishFallback) {
+      this.finishFallback.muted = this.muted;
+    }
+    for (const el of Object.values(this.bgmElements)) {
+      if (el) el.muted = this.muted;
+    }
+    if (this.muted) {
+      this.stopCountdown();
+      this.stopFinish();
+    }
+    this.syncBgmPlayback();
     return this.muted;
   }
 
-  private ensureMenuBgmElement(): HTMLAudioElement {
-    if (!this.menuBgmEl) {
-      const el = new Audio(BGM_MENU_AUDIO_URL);
+  private ensureBgmElement(track: Exclude<BgmTrack, 'none'>): HTMLAudioElement {
+    let el = this.bgmElements[track];
+    if (!el) {
+      el = new Audio(BGM_URLS[track]);
       el.loop = true;
       el.preload = 'auto';
-      el.volume = 0.36;
+      el.volume = BGM_VOLUMES[track];
       el.muted = this.muted;
-      this.menuBgmEl = el;
+      this.bgmElements[track] = el;
     }
-    return this.menuBgmEl;
+    return el;
   }
 
   private ensureSfxFallbacks(): void {
@@ -87,32 +125,66 @@ export class ProceduralAudio {
       clk.muted = this.muted;
       this.clickFallback = clk;
     }
+    if (!this.countdownFallback) {
+      const cd = new Audio(COUNTDOWN_AUDIO_URL);
+      cd.preload = 'auto';
+      cd.muted = this.muted;
+      this.countdownFallback = cd;
+    }
+    if (!this.finishFallback) {
+      const fin = new Audio(FINISH_AUDIO_URL);
+      fin.preload = 'auto';
+      fin.muted = this.muted;
+      this.finishFallback = fin;
+    }
   }
 
-  private syncMenuBgmPlayback(): void {
-    if (this.menuBgmWanted && !this.muted && !document.hidden) {
-      const el = this.ensureMenuBgmElement();
+  private syncBgmPlayback(): void {
+    for (const [track, el] of Object.entries(this.bgmElements)) {
+      if (el && track !== this.activeBgmTrack && !el.paused) {
+        el.pause();
+      }
+    }
+    if (this.activeBgmTrack !== 'none' && !this.muted && !document.hidden) {
+      const el = this.ensureBgmElement(this.activeBgmTrack);
       el.muted = false;
       if (el.paused) {
         void el.play().catch(() => {});
       }
-    } else if (this.menuBgmEl && !this.menuBgmEl.paused) {
-      this.menuBgmEl.pause();
+    } else if (this.activeBgmTrack !== 'none') {
+      const el = this.bgmElements[this.activeBgmTrack];
+      if (el && !el.paused) {
+        el.pause();
+      }
     }
   }
 
+  setBgmTrack(track: BgmTrack, restart = false): void {
+    this.activeBgmTrack = track;
+    if (restart && track !== 'none') {
+      const el = this.bgmElements[track];
+      if (el) el.currentTime = 0;
+    }
+    this.syncBgmPlayback();
+  }
+
   setMenuBgmActive(active: boolean): void {
-    this.menuBgmWanted = active;
-    this.syncMenuBgmPlayback();
+    this.setBgmTrack(active ? 'menu' : 'none');
   }
 
   syncVisibility(hidden: boolean): void {
     if (hidden) {
-      if (this.menuBgmEl && !this.menuBgmEl.paused) {
-        this.menuBgmEl.pause();
+      for (const el of Object.values(this.bgmElements)) {
+        if (el && !el.paused) el.pause();
+      }
+      if (this.countdownFallback && !this.countdownFallback.paused) {
+        this.countdownFallback.pause();
+      }
+      if (this.finishFallback && !this.finishFallback.paused) {
+        this.finishFallback.pause();
       }
     } else {
-      this.syncMenuBgmPlayback();
+      this.syncBgmPlayback();
     }
   }
 
@@ -122,8 +194,8 @@ export class ProceduralAudio {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume();
       }
-      if (this.menuBgmWanted && !this.muted && !document.hidden) {
-        this.syncMenuBgmPlayback();
+      if (this.activeBgmTrack !== 'none' && !this.muted && !document.hidden) {
+        this.syncBgmPlayback();
       }
       return;
     }
@@ -275,9 +347,25 @@ export class ProceduralAudio {
       })
       .catch(() => {});
 
+    fetch(COUNTDOWN_AUDIO_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+      .then((decoded) => {
+        if (decoded) this.countdownBuffer = decoded;
+      })
+      .catch(() => {});
+
+    fetch(FINISH_AUDIO_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+      .then((decoded) => {
+        if (decoded) this.finishBuffer = decoded;
+      })
+      .catch(() => {});
+
     this.initialized = true;
-    if (this.menuBgmWanted && !this.muted && !document.hidden) {
-      this.syncMenuBgmPlayback();
+    if (this.activeBgmTrack !== 'none' && !this.muted && !document.hidden) {
+      this.syncBgmPlayback();
     }
   }
 
@@ -606,7 +694,10 @@ export class ProceduralAudio {
   playCheer(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     this.playNoiseBurst(900, 0.13, 1.5);
-    this.playFinish(true);
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, idx) => {
+      setTimeout(() => this.tone(n, 'sine', 0.15, 0.95), idx * 100);
+    });
   }
 
   private playNoiseBurst(freq: number, volume: number, duration: number): void {
@@ -657,6 +748,48 @@ export class ProceduralAudio {
     } else {
       this.tone(370, 'sawtooth', 0.065, 0.14);
       this.tone(465, 'sawtooth', 0.055, 0.14);
+    }
+  }
+
+  stopCountdown(): void {
+    if (this.countdownSource) {
+      try {
+        this.countdownSource.stop();
+      } catch {
+        // ignore if already stopped
+      }
+      this.countdownSource = null;
+    }
+    if (this.countdownFallback) {
+      this.countdownFallback.pause();
+      this.countdownFallback.currentTime = 0;
+    }
+  }
+
+  playCountdownTrack(): void {
+    this.stopCountdown();
+    if (this.muted) return;
+    if (this.ctx && this.masterGain && this.countdownBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.countdownBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.88;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.onended = () => {
+        if (this.countdownSource === src) {
+          this.countdownSource = null;
+        }
+      };
+      this.countdownSource = src;
+      src.start();
+      return;
+    }
+    this.ensureSfxFallbacks();
+    if (this.countdownFallback) {
+      this.countdownFallback.currentTime = 0;
+      this.countdownFallback.volume = 0.82;
+      void this.countdownFallback.play().catch(() => {});
     }
   }
 
@@ -715,8 +848,48 @@ export class ProceduralAudio {
     setTimeout(() => this.tone(1046.5, 'sine', 0.14, 0.9), 150);
   }
 
+  stopFinish(): void {
+    if (this.finishSource) {
+      try {
+        this.finishSource.stop();
+      } catch {
+        // ignore if already stopped
+      }
+      this.finishSource = null;
+    }
+    if (this.finishFallback) {
+      this.finishFallback.pause();
+      this.finishFallback.currentTime = 0;
+    }
+  }
+
   playFinish(podium: boolean): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.stopFinish();
+    if (this.muted) return;
+    if (this.ctx && this.masterGain && this.finishBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.finishBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.9;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.onended = () => {
+        if (this.finishSource === src) {
+          this.finishSource = null;
+        }
+      };
+      this.finishSource = src;
+      src.start();
+      return;
+    }
+    this.ensureSfxFallbacks();
+    if (this.finishFallback) {
+      this.finishFallback.currentTime = 0;
+      this.finishFallback.volume = 0.84;
+      void this.finishFallback.play().catch(() => {});
+      return;
+    }
+    if (!this.ctx || !this.masterGain) return;
     const notes = podium ? [523.25, 659.25, 783.99, 1046.5] : [392, 493.88, 587.33];
     notes.forEach((n, idx) => {
       setTimeout(() => this.tone(n, 'sine', 0.15, 0.95), idx * 100);

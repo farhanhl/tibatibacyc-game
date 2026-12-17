@@ -287,7 +287,9 @@ function main(): void {
   const weather = new WeatherController(scene);
   const sim = new RaceSimulation();
   const audio = new ProceduralAudio();
-  audio.setMenuBgmActive(true);
+  audio.setBgmTrack('menu');
+  const getGameplayBgmTrack = (): 'freeroam' | 'race' | 'downhill' =>
+    gameMode === 'freeroam' ? 'freeroam' : gameMode === 'downhill' ? 'downhill' : 'race';
   const unlockMenuAudio = (): void => {
     audio.unlock();
   };
@@ -785,6 +787,9 @@ function main(): void {
 
   applyDomTranslations();
   document.documentElement.lang = getLang();
+  if (mpRoomNameInput && (mpRoomNameInput.value === 'Bekasi Ride' || mpRoomNameInput.value === 'Gowes Bekasi')) {
+    mpRoomNameInput.value = t('mp_room_default');
+  }
   hud.setLoadingProgress(0, t('loading_init'));
   void Promise.all([
     loadBikeTemplates().catch(() => null),
@@ -1015,14 +1020,16 @@ function main(): void {
     }
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
-    audio.setMenuBgmActive(true);
+    audio.stopCountdown();
+    audio.stopFinish();
+    audio.setBgmTrack('menu');
     closeSettingsModal();
     closeModeSelectModal();
     resetCameraOrbit();
     hud.hideModal();
     tryEnterMobileFullscreen();
     audio.unlock();
-    audio.setMenuBgmActive(true);
+    audio.setBgmTrack('menu');
     phase = 'garage';
     player.bikeType = selectedBike;
     player.cyclistId = selectedCyclist;
@@ -1080,7 +1087,9 @@ function main(): void {
     }
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
-    audio.setMenuBgmActive(true);
+    audio.stopCountdown();
+    audio.stopFinish();
+    audio.setBgmTrack('menu');
     closeSettingsModal();
     closeModeSelectModal();
     closeTicketModal();
@@ -1110,7 +1119,9 @@ function main(): void {
     releaseDesktopPointerLock();
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
-    audio.setMenuBgmActive(true);
+    audio.stopCountdown();
+    audio.stopFinish();
+    audio.setBgmTrack('menu');
     closeSettingsModal();
     closeModeSelectModal();
     closeTicketModal();
@@ -1123,7 +1134,9 @@ function main(): void {
   };
 
   const enterFreeRoamPlay = (toastMsg: string): void => {
-    audio.setMenuBgmActive(false);
+    audio.stopCountdown();
+    audio.stopFinish();
+    audio.setBgmTrack('freeroam', true);
     phase = 'racing';
     hud.enterCountdown();
     hud.setCountdownText(null);
@@ -1143,7 +1156,9 @@ function main(): void {
     }
   };
 
+  let lastPublicRooms: PublicRoomInfo[] = [];
   const renderRoomList = (rooms: PublicRoomInfo[]): void => {
+    lastPublicRooms = rooms;
     if (!mpRoomListEl) return;
     if (rooms.length === 0) {
       mpRoomListEl.innerHTML = `<div class="mp-room-empty">${t('mp_room_empty')}</div>`;
@@ -1308,7 +1323,9 @@ function main(): void {
         });
         hud.initDownhillMinimap(downhillTrack, downhillRacers);
       }
-      audio.setMenuBgmActive(false);
+      audio.stopFinish();
+      audio.stopCountdown();
+      audio.setBgmTrack('none');
       phase = 'countdown';
       countdownTimer = 3.2;
       lastBeep = 4;
@@ -1325,7 +1342,9 @@ function main(): void {
       m.setRiderVisible(true);
       m.setBikeType(racers[i].bikeType);
     });
-    audio.setMenuBgmActive(false);
+    audio.stopFinish();
+    audio.stopCountdown();
+    audio.setBgmTrack('none');
     phase = 'countdown';
     countdownTimer = 3.2;
     lastBeep = 4;
@@ -1334,7 +1353,9 @@ function main(): void {
   };
 
   const restartRace = (): void => {
-    audio.setMenuBgmActive(false);
+    audio.stopFinish();
+    audio.stopCountdown();
+    audio.setBgmTrack(gameMode === 'freeroam' ? 'freeroam' : 'none', gameMode === 'freeroam');
     resetCameraOrbit();
     snapCameraNextFrame = true;
     tryEnterMobileFullscreen();
@@ -1428,7 +1449,7 @@ function main(): void {
     if (phase === 'racing') {
       releaseDesktopPointerLock();
       phase = 'paused';
-      audio.setMenuBgmActive(true);
+      audio.setBgmTrack('menu');
       if (gameMode === 'freeroam' && freeRoamSim) {
         hud.showFreeRoamPauseModal(freeRoamSim);
       } else if (gameMode === 'downhill' && downhillSim && downhillPlayer) {
@@ -1438,7 +1459,7 @@ function main(): void {
       }
     } else if (phase === 'paused') {
       phase = 'racing';
-      audio.setMenuBgmActive(false);
+      audio.setBgmTrack(getGameplayBgmTrack());
       hud.hideModal();
       requestDesktopPointerLock();
     }
@@ -1709,7 +1730,7 @@ function main(): void {
       BIKE_CATALOG.findIndex((b) => b.id === selectedBike)
     );
     const entry = BIKE_CATALOG[idx];
-    if (bikeNameEl) bikeNameEl.textContent = entry.name;
+    if (bikeNameEl) bikeNameEl.textContent = localizeBikeLabel(entry.id).toUpperCase();
     if (bikeTagEl) bikeTagEl.textContent = t(entry.tagKey);
     if (bikeCounterEl) bikeCounterEl.textContent = `${idx + 1} / ${BIKE_CATALOG.length}`;
     bikeDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
@@ -1929,8 +1950,24 @@ function main(): void {
     syncQualityCarouselUI(0);
     syncLangCarouselUI(0);
     hud.refreshLanguage();
+    updateRoamNetUI();
+    if (mpRoomNameInput && (mpRoomNameInput.value === 'Bekasi Ride' || mpRoomNameInput.value === 'Gowes Bekasi')) {
+      mpRoomNameInput.value = t('mp_room_default');
+    }
+    if (mpJoinPanel && !mpJoinPanel.hidden) {
+      renderRoomList(lastPublicRooms);
+    }
     if (player) player.name = t('player_you');
     if (downhillPlayer) downhillPlayer.name = t('player_you');
+    if (phase === 'paused') {
+      if (gameMode === 'freeroam' && freeRoamSim) {
+        hud.showFreeRoamPauseModal(freeRoamSim);
+      } else if (gameMode === 'downhill' && downhillPlayer && downhillSim) {
+        hud.showDownhillPauseModal(downhillPlayer, downhillSim);
+      } else {
+        hud.showPauseModal(player, sim.raceTime);
+      }
+    }
   });
 
   document.getElementById('menu-play-btn')?.addEventListener('click', openModeSelectModal);
@@ -2220,16 +2257,15 @@ function main(): void {
       if (phase === 'finished') return;
       releaseDesktopPointerLock();
       phase = 'finished';
+      audio.setBgmTrack('none');
+      audio.playFinish(rank <= 3);
       if (rank <= 3) {
-        audio.playCheer();
         track.sampleRacerPose(player, sampleTmp);
         const partyPos = sampleTmp.pos
           .clone()
           .addScaledVector(sampleTmp.right, track.getRacerLat(player));
         streetEvents.spawnConfetti(partyPos);
         hud.showToast(t('toast_podium', { rank }), 2.2);
-      } else {
-        audio.playFinish(false);
       }
       const isBetterRank = save.bestRank === null || rank < save.bestRank;
       const isBetterTime =
@@ -2413,7 +2449,7 @@ function main(): void {
     onSegmentFinish: (seg, timeSec, medal, isPb) => {
       audio.playMedal(medal === 'GOLD');
       const medalTag = medal ? ` · 🏅 ${medal}` : '';
-      const pbTag = isPb ? ' · NEW PB!' : '';
+      const pbTag = isPb ? t('toast_new_pb') : '';
       hud.showToast(
         t('toast_seg_finish', {
           name: localizeSegmentName(seg.id),
@@ -2625,6 +2661,7 @@ function main(): void {
       hud.showToast(t('toast_dh_overtake', { rank: newRank }), 1.2);
     },
     onFinish: (playerRank, finishTime, medal) => {
+      audio.setBgmTrack('none');
       audio.playFinish(playerRank <= 3);
       const isNewPb = !save.downhillBestTime || finishTime < save.downhillBestTime;
       if (isNewPb) {
@@ -2974,14 +3011,16 @@ function main(): void {
         countdownTimer -= dt;
         const sec = Math.ceil(countdownTimer);
         if (sec < lastBeep && sec >= 1 && sec <= 3) {
+          if (sec === 3) {
+            audio.playCountdownTrack();
+          }
           lastBeep = sec;
           hud.setCountdownText(String(sec));
-          audio.playCountdown(false);
         }
         if (countdownTimer <= 0) {
           phase = 'racing';
           hud.setCountdownText(t('countdown_drop'));
-          audio.playCountdown(true);
+          audio.setBgmTrack('downhill', true);
           setTimeout(() => hud.setCountdownText(null), 650);
         }
       } else if (phase === 'racing' || phase === 'finished') {
@@ -3184,14 +3223,16 @@ function main(): void {
       countdownTimer -= dt;
       const sec = Math.ceil(countdownTimer);
       if (sec < lastBeep && sec >= 1 && sec <= 3) {
+        if (sec === 3) {
+          audio.playCountdownTrack();
+        }
         lastBeep = sec;
         hud.setCountdownText(String(sec));
-        audio.playCountdown(false);
       }
       if (countdownTimer <= 0) {
         phase = 'racing';
         hud.setCountdownText(t('countdown_go'));
-        audio.playCountdown(true);
+        audio.setBgmTrack('race', true);
         setTimeout(() => hud.setCountdownText(null), 650);
       }
     } else if (phase === 'racing' || phase === 'finished') {

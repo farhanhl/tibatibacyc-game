@@ -3,6 +3,7 @@ import { DownhillSimulation } from './downhillSim';
 import { DownhillTrack } from './downhillTrack';
 import { FreeRoamSimulation, FreeRoamWorld, worldToMinimapFreeRoam } from './freeroam';
 import {
+  formatOrdinal,
   localizeBikeLabel,
   localizeDistrictLabel,
   localizeDownhillSectorLabel,
@@ -28,10 +29,7 @@ function formatTime(sec: number): string {
 }
 
 function ordinal(n: number): string {
-  if (n === 1) return '1ST';
-  if (n === 2) return '2ND';
-  if (n === 3) return '3RD';
-  return `${n}TH`;
+  return formatOrdinal(n);
 }
 
 export class HudController {
@@ -159,6 +157,7 @@ export class HudController {
   private currentOnFoot = false;
   private lastDismountHidden: boolean | null = null;
   private lastDismountLabel = '';
+  private lastOnlineBadge: { roomCode: string; playerCount: number; isHost: boolean } | null = null;
 
   refreshLanguage(): void {
     this.lastRank = '';
@@ -177,6 +176,13 @@ export class HudController {
     this.updateGarageStats(this.currentBike);
     this.setMuted(this.currentMuted);
     this.setDismounted(this.currentOnFoot);
+    if (this.lastOnlineBadge) {
+      this.setOnlineBadge(
+        this.lastOnlineBadge.roomCode,
+        this.lastOnlineBadge.playerCount,
+        this.lastOnlineBadge.isHost
+      );
+    }
   }
 
   setMode(mode: GameMode): void {
@@ -224,12 +230,16 @@ export class HudController {
 
   setOnlineBadge(roomCode: string | null, playerCount: number, isHost: boolean): void {
     if (!roomCode) {
+      this.lastOnlineBadge = null;
       this.hudRoomBadgeEl.hidden = true;
       return;
     }
+    this.lastOnlineBadge = { roomCode, playerCount, isHost };
     this.hudRoomBadgeEl.hidden = false;
-    this.hudRoomCodeEl.textContent = isHost ? `HOST · ${roomCode}` : `ROOM · ${roomCode}`;
-    this.hudRoomCountEl.textContent = `${playerCount} ONLINE`;
+    this.hudRoomCodeEl.textContent = isHost
+      ? t('hud_room_host', { code: roomCode })
+      : t('hud_room_code', { code: roomCode });
+    this.hudRoomCountEl.textContent = t('hud_room_online', { count: playerCount });
   }
 
   updateFreeRoamPeers(peers: Array<{ x: number; z: number; color: string }>): void {
