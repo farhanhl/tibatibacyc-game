@@ -23,6 +23,8 @@ export class CityTrack {
   readonly hazards: RoadHazard[] = [];
   readonly speedBumps: SpeedBump[] = [];
   readonly shortcuts: TrackShortcut[] = [];
+  readonly waterStations: Array<{ s: number; lat: number; cooldown: number }> = [];
+  readonly komS: number;
   readonly minimapPoints: Array<[number, number]> = [];
   readonly boostMat: THREE.ShaderMaterial;
   readonly roadMat: THREE.ShaderMaterial;
@@ -54,6 +56,18 @@ export class CityTrack {
     this.boostMat = createBoostPadMaterial();
     this.roadMat = createRoadMaterial(this.length);
 
+    let peakY = -Infinity;
+    let peakS = this.length * 0.36;
+    for (let i = 0; i < 240; i++) {
+      const u = i / 240;
+      const pt = this.curve.getPointAt(u);
+      if (pt.y > peakY) {
+        peakY = pt.y;
+        peakS = u * this.length;
+      }
+    }
+    this.komS = peakS;
+
     // Compute minimap bounds
     let minX = Infinity;
     let maxX = -Infinity;
@@ -81,6 +95,8 @@ export class CityTrack {
 
     this.buildRoadGeometry(scene);
     this.buildGantries(scene);
+    this.buildKomArch(scene);
+    this.buildWaterStations(scene);
     this.buildBoostPads(scene);
     this.buildHazards(scene);
     this.buildSpeedBumps(scene);
@@ -604,6 +620,100 @@ export class CityTrack {
       group.add(leftP, rightP, bar, strip, signBack, signFace);
       scene.add(group);
     });
+  }
+
+  private buildKomArch(scene: THREE.Object3D): void {
+    const sample: TrackSample = {
+      pos: new THREE.Vector3(),
+      tangent: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      up: new THREE.Vector3(),
+      slope: 0,
+    };
+    this.sampleTrack(this.komS, sample);
+    const grp = new THREE.Group();
+    grp.position.copy(sample.pos);
+    grp.lookAt(sample.pos.clone().add(sample.tangent));
+
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.5, roughness: 0.4 });
+    const komMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const poleGeo = new THREE.CylinderGeometry(0.18, 0.22, 6.2, 8);
+    for (const side of [-1, 1]) {
+      const p = new THREE.Mesh(poleGeo, poleMat);
+      p.position.set(side * (ROAD_HALF_WIDTH + 0.65), 3.1, 0);
+      grp.add(p);
+    }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(ROAD_HALF_WIDTH * 2 + 1.6, 0.55, 0.45), komMat);
+    bar.position.set(0, 6.2, 0);
+    grp.add(bar);
+
+    const cv = document.createElement('canvas');
+    cv.width = 512;
+    cv.height = 112;
+    const ctx = cv.getContext('2d')!;
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, cv.width - 8, cv.height - 8);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 48px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('KOM FLYOVER', cv.width / 2, cv.height / 2);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.6, 1.85),
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+    );
+    face.position.set(0, 7.15, 0);
+    grp.add(face);
+    scene.add(grp);
+  }
+
+  private buildWaterStations(scene: THREE.Object3D): void {
+    const sample: TrackSample = {
+      pos: new THREE.Vector3(),
+      tangent: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      up: new THREE.Vector3(),
+      slope: 0,
+    };
+    const tableMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55 });
+    const legMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
+    const cupMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 });
+
+    for (const ratio of [0.32, 0.74]) {
+      const s = this.length * ratio;
+      const lat = -ROAD_HALF_WIDTH - 1.1;
+      this.sampleTrack(s, sample);
+      this.waterStations.push({ s, lat, cooldown: 0 });
+
+      const grp = new THREE.Group();
+      grp.position.copy(sample.pos).addScaledVector(sample.right, lat);
+      grp.lookAt(grp.position.clone().add(sample.tangent));
+
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 3.2), tableMat);
+      top.position.set(0, 0.86, 0);
+      grp.add(top);
+
+      const legGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.86, 6);
+      for (const lx of [-0.42, 0.42]) {
+        for (const lz of [-1.35, 1.35]) {
+          const leg = new THREE.Mesh(legGeo, legMat);
+          leg.position.set(lx, 0.43, lz);
+          grp.add(leg);
+        }
+      }
+      const cupGeo = new THREE.CylinderGeometry(0.06, 0.045, 0.16, 6);
+      for (let c = -1; c <= 1; c++) {
+        const cup = new THREE.Mesh(cupGeo, cupMat);
+        cup.position.set(0.18, 1.0, c * 0.72);
+        grp.add(cup);
+      }
+      scene.add(grp);
+    }
   }
 
   private buildBoostPads(scene: THREE.Object3D): void {

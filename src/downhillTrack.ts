@@ -124,6 +124,13 @@ export interface DownhillHairpin {
   turnDir: -1 | 1;
 }
 
+export interface DownhillProGate {
+  s: number;
+  lat: number;
+  halfWidth: number;
+  cleared: boolean;
+}
+
 interface PrecomputedPoint {
   pos: THREE.Vector3;
   tangent: THREE.Vector3;
@@ -155,6 +162,7 @@ export class DownhillTrack {
   readonly crosswindZones: DownhillCrosswindZone[] = [];
   readonly photographers: DownhillPhotographer[] = [];
   readonly hairpins: DownhillHairpin[] = [];
+  readonly proGates: DownhillProGate[] = [];
   readonly minimapPoints: Array<[number, number]> = [];
 
   private readonly samples: PrecomputedPoint[] = [];
@@ -347,6 +355,12 @@ export class DownhillTrack {
       { kind: 'pig', s: L * 0.36, lat: -2.6, dir: 1, speed: 3.4, hitCooldown: 0, clearCooldown: 0 },
       { kind: 'chicken', s: L * 0.87, lat: 2.2, dir: -1, speed: 2.4, hitCooldown: 0, clearCooldown: 0 },
       { kind: 'dog', s: L * 0.94, lat: -2.4, dir: 1, speed: 2.8, hitCooldown: 0, clearCooldown: 0 }
+    );
+
+    this.proGates.push(
+      { s: L * 0.24, lat: -2.4, halfWidth: 1.5, cleared: false },
+      { s: L * 0.54, lat: 2.3, halfWidth: 1.5, cleared: false },
+      { s: L * 0.78, lat: -2.2, halfWidth: 1.5, cleared: false }
     );
 
     // 2 Crosswind Zones in Sector 04 (Windy Ridge)

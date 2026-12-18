@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DownhillSimulation } from './downhillSim';
 import { DownhillTrack } from './downhillTrack';
 import { FreeRoamSimulation, FreeRoamWorld, worldToMinimapFreeRoam } from './freeroam';
+import { createIconSvg } from './icons';
 import {
   formatOrdinal,
   localizeBikeLabel,
@@ -80,6 +81,7 @@ export class HudController {
   private readonly minimapFreeroamEl = el('minimap-freeroam');
   private readonly minimapDownhillEl = el('minimap-downhill');
   private readonly downhillWindEl = el('downhill-wind');
+  private lastWindDir = 0;
   private readonly minimapPathEl = el('minimap-path');
   private readonly minimapShortcutsEl = el('minimap-shortcuts');
   private readonly minimapRidersEl = el('minimap-riders');
@@ -107,10 +109,19 @@ export class HudController {
   private readonly hudRoomBadgeEl = el('hud-room-badge');
   private readonly hudRoomCodeEl = el('hud-room-code');
   private readonly hudRoomCountEl = el('hud-room-count');
+  private readonly draftMeterWrapEl = document.getElementById('draft-meter-wrap');
+  private readonly draftMeterFillEl = document.getElementById('draft-meter-fill');
+  private readonly draftMeterLabelEl = document.getElementById('draft-meter-label');
+  private readonly mudSplatterEl = document.getElementById('mud-splatter-overlay');
+  private readonly mpSocialBarEl = document.getElementById('mp-social-bar');
+  private readonly raceLapsRowEl = document.getElementById('race-laps-row');
 
   private readonly riderDots: SVGCircleElement[] = [];
   private readonly downhillDots: SVGCircleElement[] = [];
   private readonly freeRoamSpotDots: SVGCircleElement[] = [];
+  private clubRaceRouteEl: SVGPolylineElement | null = null;
+  private clubRaceDotsGroup: SVGGElement | null = null;
+  private readonly clubRaceDots: SVGCircleElement[] = [];
   private readonly freeRoamPeerDots: SVGCircleElement[] = [];
   private freeRoamPeersGroup: SVGGElement | null = null;
   private freeRoamPlayerMarker: SVGPolygonElement | null = null;
@@ -214,6 +225,18 @@ export class HudController {
     this.lastDismountLabel = '';
     this.roamCompassEl.toggleAttribute('hidden', !isRoam);
     this.roamNetPanelEl.toggleAttribute('hidden', !isRoam);
+    if (this.raceLapsRowEl) {
+      this.raceLapsRowEl.toggleAttribute('hidden', mode !== 'race');
+    }
+    if (!isDownhill) {
+      this.updateMudSplatter(0);
+    }
+    if (mode !== 'race') {
+      this.updateDraftMeter(0, false);
+    }
+    if (!isRoam) {
+      this.setOnlineSocialVisible(false);
+    }
     this.downhillWindEl.hidden = true;
     if (!isRoam) {
       this.hudRoomBadgeEl.hidden = true;
@@ -450,6 +473,18 @@ export class HudController {
     // Remote multiplayer peers layer
     this.freeRoamPeerDots.length = 0;
     this.freeRoamPeersGroup = addEl('g', {}) as SVGGElement;
+
+    // Active offline club race route & rivals layer
+    this.clubRaceRouteEl = addEl('polyline', {
+      points: '',
+      fill: 'none',
+      stroke: '#22d3ee',
+      'stroke-width': '1.9',
+      'stroke-dasharray': '2.2 1.4',
+      hidden: '',
+    }) as SVGPolylineElement;
+    this.clubRaceDots.length = 0;
+    this.clubRaceDotsGroup = addEl('g', {}) as SVGGElement;
 
     // Player directional triangle marker
     this.freeRoamPlayerMarker = addEl('polygon', {
@@ -763,7 +798,14 @@ export class HudController {
     this.soundOffEl?.toggleAttribute('hidden', !muted);
     const muteBtn = document.getElementById('setting-mute-btn');
     if (muteBtn) {
-      muteBtn.textContent = muted ? t('sound_off') : t('sound_on');
+      const iconWrap = document.getElementById('setting-mute-icon');
+      const labelEl = document.getElementById('setting-mute-label');
+      iconWrap?.replaceChildren(createIconSvg(muted ? 'VolumeX' : 'Volume2'));
+      if (labelEl) {
+        labelEl.textContent = muted ? t('sound_off') : t('sound_on');
+      } else {
+        muteBtn.textContent = muted ? t('sound_off') : t('sound_on');
+      }
       muteBtn.classList.toggle('is-muted', muted);
     }
   }
@@ -780,13 +822,48 @@ export class HudController {
     this.toastTimer = duration;
   }
 
+  updateDraftMeter(ratio: number, visible: boolean): void {
+    if (!this.draftMeterWrapEl || !this.draftMeterFillEl) return;
+    const show = visible && ratio > 0.02;
+    this.draftMeterWrapEl.hidden = !show;
+    if (!show) return;
+    const clamped = Math.max(0, Math.min(1, ratio));
+    this.draftMeterFillEl.style.transform = `scaleX(${clamped.toFixed(3)})`;
+    const ready = clamped >= 0.85;
+    this.draftMeterWrapEl.classList.toggle('ready', ready);
+    if (this.draftMeterLabelEl) {
+      this.draftMeterLabelEl.textContent = ready ? t('hud_draft_ready') : t('hud_draft_label');
+    }
+  }
+
+  updateMudSplatter(intensity: number): void {
+    if (!this.mudSplatterEl) return;
+    const op = Math.max(0, Math.min(0.88, intensity * 0.85));
+    this.mudSplatterEl.style.opacity = op.toFixed(3);
+  }
+
+  setOnlineSocialVisible(visible: boolean): void {
+    if (this.mpSocialBarEl) {
+      this.mpSocialBarEl.hidden = !visible;
+    }
+  }
+
+  setDownhillWhipReady(ready: boolean): void {
+    if (this.currentMode !== 'downhill') return;
+    this.touchInteractEl.hidden = !ready;
+    if (ready) {
+      this.touchInteractEl.textContent = t('hud_touch_whip');
+    }
+  }
+
   update(
     racers: RacerState[],
     player: RacerState,
     track: CityTrack,
     district: DistrictInfo,
     raceTime: number,
-    dt: number
+    dt: number,
+    totalLaps = TOTAL_LAPS
   ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -822,8 +899,8 @@ export class HudController {
       this.posRankEl.textContent = rankStr;
     }
 
-    const lap = Math.min(TOTAL_LAPS, Math.floor(Math.max(0, player.totalS) / track.length) + 1);
-    const lapStr = t('hud_lap', { lap, total: TOTAL_LAPS });
+    const lap = Math.min(totalLaps, Math.floor(Math.max(0, player.totalS) / track.length) + 1);
+    const lapStr = t('hud_lap', { lap, total: totalLaps });
     if (lapStr !== this.lastLap) {
       this.lastLap = lapStr;
       this.lapEl.textContent = lapStr;
@@ -835,8 +912,9 @@ export class HudController {
       this.districtEl.textContent = districtLabel;
     }
 
-    const pct = Math.min(100, Math.max(0, (player.totalS / (track.length * TOTAL_LAPS)) * 100));
+    const pct = Math.min(100, Math.max(0, (player.totalS / (track.length * totalLaps)) * 100));
     this.progressFillEl.style.width = `${pct.toFixed(1)}%`;
+    this.updateDraftMeter(player.draftMeter ?? 0, true);
 
     this.timerEl.textContent = formatTime(raceTime);
     const leader = racers.reduce((best, r) => (r.totalS > best.totalS ? r : best), racers[0]);
@@ -859,7 +937,12 @@ export class HudController {
     }
   }
 
-  updateFreeRoam(sim: FreeRoamSimulation, world: FreeRoamWorld, dt: number): void {
+  updateFreeRoam(
+    sim: FreeRoamSimulation,
+    world: FreeRoamWorld,
+    dt: number,
+    onlineDuel?: { targetName: string; targetX: number; targetZ: number; elapsedSec: number } | null
+  ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toastEl.classList.remove('visible');
@@ -1006,36 +1089,111 @@ export class HudController {
       );
     }
 
-    // Compass Arrow
-    const compass = sim.getCompassTarget(world);
-    if (compass) {
+    // Compass Arrow (Online Duel overrides normal compass target)
+    if (onlineDuel) {
+      const dx = onlineDuel.targetX - sim.x;
+      const dz = onlineDuel.targetZ - sim.z;
+      const dist = Math.round(Math.hypot(dx, dz));
+      const dotF = dx * Math.sin(sim.yaw) + dz * Math.cos(sim.yaw);
+      const dotR = dx * -Math.cos(sim.yaw) + dz * Math.sin(sim.yaw);
+      const deg = (Math.atan2(dotR, dotF) * 180) / Math.PI;
       this.roamCompassEl.hidden = false;
-      this.compassArrowEl.style.transform = `rotate(${compass.deg.toFixed(1)}deg)`;
-      if (compass.label !== this.lastCompassLabel) {
-        this.lastCompassLabel = compass.label;
-        this.compassLabelEl.textContent = compass.label;
-      }
-      const distStr = `${compass.dist}M`;
-      if (distStr !== this.lastCompassDist) {
-        this.lastCompassDist = distStr;
-        this.compassDistEl.textContent = distStr;
-      }
-      if (compass.kind !== this.lastCompassKind) {
-        this.lastCompassKind = compass.kind;
-        this.roamCompassEl.className = compass.kind;
-      }
+      this.compassArrowEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      this.compassLabelEl.textContent = onlineDuel.targetName;
+      this.compassDistEl.textContent = `${dist}M`;
+      this.roamCompassEl.className = 'club_race';
     } else {
-      this.roamCompassEl.hidden = true;
+      const compass = sim.getCompassTarget(world);
+      if (compass) {
+        this.roamCompassEl.hidden = false;
+        this.compassArrowEl.style.transform = `rotate(${compass.deg.toFixed(1)}deg)`;
+        if (compass.label !== this.lastCompassLabel) {
+          this.lastCompassLabel = compass.label;
+          this.compassLabelEl.textContent = compass.label;
+        }
+        const distStr = `${compass.dist}M`;
+        if (distStr !== this.lastCompassDist) {
+          this.lastCompassDist = distStr;
+          this.compassDistEl.textContent = distStr;
+        }
+        if (compass.kind !== this.lastCompassKind) {
+          this.lastCompassKind = compass.kind;
+          this.roamCompassEl.className = compass.kind;
+        }
+      } else {
+        this.roamCompassEl.hidden = true;
+      }
     }
 
-    // Active Segment or Mini-Mission Banner
-    if (sim.activeMission) {
+    // Active Club Race Minimap Route & Rivals
+    if (sim.activeClubRace && this.clubRaceRouteEl && this.clubRaceDotsGroup) {
+      const race = sim.activeClubRace;
+      if (this.clubRaceRouteEl.hasAttribute('hidden')) {
+        const pts = race.waypoints
+          .concat([race.waypoints[0]])
+          .map((p) => {
+            const [mx, my] = worldToMinimapFreeRoam(p.x, p.z);
+            return `${mx.toFixed(1)},${my.toFixed(1)}`;
+          })
+          .join(' ');
+        this.clubRaceRouteEl.setAttribute('points', pts);
+        this.clubRaceRouteEl.removeAttribute('hidden');
+      }
+      while (this.clubRaceDots.length < race.aiRacers.length) {
+        const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        c.setAttribute('r', '2.1');
+        c.setAttribute('fill', '#38bdf8');
+        this.clubRaceDotsGroup.appendChild(c);
+        this.clubRaceDots.push(c);
+      }
+      for (let i = 0; i < this.clubRaceDots.length; i++) {
+        const dot = this.clubRaceDots[i];
+        const ai = race.aiRacers[i];
+        if (!ai) {
+          dot.setAttribute('hidden', '');
+          continue;
+        }
+        dot.removeAttribute('hidden');
+        dot.setAttribute('fill', ai.isLeader ? '#facc15' : '#38bdf8');
+        const wrappedS = ((ai.s % race.curveLen) + race.curveLen) % race.curveLen;
+        const pos = race.curve.getPointAt(wrappedS / race.curveLen);
+        const [mx, my] = worldToMinimapFreeRoam(pos.x, pos.z);
+        dot.setAttribute('cx', mx.toFixed(1));
+        dot.setAttribute('cy', my.toFixed(1));
+      }
+    } else {
+      if (this.clubRaceRouteEl && !this.clubRaceRouteEl.hasAttribute('hidden')) {
+        this.clubRaceRouteEl.setAttribute('hidden', '');
+      }
+      for (const dot of this.clubRaceDots) {
+        dot.setAttribute('hidden', '');
+      }
+    }
+
+    // Active Club Race, Online Duel, Segment, or Mini-Mission Banner
+    if (sim.activeClubRace) {
+      const cr = sim.activeClubRace;
+      this.challengeBannerEl.hidden = false;
+      this.challengeTitleEl.textContent = t(cr.kind === 'bekasi_loop' ? 'club_bekasi_short' : 'club_gravel_short');
+      this.challengeTimerEl.textContent = formatTime(cr.elapsedSec);
+      this.challengeMetaEl.textContent = t('hud_club_race_meta', {
+        lap: Math.min(cr.totalLaps, cr.lap),
+        total: cr.totalLaps,
+        rank: cr.playerRank,
+        count: cr.totalRacers,
+      });
+    } else if (onlineDuel) {
+      this.challengeBannerEl.hidden = false;
+      this.challengeTitleEl.textContent = t('mp_duel_btn');
+      this.challengeTimerEl.textContent = `${onlineDuel.elapsedSec.toFixed(1)}S`;
+      this.challengeMetaEl.textContent = t('hud_duel_meta', { target: onlineDuel.targetName });
+    } else if (sim.activeMission) {
       const locM = localizeMission(sim.activeMission.id);
       this.challengeBannerEl.hidden = false;
       this.challengeTitleEl.textContent = locM.title.toUpperCase();
       this.challengeTimerEl.textContent = `${Math.max(0, sim.missionTimer).toFixed(1)}S`;
       this.challengeMetaEl.textContent =
-        sim.activeMission.kind === 'ramps'
+        sim.activeMission.kind === 'ramps' || sim.activeMission.kind === 'nearmiss'
           ? t('hud_ramp_prog', { cur: sim.missionProgress, target: sim.activeMission.targetCount })
           : locM.desc.toUpperCase();
     } else if (sim.activeSegment) {
@@ -1197,10 +1355,20 @@ export class HudController {
 
     if (sim.currentWindSpeedKmh > 0) {
       this.downhillWindEl.hidden = false;
-      this.downhillWindEl.textContent = t('hud_wind', {
-        dir: sim.currentWindDir > 0 ? '▸' : '◂',
-        speed: sim.currentWindSpeedKmh,
-      });
+      const windDir = sim.currentWindDir > 0 ? 1 : -1;
+      if (windDir !== this.lastWindDir) {
+        this.lastWindDir = windDir;
+        document.getElementById('wind-icon-wrap')?.replaceChildren(
+          createIconSvg(windDir > 0 ? 'ArrowRight' : 'ArrowLeft')
+        );
+      }
+      const windTextEl = document.getElementById('wind-text');
+      const windText = t('hud_wind', { speed: sim.currentWindSpeedKmh });
+      if (windTextEl) {
+        windTextEl.textContent = windText;
+      } else {
+        this.downhillWindEl.textContent = windText;
+      }
     } else {
       this.downhillWindEl.hidden = true;
     }

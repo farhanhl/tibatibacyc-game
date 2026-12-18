@@ -37,6 +37,10 @@ export interface RaceCallbacks {
   onLap: (lap: number) => void;
   onDistrictChange: (district: DistrictInfo) => void;
   onFinish: (playerRank: number, finishTime: number) => void;
+  onSlingshot?: () => void;
+  onKomWin?: (winnerName: string, isPlayer: boolean) => void;
+  onWaterStation?: () => void;
+  onFinalLap?: () => void;
 }
 
 // Clear randomized NPC base pace range: 14.50 - 17.50 m/s (52.2 - 63.0 km/h)
@@ -197,6 +201,7 @@ export function createInitialRacers(
         aiPaceTimer: 3 + Math.random() * 5,
         aiLaneTimer: 1 + idx * 0.4,
         aiSkill: initialSkill,
+        aiPersonality: idx % 3 === 0 ? 'sprinter' : idx % 3 === 1 ? 'climber' : 'lurker',
         rank: idx + 1,
       });
     }
@@ -209,6 +214,7 @@ const FIXED_DT = 1 / 120;
 
 export class RaceSimulation {
   raceTime = 0;
+  totalLaps = TOTAL_LAPS;
   secretTurbo = false;
   readonly stats: RaceStats = {
     distanceKm: 0,
@@ -225,6 +231,8 @@ export class RaceSimulation {
   private lastPlayerLap = 1;
   private lastDistrictId = 0;
   private finishNotified = false;
+  private komClaimed = false;
+  private prevPlayerDrafting = false;
 
   private readonly tmpSample: TrackSample = {
     pos: new THREE.Vector3(),
@@ -234,6 +242,10 @@ export class RaceSimulation {
     slope: 0,
   };
 
+  setTotalLaps(laps: number): void {
+    this.totalLaps = laps === 3 || laps === 5 ? laps : 2;
+  }
+
   reset(playerBike: BikeType = 'roadbike'): void {
     this.raceTime = 0;
     this.secretTurbo = false;
@@ -241,6 +253,8 @@ export class RaceSimulation {
     this.lastPlayerLap = 1;
     this.lastDistrictId = 0;
     this.finishNotified = false;
+    this.komClaimed = false;
+    this.prevPlayerDrafting = false;
     this.stats.distanceKm = 0;
     this.stats.avgSpeedKmh = 0;
     this.stats.maxSpeedKmh = 0;
@@ -288,7 +302,7 @@ export class RaceSimulation {
     isWet = false
   ): void {
     this.raceTime += dt;
-    const totalRaceDist = track.length * TOTAL_LAPS;
+    const totalRaceDist = track.length * this.totalLaps;
 
     for (const h of track.hazards) {
       if (h.hitCooldown > 0) h.hitCooldown = Math.max(0, h.hitCooldown - dt);
@@ -297,6 +311,9 @@ export class RaceSimulation {
     for (const b of track.speedBumps) {
       if (b.hitCooldown > 0) b.hitCooldown = Math.max(0, b.hitCooldown - dt);
       if (b.clearCooldown > 0) b.clearCooldown = Math.max(0, b.clearCooldown - dt);
+    }
+    for (const ws of track.waterStations) {
+      if (ws.cooldown > 0) ws.cooldown = Math.max(0, ws.cooldown - dt);
     }
 
     for (const r of racers) {
@@ -383,6 +400,26 @@ export class RaceSimulation {
       }
 
       if (r.isPlayer && !r.finished) {
+        // Slipstream Draft Meter & Slingshot Overtake
+        let dm = r.draftMeter ?? 0;
+        if (r.drafting && r.speed > 9) {
+          dm = Math.min(1, dm + 0.46 * dt);
+        } else {
+          dm = Math.max(0, dm - 0.22 * dt);
+        }
+        if (
+          dm >= 0.85 &&
+          r.speed > 10 &&
+          (Math.abs(input.steer) > 0.35 || (this.prevPlayerDrafting && !r.drafting))
+        ) {
+          r.boostTimer = Math.max(r.boostTimer, 1.65);
+          r.stamina = Math.min(1, r.stamina + 0.18);
+          dm = 0;
+          callbacks.onSlingshot?.();
+        }
+        r.draftMeter = dm;
+        this.prevPlayerDrafting = r.drafting;
+
         // Realistic Cycling Physics: Power / Drag / Grade / Rolling Resistance
         const wantsSprint = input.sprint && r.stamina > 0.03;
         r.sprinting = wantsSprint || this.secretTurbo;
@@ -749,6 +786,24 @@ export class RaceSimulation {
         r.lean += (steerDir * 0.28 - r.lean) * 9 * dt;
         r.steerAngle += (steerDir * 0.18 - r.steerAngle) * 9 * dt;
 
+        // Skilled AI occasionally dives into Jalan Tikus shortcuts
+        if (
+          !r.finished &&
+          r.shortcutId < 0 &&
+          r.aiSkill > 0.7 &&
+          r.lat > 1.0 &&
+          r.speed > 9
+        ) {
+          for (const sc of track.shortcuts) {
+            if (Math.abs(wrappedS - sc.entryS) < 4.5 && (r.id + Math.floor(r.totalS / track.length)) % 2 === 0) {
+              r.shortcutId = sc.id;
+              r.shortcutS = 0;
+              r.shortcutLat = 0;
+              break;
+            }
+          }
+        }
+
         // NPC Bunnyhop over Polisi Tidur & close cone hazards
         if (!r.finished && r.hopY <= 0.01 && r.hopCooldown <= 0 && r.speed > 6.5 && r.stamina > 0.16) {
           let wantsHop = false;
@@ -836,11 +891,14 @@ export class RaceSimulation {
         }
 
         const slopeEffect = -this.tmpSample.slope * (this.tmpSample.slope > 0 ? 28.0 : 24.0);
-        const sprintBonus = 1.2 + r.aiSkill * 1.4;
+        const pers = r.aiPersonality ?? 'lurker';
+        const climbBonus = pers === 'climber' && this.tmpSample.slope > 0.015 ? 1.6 : 0;
+        const sprintBonus = (pers === 'sprinter' ? 2.2 : 1.2) + r.aiSkill * 1.4;
         let targetSpeed = r.finished
           ? 9.5
           : r.aiBasePace +
             elasticity +
+            climbBonus +
             (wantsSprint ? sprintBonus : 0) +
             (r.drafting ? 0.85 : 0) +
             (r.boostTimer > 0 ? 3.8 : 0) +
@@ -850,7 +908,7 @@ export class RaceSimulation {
       }
 
       // Advance along circuit or Jalan Tikus shortcut (cap cadence rate so high speed never vibrates legs)
-      if (r.isPlayer && r.shortcutId >= 0) {
+      if (r.shortcutId >= 0) {
         const sc = track.shortcuts[r.shortcutId];
         const lapBase = Math.floor(Math.max(0, r.totalS) / track.length) * track.length;
         r.shortcutS += r.speed * dt;
@@ -862,7 +920,7 @@ export class RaceSimulation {
           r.shortcutS = 0;
           r.lat = ROAD_HALF_WIDTH - 1.6;
           r.boostTimer = Math.max(r.boostTimer, 0.85);
-          callbacks.onShortcutExit(sc.name);
+          if (r.isPlayer) callbacks.onShortcutExit(sc.name);
         }
       } else {
         r.totalS += r.speed * dt;
@@ -873,6 +931,22 @@ export class RaceSimulation {
         const climbCadence = 1 - THREE.MathUtils.clamp(this.tmpSample.slope, 0, 0.14) * 2.0;
         const pedalRate = Math.min(11.5, Math.max(2.0, r.speed * 0.52 * cadenceMult * climbCadence));
         r.pedalPhase += pedalRate * dt;
+      }
+
+      // KOM Flyover (Lap 1) & Water Stations
+      if (!this.komClaimed && r.totalS >= track.komS && r.totalS < track.length) {
+        this.komClaimed = true;
+        r.stamina = Math.min(1, r.stamina + 0.35);
+        callbacks.onKomWin?.(r.name, r.isPlayer);
+      }
+      if (r.isPlayer && !r.finished && r.shortcutId < 0) {
+        for (const ws of track.waterStations) {
+          if (ws.cooldown <= 0 && Math.abs(wrappedS - ws.s) < 3.4 && r.lat < -ROAD_HALF_WIDTH + 2.6) {
+            ws.cooldown = 14.0;
+            r.stamina = Math.min(1, r.stamina + 0.45);
+            callbacks.onWaterStation?.();
+          }
+        }
       }
 
       // Boost Pads check (main road only)
@@ -1023,10 +1097,13 @@ export class RaceSimulation {
     }
     this.lastPlayerRank = player.rank;
 
-    const currentLap = Math.min(TOTAL_LAPS, Math.floor(Math.max(0, player.totalS) / track.length) + 1);
+    const currentLap = Math.min(this.totalLaps, Math.floor(Math.max(0, player.totalS) / track.length) + 1);
     if (currentLap > this.lastPlayerLap) {
       this.lastPlayerLap = currentLap;
       callbacks.onLap(currentLap);
+      if (currentLap === this.totalLaps) {
+        callbacks.onFinalLap?.();
+      }
     }
 
     const district = track.getDistrict(Math.max(0, player.totalS));

@@ -26,6 +26,11 @@ export interface DownhillCallbacks {
   onCliffRespawn: () => void;
   onOvertake: (newRank: number) => void;
   onFinish: (playerRank: number, finishTime: number, medal: DownhillMedal) => void;
+  onWhipStart?: () => void;
+  onWhipTrick?: () => void;
+  onProLine?: () => void;
+  onHardCrash?: () => void;
+  onMudSplatter?: (intensity: number) => void;
 }
 
 const DOWNHILL_AI_ROSTER: Array<{
@@ -180,6 +185,7 @@ export class DownhillSimulation {
   flowCount = 0;
   flowLabel = '';
   flowTimer = 0;
+  mudSplatterIntensity = 0;
   splitTimes: number[] = [];
 
   readonly stats = {
@@ -209,6 +215,9 @@ export class DownhillSimulation {
   private splashCooldown = 0;
   private dustCooldown = 0;
   private rootShakeCooldown = 0;
+  private whipHoldSec = 0;
+  private whipStarted = false;
+  private whipDir: 1 | -1 = 1;
   private bestSplitsRef: number[] = [];
 
   private readonly tmpSample: DownhillSample = {
@@ -237,6 +246,10 @@ export class DownhillSimulation {
     this.flowCount = 0;
     this.flowLabel = '';
     this.flowTimer = 0;
+    this.mudSplatterIntensity = 0;
+    this.whipHoldSec = 0;
+    this.whipStarted = false;
+    this.whipDir = 1;
     this.splitTimes = [];
     this.bestSplitsRef = bestSplits;
     this.lastPlayerRank = 4;
@@ -313,6 +326,7 @@ export class DownhillSimulation {
   ): void {
     this.raceTime += dt;
     if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - dt * 2.4);
+    if (this.mudSplatterIntensity > 0) this.mudSplatterIntensity = Math.max(0, this.mudSplatterIntensity - dt * 0.42);
     if (this.splashCooldown > 0) this.splashCooldown = Math.max(0, this.splashCooldown - dt);
     if (this.dustCooldown > 0) this.dustCooldown = Math.max(0, this.dustCooldown - dt);
     if (this.rootShakeCooldown > 0) this.rootShakeCooldown = Math.max(0, this.rootShakeCooldown - dt);
@@ -365,6 +379,18 @@ export class DownhillSimulation {
           this.playerAirborne = true;
           this.playerAirtime += dt;
           this.stats.totalAirtimeSec += dt;
+
+          if (r.hopY > 0.30 && input.wheelie) {
+            if (!this.whipStarted) {
+              this.whipStarted = true;
+              this.whipDir = Math.abs(input.steer) > 0.15 ? (input.steer > 0 ? 1 : -1) : (this.whipDir === 1 ? -1 : 1);
+              callbacks.onWhipStart?.();
+            }
+            this.whipHoldSec += dt;
+            r.whipAngle = (r.whipAngle ?? 0) + (this.whipDir * 0.92 - (r.whipAngle ?? 0)) * 9 * dt;
+          } else {
+            r.whipAngle = (r.whipAngle ?? 0) + (0 - (r.whipAngle ?? 0)) * 10 * dt;
+          }
         }
 
         if (r.hopY <= 0) {
@@ -372,7 +398,18 @@ export class DownhillSimulation {
           r.hopVel = 0;
           r.hopCooldown = 0.22;
           if (r.isPlayer) {
-            if (this.playerAirborne && this.playerAirtime >= 0.48) {
+            const residualWhip = Math.abs(r.whipAngle ?? 0);
+            if (this.whipHoldSec >= 0.22 && residualWhip >= 0.38) {
+              r.wobbleTimer = 0.7;
+              r.speed *= 0.78;
+              this.cameraShake = Math.max(this.cameraShake, 0.45);
+              callbacks.onHardLanding();
+            } else if (this.whipHoldSec >= 0.22 && residualWhip < 0.38) {
+              this.stats.cleanLandings++;
+              this.cameraShake = Math.max(this.cameraShake, 0.22);
+              this.addFlow('WHIP', 0.25, 1.45, player, callbacks);
+              callbacks.onWhipTrick?.();
+            } else if (this.playerAirborne && this.playerAirtime >= 0.48) {
               const badSurf = this.tmpSample.surface === 'rock_garden' && r.bikeType !== 'mtb' && r.bikeType !== 'gravel';
               if (badSurf && r.wobbleTimer > 0) {
                 this.cameraShake = Math.max(this.cameraShake, 0.45);
@@ -389,10 +426,18 @@ export class DownhillSimulation {
             world.spawnDust(this.tmpSample.pos, 0x9c7248, 5);
             this.playerAirborne = false;
             this.playerAirtime = 0;
+            this.whipHoldSec = 0;
+            this.whipStarted = false;
+            r.whipAngle = 0;
           }
         }
       } else {
         r.hopPitch += (0 - r.hopPitch) * 16 * dt;
+        if (r.isPlayer) {
+          r.whipAngle = 0;
+          this.whipHoldSec = 0;
+          this.whipStarted = false;
+        }
       }
 
       if (r.isPlayer && !r.finished) {
@@ -442,6 +487,11 @@ export class DownhillSimulation {
         } else if (surf === 'mud') {
           rollRes = 0.38 + prof.mudPen * 1.45;
           grip = r.bikeType === 'mtb' || r.bikeType === 'gravel' ? 0.92 : 0.65;
+          if (r.speed > 9 && r.hopY <= 0.05) {
+            const intensity = Math.min(1, 0.45 + (r.speed - 9) * 0.04);
+            this.mudSplatterIntensity = Math.max(this.mudSplatterIntensity, intensity);
+            callbacks.onMudSplatter?.(intensity);
+          }
           if (r.speed > 5 && this.splashCooldown <= 0) {
             this.splashCooldown = 1.3;
             callbacks.onWaterSplash(true);
@@ -449,6 +499,11 @@ export class DownhillSimulation {
         } else if (surf === 'stream') {
           rollRes = 0.55 + prof.mudPen * 1.65;
           grip = 0.76;
+          if (r.speed > 9 && r.hopY <= 0.05) {
+            const intensity = Math.min(0.65, 0.25 + (r.speed - 9) * 0.03);
+            this.mudSplatterIntensity = Math.max(this.mudSplatterIntensity, intensity);
+            callbacks.onMudSplatter?.(intensity);
+          }
           if (r.speed > 5 && this.splashCooldown <= 0) {
             this.splashCooldown = 1.3;
             callbacks.onWaterSplash(false);
@@ -594,11 +649,26 @@ export class DownhillSimulation {
           if (rk.hitCooldown <= 0 && Math.abs(r.totalS - rk.s) < 1.3 && Math.abs(r.lat - rk.lat) < rk.radius + 0.35) {
             if (r.hopY <= 0.42) {
               rk.hitCooldown = 1.6;
-              r.speed *= r.bikeType === 'mtb' ? 0.86 : 0.75;
-              r.wobbleTimer = 0.55;
-              this.cameraShake = Math.max(this.cameraShake, 0.4);
-              callbacks.onRockHit();
+              if (r.speed > 18.5 && r.hopY < 0.35) {
+                r.speed *= 0.38;
+                r.wobbleTimer = 1.15;
+                this.cameraShake = Math.max(this.cameraShake, 0.65);
+                callbacks.onHardCrash?.();
+              } else {
+                r.speed *= r.bikeType === 'mtb' ? 0.86 : 0.75;
+                r.wobbleTimer = 0.55;
+                this.cameraShake = Math.max(this.cameraShake, 0.4);
+                callbacks.onRockHit();
+              }
             }
+          }
+        }
+
+        for (const pg of track.proGates) {
+          if (!pg.cleared && Math.abs(r.totalS - pg.s) < 1.6 && Math.abs(r.lat - pg.lat) <= pg.halfWidth + 0.35 && r.speed > 12) {
+            pg.cleared = true;
+            this.addFlow('PRO LINE', 0.18, 1.2, player, callbacks);
+            callbacks.onProLine?.();
           }
         }
 

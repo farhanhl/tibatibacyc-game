@@ -1917,3 +1917,39 @@ export function instantiateBikeModel(
     spokeMeshes,
   };
 }
+
+const SKIP_LIVERY_HEX = new Set([0x181b22, 0x151820, 0x262a33, 0x383e4a, 0x3b2a20, 0x1f2630]);
+
+export function applyBikeLivery(
+  inst: BikeModelInstance | null,
+  livery: { frameHex: number; accentHex: number } | null
+): void {
+  if (!inst) return;
+  for (const grp of [inst.frameGroup, inst.forkGroup]) {
+    grp.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (!obj.userData.__origMat) {
+        obj.userData.__origMat = obj.material;
+      }
+      const origMat = obj.userData.__origMat as THREE.Material;
+      if (!livery) {
+        obj.material = origMat;
+        return;
+      }
+      if (origMat instanceof THREE.MeshStandardMaterial) {
+        const hex = origMat.color.getHex();
+        if (SKIP_LIVERY_HEX.has(hex)) {
+          obj.material = origMat;
+          return;
+        }
+        const tinted = origMat.clone();
+        tinted.color.setHex(
+          hex === 0xdc2626 || hex === 0xff8c00 || hex === 0xd96b38 || hex === 0xeab308
+            ? livery.accentHex
+            : livery.frameHex
+        );
+        obj.material = tinted;
+      }
+    });
+  }
+}

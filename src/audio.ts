@@ -1,4 +1,4 @@
-import { WeatherMode } from './types';
+import { BellStyleId, WeatherMode } from './types';
 
 export const KUNTILANAK_AUDIO_URL = './assets/audio/kuntilanak.mp3';
 export const CAMERA_AUDIO_URL = './assets/sound/camera.mp3';
@@ -93,6 +93,7 @@ export class ProceduralAudio {
   private bgmElements: Partial<Record<Exclude<BgmTrack, 'none'>, HTMLAudioElement>> = {};
   private activeBgmTrack: BgmTrack = 'none';
   private muted = false;
+  private bellStyle: BellStyleId = 'classic';
   private initialized = false;
   private ratchetTimer = 0;
   private birdTimer = 2.5;
@@ -523,6 +524,10 @@ export class ProceduralAudio {
     }
   }
 
+  setBellStyle(style: BellStyleId): void {
+    this.bellStyle = style;
+  }
+
   updateFreeRoamAmbience(
     nearLrt: boolean,
     nearWater: boolean,
@@ -530,15 +535,19 @@ export class ProceduralAudio {
     inForest: boolean,
     onGravelSpeed: number,
     dt: number,
-    active: boolean
+    active: boolean,
+    nearShops = false,
+    coasting = false,
+    speed = 0
   ): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (this.lrtGain) {
-      this.lrtGain.gain.setTargetAtTime(active && nearLrt ? 0.055 : 0.0001, now, 0.25);
+      const lrtTarget = active && nearLrt ? 0.055 : active && nearShops ? 0.016 : 0.0001;
+      this.lrtGain.gain.setTargetAtTime(lrtTarget, now, 0.25);
     }
     if (this.waterGain) {
-      this.waterGain.gain.setTargetAtTime(active && nearWater ? 0.024 : 0.0001, now, 0.25);
+      this.waterGain.gain.setTargetAtTime(active && nearWater ? 0.032 : 0.0001, now, 0.25);
     }
     if (this.gravelGain) {
       const targetGrv =
@@ -546,6 +555,13 @@ export class ProceduralAudio {
           ? 0.015 + Math.min(1, onGravelSpeed / 18) * 0.06
           : 0.0001;
       this.gravelGain.gain.setTargetAtTime(targetGrv, now, 0.12);
+    }
+    if (active && !this.muted && coasting && speed > 7.5) {
+      this.ratchetTimer += dt * (speed * 1.45);
+      if (this.ratchetTimer >= 1) {
+        this.ratchetTimer = 0;
+        this.tone(1850, 'triangle', 0.012, 0.02);
+      }
     }
     if (active && !this.muted && inKampung) {
       this.kampungTimer -= dt;
@@ -645,9 +661,30 @@ export class ProceduralAudio {
     }
   }
 
-  playBicycleBell(volumeScale = 1.0): void {
+  playBicycleBell(volumeScale = 1.0, styleOverride?: BellStyleId): void {
     if (this.muted) return;
+    const style = styleOverride ?? this.bellStyle;
     const scale = Math.max(0.15, Math.min(1.2, volumeScale));
+    if (style === 'double_ding') {
+      const ringPing = (delayMs: number) => {
+        setTimeout(() => {
+          this.tone(1320, 'sine', 0.11 * scale, 0.16);
+          this.tone(1760, 'sine', 0.07 * scale, 0.14);
+        }, delayMs);
+      };
+      ringPing(0);
+      ringPing(120);
+      return;
+    }
+    if (style === 'mini_telolet') {
+      const notes = [523.25, 659.25, 783.99, 659.25];
+      notes.forEach((n, idx) => {
+        setTimeout(() => {
+          this.tone(n, 'sawtooth', 0.075 * scale, 0.1);
+        }, idx * 95);
+      });
+      return;
+    }
     if (this.ctx && this.masterGain && this.bellBuffer) {
       if (this.bellSource) {
         try {
@@ -873,9 +910,10 @@ export class ProceduralAudio {
     nearPlane: boolean,
     dt: number,
     active: boolean,
-    weather: WeatherMode = 'cerah'
+    weather: WeatherMode = 'cerah',
+    coasting = false
   ): void {
-    this.updateRace(speed * (airborne ? 1.25 : 1.0), false, airborne, false, active, dt, weather);
+    this.updateRace(speed * (airborne ? 1.25 : 1.0), false, airborne, coasting, active, dt, weather);
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (this.gravelGain) {
@@ -1205,6 +1243,37 @@ export class ProceduralAudio {
     if (!this.ctx || !this.masterGain || this.muted) return;
     this.tone(1320, 'triangle', 0.06, 0.08);
     setTimeout(() => this.tone(1320, 'triangle', 0.05, 0.08), 110);
+  }
+
+  playSlingshotWhoosh(): void {
+    if (this.muted) return;
+    this.playNoiseBurst(1100, 0.16, 0.28);
+    this.tone(520, 'sine', 0.09, 0.12);
+    setTimeout(() => this.tone(780, 'sine', 0.08, 0.15), 75);
+  }
+
+  playWhipSwoosh(): void {
+    if (this.muted) return;
+    this.playNoiseBurst(740, 0.11, 0.16);
+    this.tone(360, 'triangle', 0.06, 0.12);
+  }
+
+  playCoinEarned(): void {
+    if (this.muted) return;
+    this.tone(987.77, 'sine', 0.08, 0.09);
+    setTimeout(() => this.tone(1318.51, 'sine', 0.09, 0.14), 70);
+  }
+
+  playCarHornShort(): void {
+    if (this.muted) return;
+    this.tone(415, 'sawtooth', 0.06, 0.12);
+    this.tone(523, 'sawtooth', 0.05, 0.12);
+  }
+
+  playWaterStationSip(): void {
+    if (this.muted) return;
+    this.tone(620, 'sine', 0.08, 0.09);
+    setTimeout(() => this.tone(880, 'sine', 0.09, 0.12), 80);
   }
 
   private tone(freq: number, type: OscillatorType, volume: number, duration: number): void {

@@ -595,6 +595,37 @@ export class DownhillWorld {
       placeSign(sp.s, sp.proSide * 4.8, sp.label, 'JALUR CEPAT BERISIKO', '#0f172a', '#facc15', '#f97316');
     }
 
+    // Pro Line Slalom Gates (paired orange/gold poles + glowing strip)
+    const gatePoleGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6);
+    const gatePoleMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 });
+    const gateFlagGeo = new THREE.BoxGeometry(0.42, 0.3, 0.04);
+    const gateFlagMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const gateStripGeo = new THREE.PlaneGeometry(3.0, 1.2);
+    gateStripGeo.rotateX(-Math.PI / 2);
+    const gateStripMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    for (const pg of this.track.proGates) {
+      this.track.samplePose(pg.s, pg.lat, this.tmpSample);
+      const gGrp = new THREE.Group();
+      gGrp.position.copy(this.tmpSample.pos);
+      gGrp.lookAt(this.tmpSample.pos.clone().add(this.tmpSample.tangent));
+      for (const side of [-1, 1]) {
+        const pole = new THREE.Mesh(gatePoleGeo, gatePoleMat);
+        pole.position.set(side * pg.halfWidth, 1.1, 0);
+        const flag = new THREE.Mesh(gateFlagGeo, gateFlagMat);
+        flag.position.set(side * (pg.halfWidth - 0.2), 1.95, 0);
+        gGrp.add(pole, flag);
+      }
+      const strip = new THREE.Mesh(gateStripGeo, gateStripMat);
+      strip.position.set(0, 0.05, 0);
+      gGrp.add(strip);
+      this.group.add(gGrp);
+    }
+
     // Outer Cliff Red-White Tape Posts along Sector 02–04 curves
     const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.15, 5);
     const tapeGeo = new THREE.BoxGeometry(0.05, 0.14, 10.5);
@@ -1039,7 +1070,9 @@ export class DownhillWorld {
     viewZ: number,
     cullDist: number,
     windDir: -1 | 1,
-    windSpeedKmh: number
+    windSpeedKmh: number,
+    playerAirborne = false,
+    cheerPulse = 0
   ): void {
     // 1. Animate Wind Socks
     const targetSwivel = windDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
@@ -1108,6 +1141,13 @@ export class DownhillWorld {
     // 5. Animate Photographers flash
     for (const ph of this.track.photographers) {
       if (ph.cooldown > 0) ph.cooldown = Math.max(0, ph.cooldown - dt);
+      if (playerAirborne && ph.cooldown <= 0) {
+        this.track.samplePose(ph.s, 0, this.tmpSample);
+        if ((this.tmpSample.pos.x - viewX) ** 2 + (this.tmpSample.pos.z - viewZ) ** 2 < 900) {
+          ph.cooldown = 3.5;
+          ph.flashTimer = 0.14;
+        }
+      }
       if (ph.flashTimer > 0) {
         ph.flashTimer = Math.max(0, ph.flashTimer - dt);
         if (ph.flashMesh) ph.flashMesh.visible = ph.flashTimer > 0;
@@ -1117,6 +1157,7 @@ export class DownhillWorld {
     // 6. Distance-culled NPC animations
     const cullSq = cullDist * cullDist;
     const midSq = 45 * 45;
+    const animMult = playerAirborne || cheerPulse > 0 ? 1.8 : 1.0;
     for (const a of this.polyActors) {
       const dSq = (a.x - viewX) ** 2 + (a.z - viewZ) ** 2;
       if (dSq > cullSq) {
@@ -1125,13 +1166,13 @@ export class DownhillWorld {
       }
       a.group.visible = true;
       if (dSq > midSq) {
-        a.accum += dt;
+        a.accum += dt * animMult;
         if (a.accum >= 0.05) {
           a.mixer.update(a.accum);
           a.accum = 0;
         }
       } else {
-        a.mixer.update(dt);
+        a.mixer.update(dt * animMult);
       }
     }
 
@@ -1152,6 +1193,9 @@ export class DownhillWorld {
   }
 
   reset(): void {
+    for (const pg of this.track.proGates) {
+      pg.cleared = false;
+    }
     for (const fl of this.track.fallenLogs) {
       fl.hitCooldown = 0;
       fl.clearCooldown = 0;

@@ -58,13 +58,7 @@
   <!-- Mobile Portrait Orientation Lock Overlay -->
   <div id="rotate-lock" role="alert" aria-live="assertive">
     <div class="rotate-inner">
-      <svg class="rotate-icon" viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="20" y="10" width="24" height="44" rx="4" fill="none" stroke="#ffffff" stroke-width="2.5" />
-        <circle cx="32" cy="48" r="2" fill="#c83e37" />
-        <path d="M49 22 A18 18 0 0 1 49 42" fill="none" stroke="#c83e37" stroke-width="2.5" stroke-linecap="round" />
-        <path d="M52 38 L49 43 L44 40" fill="none" stroke="#c83e37" stroke-width="2.5" stroke-linecap="round"
-          stroke-linejoin="round" />
-      </svg>
+      <i data-lucide="Smartphone" class="rotate-icon"></i>
       <h2 data-i18n="rotate_title">ROTATE TO LANDSCAPE</h2>
       <p data-i18n="rotate_desc">Play TIBA-TIBA CYCLING in landscape orientation.</p>
     </div>
@@ -83,33 +77,33 @@
       <nav id="main-menu-home" class="main-menu-nav" aria-label="Main Menu" data-i18n-aria="menu_aria">
         <button id="menu-play-btn" type="button" class="btn-primary menu-btn">
           <span data-i18n="menu_play">PLAY</span>
-          <span class="menu-arrow" aria-hidden="true">▸</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Play"></i></span>
         </button>
         <button id="menu-setting-btn" type="button" class="btn-secondary menu-btn">
           <span data-i18n="menu_settings">SETTINGS</span>
-          <span class="menu-arrow" aria-hidden="true">⚙</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Settings"></i></span>
         </button>
         <button id="menu-exit-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
           <span data-i18n="menu_exit">EXIT</span>
-          <span class="menu-arrow" aria-hidden="true">✕</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="LogOut"></i></span>
         </button>
       </nav>
       <nav id="main-menu-modes" class="main-menu-nav" aria-label="Select Mode" data-i18n-aria="menu_modes_aria" hidden>
         <button id="select-race-btn" type="button" class="btn-primary menu-btn">
           <span data-i18n="menu_race">RACE</span>
-          <span class="menu-arrow" aria-hidden="true">▸</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Flag"></i></span>
         </button>
         <button id="select-downhill-btn" type="button" class="btn-secondary menu-btn">
           <span data-i18n="menu_downhill">DOWNHILL</span>
-          <span class="menu-arrow" aria-hidden="true">▸</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Mountain"></i></span>
         </button>
         <button id="select-freeroam-btn" type="button" class="btn-secondary menu-btn">
           <span data-i18n="menu_freeroam">FREE ROAM</span>
-          <span class="menu-arrow" aria-hidden="true">▸</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Compass"></i></span>
         </button>
         <button id="mode-select-back-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
           <span data-i18n="menu_back">BACK</span>
-          <span class="menu-arrow" aria-hidden="true">↩</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="ArrowLeft"></i></span>
         </button>
       </nav>
     </div>
@@ -119,7 +113,10 @@
   <section id="garage" aria-labelledby="garage-heading" hidden>
     <div class="garage-card">
       <div class="garage-head">
-        <h2 id="garage-heading" data-i18n="garage_heading">GARAGE</h2>
+        <div class="garage-head-row">
+          <h2 id="garage-heading" data-i18n="garage_heading">GARAGE</h2>
+          <div id="garage-coins-badge"><i data-lucide="Coins"></i><span id="garage-coins">0</span></div>
+        </div>
         <p id="garage-sub" data-i18n="garage_sub_race">RACE MODE · 2-Lap Circuit · 8 Riders</p>
       </div>
       <div id="roam-net-panel" hidden>
@@ -152,7 +149,7 @@
           <div id="mp-join-panel" hidden>
             <div class="mp-list-head">
               <span data-i18n="mp_rooms_avail">AVAILABLE ROOMS</span>
-              <button type="button" id="mp-refresh-rooms" class="mp-mini-btn" data-i18n="mp_refresh">↻ Refresh</button>
+              <button type="button" id="mp-refresh-rooms" class="mp-mini-btn"><i data-lucide="RefreshCw"></i><span data-i18n="mp_refresh">Refresh</span></button>
             </div>
             <div id="mp-room-list" class="mp-room-list"></div>
             <div class="mp-code-row">
@@ -169,13 +166,13 @@
         <span id="bike-counter" class="picker-counter">1 / 5</span>
       </div>
       <div id="bike-picker" class="carousel-picker" role="group" aria-label="Select Bike Type" data-i18n-aria="garage_bike_aria">
-        <button id="bike-prev-btn" type="button" class="carousel-arrow" aria-label="Previous bike" data-i18n-aria="garage_bike_prev">‹</button>
+        <button id="bike-prev-btn" type="button" class="carousel-arrow" aria-label="Previous bike" data-i18n-aria="garage_bike_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
         <div id="bike-slide" class="carousel-stage" tabindex="0">
           <strong id="bike-name">ROADBIKE</strong>
           <span id="bike-tag">700c Aero</span>
           <div id="bike-dots" class="carousel-dots" aria-hidden="true"></div>
         </div>
-        <button id="bike-next-btn" type="button" class="carousel-arrow" aria-label="Next bike" data-i18n-aria="garage_bike_next">›</button>
+        <button id="bike-next-btn" type="button" class="carousel-arrow" aria-label="Next bike" data-i18n-aria="garage_bike_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
       </div>
       <p id="bike-desc" data-i18n="bike_desc_roadbike">Aero roadbike with 2×11-speed groupset &amp; rim brakes. Highest top speed on Jl. Ahmad Yani straights &amp; Flyover descents.</p>
       <div class="garage-subhead">
@@ -183,12 +180,36 @@
         <span id="cyclist-counter" class="picker-counter">1 / 8</span>
       </div>
       <div id="cyclist-picker" class="carousel-picker" role="group" aria-label="Select Character" data-i18n-aria="garage_char_aria">
-        <button id="cyclist-prev-btn" type="button" class="carousel-arrow" aria-label="Previous character" data-i18n-aria="garage_char_prev">‹</button>
+        <button id="cyclist-prev-btn" type="button" class="carousel-arrow" aria-label="Previous character" data-i18n-aria="garage_char_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
         <div id="cyclist-slide" class="carousel-stage" tabindex="0">
           <strong id="cyclist-name">RAKA</strong>
           <div id="cyclist-dots" class="carousel-dots" aria-hidden="true"></div>
         </div>
-        <button id="cyclist-next-btn" type="button" class="carousel-arrow" aria-label="Next character" data-i18n-aria="garage_char_next">›</button>
+        <button id="cyclist-next-btn" type="button" class="carousel-arrow" aria-label="Next character" data-i18n-aria="garage_char_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+      </div>
+      <div class="garage-subhead">
+        <span data-i18n="garage_livery_heading">FRAME LIVERY</span>
+        <span id="livery-counter" class="picker-counter">1 / 6</span>
+      </div>
+      <div id="livery-picker" class="carousel-picker" role="group" aria-label="Select Frame Livery" data-i18n-aria="garage_livery_aria">
+        <button id="livery-prev-btn" type="button" class="carousel-arrow" aria-label="Previous livery" data-i18n-aria="garage_livery_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+        <div id="livery-slide" class="carousel-stage livery-stage" tabindex="0">
+          <div class="livery-title-row">
+            <span id="livery-swatch" class="livery-swatch"></span>
+            <strong id="livery-name">FACTORY</strong>
+          </div>
+          <span id="livery-tag">Equipped</span>
+          <div id="livery-dots" class="carousel-dots" aria-hidden="true"></div>
+        </div>
+        <button id="livery-next-btn" type="button" class="carousel-arrow" aria-label="Next livery" data-i18n-aria="garage_livery_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+      </div>
+      <div id="race-laps-row" class="race-laps-row">
+        <span class="laps-label" data-i18n="garage_laps_heading">RACE LAPS</span>
+        <div class="laps-pills">
+          <button type="button" class="lap-pill active" data-laps="2">2</button>
+          <button type="button" class="lap-pill" data-laps="3">3</button>
+          <button type="button" class="lap-pill" data-laps="5">5</button>
+        </div>
       </div>
       <div class="stat-bars">
         <div class="stat-row"><span data-i18n="stat_speed">TOP SPEED</span>
@@ -265,10 +286,7 @@
         </svg>
       </div>
       <button id="btn-mobile-pause" type="button" aria-label="Pause" title="Pause" data-i18n-aria="hud_pause_aria" data-i18n-title="hud_pause_aria">
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <rect x="6" y="5" width="4" height="14" rx="1" />
-          <rect x="14" y="5" width="4" height="14" rx="1" />
-        </svg>
+        <i data-lucide="Pause"></i>
       </button>
       <div id="roam-compass" hidden>
         <svg id="compass-arrow" viewBox="0 0 24 24" aria-hidden="true">
@@ -277,7 +295,7 @@
         <span id="compass-label" data-i18n="hud_spot_label">SPOT</span>
         <strong id="compass-dist">0M</strong>
       </div>
-      <div id="downhill-wind" hidden>WIND ▸ 0 KM/H</div>
+      <div id="downhill-wind" hidden><span id="wind-icon-wrap" aria-hidden="true"><i data-lucide="Wind"></i></span><span id="wind-text">WIND 0 KM/H</span></div>
     </div>
 
     <div id="roam-challenge-banner" hidden>
@@ -291,6 +309,15 @@
       <span id="combo-label">NEAR MISS</span>
     </div>
 
+    <div id="mud-splatter-overlay" aria-hidden="true"></div>
+
+    <div id="mp-social-bar" hidden>
+      <button id="mp-btn-wave" type="button" class="mp-social-btn"><i data-lucide="Hand"></i><span data-i18n="mp_emote_wave">Hi!</span></button>
+      <button id="mp-btn-drink" type="button" class="mp-social-btn"><i data-lucide="MessageCircle"></i><span data-i18n="mp_emote_drink">Coffee!</span></button>
+      <button id="mp-btn-wait" type="button" class="mp-social-btn"><i data-lucide="Bell"></i><span data-i18n="mp_emote_wait">Wait!</span></button>
+      <button id="mp-btn-duel" type="button" class="mp-social-btn accent"><i data-lucide="Swords"></i><span data-i18n="mp_duel_btn">DUEL</span></button>
+    </div>
+
     <div id="roam-prompt" hidden></div>
 
     <div id="toast" aria-live="polite"></div>
@@ -299,6 +326,12 @@
       <div class="telemetry-row">
         <span class="metric"><strong id="speed">00</strong> <small>KM/H</small></span>
         <span class="metric"><strong id="cadence">00</strong> <small>RPM</small></span>
+      </div>
+      <div id="draft-meter-wrap" hidden>
+        <span id="draft-meter-label" class="draft-tag" data-i18n="hud_draft_label">DRAFT</span>
+        <div class="draft-track">
+          <div id="draft-meter-fill"></div>
+        </div>
       </div>
       <div class="stamina-wrap" title="Stamina (Hold Shift to Sprint)" data-i18n-title="hud_stamina_title">
         <span class="stamina-tag" data-i18n="hud_stamina">STAMINA</span>
@@ -334,10 +367,10 @@
       <div class="touch-left">
         <div id="touch-joystick" role="application" aria-label="Steering and pedaling joystick" data-i18n-aria="hud_touch_joy_aria">
           <div class="joy-ring">
-            <span class="joy-dir joy-up">▲</span>
-            <span class="joy-dir joy-down">▼</span>
-            <span class="joy-dir joy-left">◀</span>
-            <span class="joy-dir joy-right">▶</span>
+            <span class="joy-dir joy-up" aria-hidden="true"><i data-lucide="ChevronUp"></i></span>
+            <span class="joy-dir joy-down" aria-hidden="true"><i data-lucide="ChevronDown"></i></span>
+            <span class="joy-dir joy-left" aria-hidden="true"><i data-lucide="ChevronLeft"></i></span>
+            <span class="joy-dir joy-right" aria-hidden="true"><i data-lucide="ChevronRight"></i></span>
           </div>
           <div id="touch-joystick-knob"></div>
         </div>
@@ -371,19 +404,19 @@
       <nav class="main-menu-nav" aria-label="Pause Menu" data-i18n-aria="pause_nav_aria">
         <button id="pause-resume-btn" type="button" class="btn-primary menu-btn">
           <span data-i18n="pause_resume">RESUME</span>
-          <span class="menu-arrow" aria-hidden="true">▸</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Play"></i></span>
         </button>
         <button id="pause-setting-btn" type="button" class="btn-secondary menu-btn">
           <span data-i18n="pause_settings">SETTINGS</span>
-          <span class="menu-arrow" aria-hidden="true">⚙</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Settings"></i></span>
         </button>
         <button id="pause-restart-btn" type="button" class="btn-secondary menu-btn">
           <span data-i18n="pause_restart">RESTART</span>
-          <span class="menu-arrow" aria-hidden="true">↻</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="RotateCcw"></i></span>
         </button>
         <button id="pause-main-menu-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
           <span data-i18n="pause_main_menu">MAIN MENU</span>
-          <span class="menu-arrow" aria-hidden="true">↩</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Home"></i></span>
         </button>
       </nav>
     </div>
@@ -419,13 +452,13 @@
           <span id="lang-counter" class="picker-counter">1 / 2</span>
         </div>
         <div id="lang-picker" class="carousel-picker" role="group" aria-label="Language" data-i18n-aria="settings_lang_aria">
-          <button id="lang-prev-btn" type="button" class="carousel-arrow" aria-label="Previous language" data-i18n-aria="settings_lang_prev">‹</button>
+          <button id="lang-prev-btn" type="button" class="carousel-arrow" aria-label="Previous language" data-i18n-aria="settings_lang_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
           <div id="lang-slide" class="carousel-stage" tabindex="0">
             <strong id="lang-name">ENGLISH</strong>
             <span id="lang-tag">Default</span>
             <div id="lang-dots" class="carousel-dots" aria-hidden="true"></div>
           </div>
-          <button id="lang-next-btn" type="button" class="carousel-arrow" aria-label="Next language" data-i18n-aria="settings_lang_next">›</button>
+          <button id="lang-next-btn" type="button" class="carousel-arrow" aria-label="Next language" data-i18n-aria="settings_lang_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
       </div>
       <div class="settings-section">
@@ -434,16 +467,30 @@
           <span id="quality-counter" class="picker-counter">2 / 3</span>
         </div>
         <div id="quality-picker" class="carousel-picker" role="group" aria-label="Graphics Quality" data-i18n-aria="settings_quality_aria">
-          <button id="quality-prev-btn" type="button" class="carousel-arrow" aria-label="Previous graphics preset" data-i18n-aria="settings_quality_prev">‹</button>
+          <button id="quality-prev-btn" type="button" class="carousel-arrow" aria-label="Previous graphics preset" data-i18n-aria="settings_quality_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
           <div id="quality-slide" class="carousel-stage" tabindex="0">
             <strong id="quality-name">STANDARD</strong>
             <span id="quality-tag">Balanced</span>
             <div id="quality-dots" class="carousel-dots" aria-hidden="true"></div>
           </div>
-          <button id="quality-next-btn" type="button" class="carousel-arrow" aria-label="Next graphics preset" data-i18n-aria="settings_quality_next">›</button>
+          <button id="quality-next-btn" type="button" class="carousel-arrow" aria-label="Next graphics preset" data-i18n-aria="settings_quality_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
         <div class="settings-util-row">
-          <button id="setting-mute-btn" type="button" class="btn-secondary settings-mini-btn" data-i18n="sound_on">SOUND: ON</button>
+          <button id="setting-mute-btn" type="button" class="btn-secondary settings-mini-btn"><span id="setting-mute-icon" aria-hidden="true"><i data-lucide="Volume2"></i></span><span id="setting-mute-label" data-i18n="sound_on">SOUND: ON</span></button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="garage-subhead">
+          <h3 data-i18n="settings_bell_heading">BELL SOUND</h3>
+          <span id="bell-counter" class="picker-counter">1 / 3</span>
+        </div>
+        <div id="bell-picker" class="carousel-picker" role="group" aria-label="Select Bell Sound" data-i18n-aria="settings_bell_aria">
+          <button id="bell-prev-btn" type="button" class="carousel-arrow" aria-label="Previous bell sound" data-i18n-aria="settings_bell_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <div id="bell-slide" class="carousel-stage" tabindex="0">
+            <strong id="bell-name">CLASSIC BELL</strong>
+            <span id="bell-tag">Equipped</span>
+          </div>
+          <button id="bell-next-btn" type="button" class="carousel-arrow" aria-label="Next bell sound" data-i18n-aria="settings_bell_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
       </div>
       <div class="settings-section">

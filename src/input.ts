@@ -196,6 +196,10 @@ export class InputController {
     btn.addEventListener('pointerleave', clear);
   }
 
+  setTouchWheelie(val: boolean): void {
+    this.touchWheelie = val;
+  }
+
   private bindTouch(id: string, setter: (v: boolean) => void): void {
     const btn = document.getElementById(id);
     if (!btn) return;

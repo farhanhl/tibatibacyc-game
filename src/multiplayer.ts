@@ -35,6 +35,10 @@ export interface LocalPlayerPacket {
   sprinting: boolean;
   coasting: boolean;
   celebrating: boolean;
+  emote?: 'wave' | 'drink' | 'eat' | null;
+  chatText?: string | null;
+  onBoat?: 'speedboat' | 'banana' | 'kapal' | null;
+  crashed?: boolean;
 }
 
 export interface RemotePlayerState extends LocalPlayerPacket {
@@ -51,6 +55,9 @@ export interface MultiplayerCallbacks {
   onPlayerLeave: (name: string) => void;
   onBell: (name: string, x: number, z: number) => void;
   onHostDisconnected: () => void;
+  onEmote?: (id: string, name: string, emote: 'wave' | 'drink' | 'eat', chatText: string) => void;
+  onDuelStart?: (hostName: string, targetName: string, targetX: number, targetZ: number) => void;
+  onDuelFinish?: (name: string, timeSec: number) => void;
 }
 
 const PUBLIC_SLOT_COUNT = 6;
@@ -89,7 +96,10 @@ type WireMessage =
   | { type: 'welcome'; code: string; roomName: string; hostId: string }
   | { type: 'state'; state: LocalPlayerPacket }
   | { type: 'world'; players: RemotePlayerState[] }
-  | { type: 'bell'; id?: string; name?: string; x: number; z: number };
+  | { type: 'bell'; id?: string; name?: string; x: number; z: number }
+  | { type: 'emote'; id?: string; name?: string; emote: 'wave' | 'drink' | 'eat'; chatText: string }
+  | { type: 'duel_start'; id?: string; hostName: string; targetName: string; targetX: number; targetZ: number }
+  | { type: 'duel_finish'; id?: string; name: string; timeSec: number };
 
 interface ClientSlot {
   conn: DataConnection;
@@ -524,6 +534,54 @@ export class FreeRoamMultiplayer {
             }
           }
         }
+      } else if (msg.type === 'emote') {
+        const slot = this.clients.get(peerId);
+        if (!slot) return;
+        this.callbacks.onEmote?.(peerId, slot.name, msg.emote, msg.chatText);
+        const relay: WireMessage = {
+          type: 'emote',
+          id: peerId,
+          name: slot.name,
+          emote: msg.emote,
+          chatText: msg.chatText,
+        };
+        for (const [otherId, other] of this.clients) {
+          if (otherId !== peerId && other.conn.open) {
+            try {
+              other.conn.send(relay);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } else if (msg.type === 'duel_start') {
+        const slot = this.clients.get(peerId);
+        if (!slot) return;
+        this.callbacks.onDuelStart?.(slot.name, msg.targetName, msg.targetX, msg.targetZ);
+        const relay: WireMessage = { ...msg, id: peerId, hostName: slot.name };
+        for (const [otherId, other] of this.clients) {
+          if (otherId !== peerId && other.conn.open) {
+            try {
+              other.conn.send(relay);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } else if (msg.type === 'duel_finish') {
+        const slot = this.clients.get(peerId);
+        if (!slot) return;
+        this.callbacks.onDuelFinish?.(slot.name, msg.timeSec);
+        const relay: WireMessage = { ...msg, id: peerId, name: slot.name };
+        for (const [otherId, other] of this.clients) {
+          if (otherId !== peerId && other.conn.open) {
+            try {
+              other.conn.send(relay);
+            } catch {
+              // ignore
+            }
+          }
+        }
       }
     });
 
@@ -681,6 +739,15 @@ export class FreeRoamMultiplayer {
           } else if (msg.type === 'bell' && settled) {
             if (msg.id && msg.id === this.selfId) return;
             this.callbacks.onBell(msg.name || 'Goweser', msg.x, msg.z);
+          } else if (msg.type === 'emote' && settled) {
+            if (msg.id && msg.id === this.selfId) return;
+            this.callbacks.onEmote?.(msg.id || '', msg.name || 'Goweser', msg.emote, msg.chatText);
+          } else if (msg.type === 'duel_start' && settled) {
+            if (msg.id && msg.id === this.selfId) return;
+            this.callbacks.onDuelStart?.(msg.hostName, msg.targetName, msg.targetX, msg.targetZ);
+          } else if (msg.type === 'duel_finish' && settled) {
+            if (msg.id && msg.id === this.selfId) return;
+            this.callbacks.onDuelFinish?.(msg.name, msg.timeSec);
           }
         });
 
@@ -742,6 +809,56 @@ export class FreeRoamMultiplayer {
         // ignore
       }
     }
+  }
+
+  private broadcastMessage(msg: WireMessage): void {
+    if (this.role === 'host') {
+      for (const slot of this.clients.values()) {
+        if (slot.conn.open) {
+          try {
+            slot.conn.send(msg);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } else if (this.role === 'client' && this.hostConn && this.hostConn.open) {
+      try {
+        this.hostConn.send(msg);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  sendEmote(emote: 'wave' | 'drink' | 'eat', chatText: string): void {
+    this.broadcastMessage({
+      type: 'emote',
+      id: this.selfId,
+      name: this.localName,
+      emote,
+      chatText,
+    });
+  }
+
+  sendDuelStart(targetName: string, targetX: number, targetZ: number): void {
+    this.broadcastMessage({
+      type: 'duel_start',
+      id: this.selfId,
+      hostName: this.localName,
+      targetName,
+      targetX,
+      targetZ,
+    });
+  }
+
+  sendDuelFinish(timeSec: number): void {
+    this.broadcastMessage({
+      type: 'duel_finish',
+      id: this.selfId,
+      name: this.localName,
+      timeSec,
+    });
   }
 
   leave(): void {

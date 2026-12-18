@@ -13,12 +13,14 @@ import { CyclistMesh, WalkingRiderMesh } from './cyclist';
 import { StreetEvents } from './events';
 import {
   BoatKind,
+  ClubRaceKind,
   FreeRoamCallbacks,
   FreeRoamSimulation,
   FreeRoamWorld,
   getForestRiverX,
   isInForest,
 } from './freeroam';
+import { GhostRecorder, GhostReplayer } from './ghost';
 import {
   applyDomTranslations,
   getLang,
@@ -38,6 +40,7 @@ import {
   t,
 } from './i18n';
 import { HudController } from './hud';
+import { initIcons } from './icons';
 import { WeatherController } from './indonesia';
 import { InputController } from './input';
 import {
@@ -64,6 +67,21 @@ import { createInitialRacers, RaceCallbacks, RaceSimulation } from './race';
 import { CityTrack } from './track';
 import { CityLife } from './traffic';
 import {
+  addGowesCoins,
+  BELL_CATALOG,
+  getGowesCoins,
+  getSelectedBell,
+  getSelectedLivery,
+  isBellUnlocked,
+  isLiveryUnlocked,
+  LIVERY_CATALOG,
+  loadProgression,
+  unlockOrSelectBell,
+  unlockOrSelectLivery,
+} from './progression';
+import {
+  BellStyleId,
+  BikeLiveryId,
   BikeType,
   CameraMode,
   CyclistId,
@@ -227,6 +245,8 @@ interface RemoteRiderVisual {
 function main(): void {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const hud = new HudController();
+  initIcons();
+  loadProgression();
 
   let renderer: THREE.WebGLRenderer;
   try {
@@ -323,6 +343,40 @@ function main(): void {
   const sim = new RaceSimulation();
   const audio = new ProceduralAudio();
   audio.setBgmTrack('menu');
+  audio.setBellStyle(getSelectedBell());
+  let selectedRaceLaps = 2;
+  let dhCheerPulse = 0;
+
+  const raceGhostRec = new GhostRecorder();
+  const raceGhostRep = new GhostReplayer();
+  let raceGhostMesh: CyclistMesh | null = null;
+  let raceGhostState: RacerState | null = null;
+
+  const dhGhostRec = new GhostRecorder();
+  const dhGhostRep = new GhostReplayer();
+  let dhGhostMesh: CyclistMesh | null = null;
+  let dhGhostState: RacerState | null = null;
+
+  let onlineDuel: {
+    targetName: string;
+    targetX: number;
+    targetZ: number;
+    elapsedSec: number;
+    finished: boolean;
+  } | null = null;
+
+  const garageCoinsEl = document.getElementById('garage-coins');
+  const syncCoinsUI = (): void => {
+    if (garageCoinsEl) garageCoinsEl.textContent = String(getGowesCoins());
+  };
+  syncCoinsUI();
+
+  const awardCoins = (coins: number): void => {
+    if (coins <= 0) return;
+    addGowesCoins(coins);
+    syncCoinsUI();
+    audio.playCoinEarned();
+  };
   const getGameplayBgmTrack = (): 'freeroam' | 'race' | 'downhill' =>
     gameMode === 'freeroam' ? 'freeroam' : gameMode === 'downhill' ? 'downhill' : 'race';
   const unlockMenuAudio = (): void => {
@@ -720,8 +774,28 @@ function main(): void {
     },
     onHostDisconnected: () => {
       clearRemoteRiders();
+      onlineDuel = null;
+      hud.setOnlineSocialVisible(false);
       hud.setOnlineBadge(null, 1, false);
       hud.showToast(t('mp_toast_host_closed'), 2.6);
+    },
+    onEmote: (id, _name, emote, chatText) => {
+      const v = remoteRiders.get(id);
+      if (!v) return;
+      v.cyclist.setChatBubble(chatText, 3.2);
+      if (v.onFoot) {
+        v.walker.triggerEmote(emote, 2.7);
+      }
+    },
+    onDuelStart: (hostName, targetName, targetX, targetZ) => {
+      onlineDuel = { targetName, targetX, targetZ, elapsedSec: 0, finished: false };
+      audio.playSegmentStart();
+      hud.showToast(t('toast_duel_start', { host: hostName, target: targetName }), 2.8);
+    },
+    onDuelFinish: (name, timeSec) => {
+      onlineDuel = null;
+      audio.playMedal(false);
+      hud.showToast(t('toast_duel_win', { name, sec: timeSec.toFixed(1) }), 2.8);
     },
   });
 
@@ -729,6 +803,12 @@ function main(): void {
     mpAttemptToken++;
     multiplayer.leave();
     clearRemoteRiders();
+    onlineDuel = null;
+    hud.setOnlineSocialVisible(false);
+    if (freeRoamSim && freeRoamWorld) {
+      freeRoamSim.isOnline = false;
+      freeRoamWorld.setOfflineClubHubsVisible(true);
+    }
     hud.setOnlineBadge(null, 1, false);
     mpBusy = false;
   };
@@ -1066,6 +1146,7 @@ function main(): void {
     audio.unlock();
     audio.setBgmTrack('menu');
     phase = 'garage';
+    resetLiveryPreviewToEquipped();
     player.bikeType = selectedBike;
     player.cyclistId = selectedCyclist;
     cyclistMeshes.forEach((m, i) => {
@@ -1130,6 +1211,7 @@ function main(): void {
     closeTicketModal();
     closeExitScreen();
     resetCameraOrbit();
+    resetLiveryPreviewToEquipped();
     if (gameMode !== 'race') {
       applyGameMode('race');
     }
@@ -1172,6 +1254,12 @@ function main(): void {
     audio.stopCountdown();
     audio.stopFinish();
     audio.setBgmTrack('freeroam', true);
+    const isOnline = multiplayer.isConnected();
+    if (freeRoamSim && freeRoamWorld) {
+      freeRoamSim.isOnline = isOnline;
+      freeRoamWorld.setOfflineClubHubsVisible(!isOnline);
+    }
+    hud.setOnlineSocialVisible(isOnline);
     phase = 'racing';
     hud.enterCountdown();
     hud.setCountdownText(null);
@@ -1182,8 +1270,11 @@ function main(): void {
   const resetFreeRoamSession = (): void => {
     ensureFreeRoamWorld();
     if (freeRoamSim && freeRoamWorld && freeRoamPlayerMesh) {
+      const isOnline = multiplayer.isConnected();
+      freeRoamSim.isOnline = isOnline;
       freeRoamSim.reset(selectedBike, freeRoamWorld);
       freeRoamPlayerMesh.setBikeType(selectedBike);
+      freeRoamPlayerMesh.setLivery(getSelectedLivery());
       freeRoamPlayerMesh.setRiderVisible(true);
       if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
       hud.setDismounted(false);
@@ -1321,6 +1412,7 @@ function main(): void {
 
   const launchPlay = (): void => {
     if (phase !== 'garage' && phase !== 'title') return;
+    resetLiveryPreviewToEquipped();
     closeSettingsModal();
     closeModeSelectModal();
     resetCameraOrbit();
@@ -1349,12 +1441,27 @@ function main(): void {
         downhillPlayer = downhillRacers.find((r) => r.isPlayer)!;
         downhillSim.reset(selectedBike, save.downhillBestSplits ?? []);
         downhillWorld.reset();
+        dhGhostRec.reset();
+        if (dhGhostRep.load('tibatiba_ghost_downhill_v1')) {
+          if (!dhGhostMesh) {
+            dhGhostState = { ...downhillPlayer, id: 888, isPlayer: false, bikeType: dhGhostRep.getBikeType() };
+            dhGhostMesh = new CyclistMesh(downhillWorld.group, dhGhostState);
+            dhGhostMesh.setGhostMode(true);
+          } else if (dhGhostState) {
+            dhGhostState.bikeType = dhGhostRep.getBikeType();
+            dhGhostMesh.setBikeType(dhGhostState.bikeType);
+          }
+          dhGhostMesh.root.visible = true;
+        } else if (dhGhostMesh) {
+          dhGhostMesh.root.visible = false;
+        }
         if (downhillGarageWalkerMesh) downhillGarageWalkerMesh.root.visible = false;
         downhillMeshes.forEach((m, i) => {
           m.root.visible = true;
           m.setRiderVisible(true);
           m.setBikeType(downhillRacers[i].bikeType);
           if (downhillRacers[i].cyclistId) m.setCyclistId(downhillRacers[i].cyclistId);
+          if (downhillRacers[i].isPlayer) m.setLivery(getSelectedLivery());
         });
         hud.initDownhillMinimap(downhillTrack, downhillRacers);
       }
@@ -1369,6 +1476,22 @@ function main(): void {
       return;
     }
 
+    sim.setTotalLaps(selectedRaceLaps);
+    sim.reset(selectedBike);
+    raceGhostRec.reset();
+    if (raceGhostRep.load('tibatiba_ghost_race_v1')) {
+      if (!raceGhostMesh) {
+        raceGhostState = { ...player, id: 889, isPlayer: false, bikeType: raceGhostRep.getBikeType() };
+        raceGhostMesh = new CyclistMesh(scene, raceGhostState);
+        raceGhostMesh.setGhostMode(true);
+      } else if (raceGhostState) {
+        raceGhostState.bikeType = raceGhostRep.getBikeType();
+        raceGhostMesh.setBikeType(raceGhostState.bikeType);
+      }
+      raceGhostMesh.root.visible = true;
+    } else if (raceGhostMesh) {
+      raceGhostMesh.root.visible = false;
+    }
     player.bikeType = selectedBike;
     sim.stats.bikeType = selectedBike;
     raceGarageWalkerMesh.root.visible = false;
@@ -1376,6 +1499,7 @@ function main(): void {
       m.root.visible = true;
       m.setRiderVisible(true);
       m.setBikeType(racers[i].bikeType);
+      if (racers[i].isPlayer) m.setLivery(getSelectedLivery());
     });
     audio.stopFinish();
     audio.stopCountdown();
@@ -1401,8 +1525,12 @@ function main(): void {
     if (gameMode === 'freeroam') {
       ensureFreeRoamWorld();
       if (freeRoamSim && freeRoamWorld && freeRoamPlayerMesh) {
+        if (freeRoamSim.activeClubRace) {
+          freeRoamSim.cancelClubRace(freeRoamWorld, freeRoamCallbacks);
+        }
         freeRoamSim.reset(selectedBike, freeRoamWorld);
         freeRoamPlayerMesh.setBikeType(selectedBike);
+        freeRoamPlayerMesh.setLivery(getSelectedLivery());
         freeRoamPlayerMesh.setRiderVisible(true);
         if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
         hud.setDismounted(false);
@@ -1422,12 +1550,14 @@ function main(): void {
         downhillPlayer = downhillRacers.find((r) => r.isPlayer)!;
         downhillSim.reset(selectedBike, save.downhillBestSplits ?? []);
         downhillWorld.reset();
+        dhGhostRec.reset();
         if (downhillGarageWalkerMesh) downhillGarageWalkerMesh.root.visible = false;
         downhillMeshes.forEach((m, i) => {
           m.root.visible = true;
           m.setRiderVisible(true);
           m.setBikeType(downhillRacers[i].bikeType);
           if (downhillRacers[i].cyclistId) m.setCyclistId(downhillRacers[i].cyclistId);
+          if (downhillRacers[i].isPlayer) m.setLivery(getSelectedLivery());
         });
         hud.initDownhillMinimap(downhillTrack, downhillRacers);
       }
@@ -1447,8 +1577,11 @@ function main(): void {
       m.setRiderVisible(true);
       m.setBikeType(racers[i].bikeType);
       if (racers[i].cyclistId) m.setCyclistId(racers[i].cyclistId);
+      if (racers[i].isPlayer) m.setLivery(getSelectedLivery());
     });
+    sim.setTotalLaps(selectedRaceLaps);
     sim.reset(selectedBike);
+    raceGhostRec.reset();
     cityLife.reset();
     anomaly.reset();
     anomalyPeloton.reset();
@@ -1794,6 +1927,176 @@ function main(): void {
     syncBikeCarouselUI(dir);
   };
 
+  // Livery Carousel, Race Laps & Bell Sound Carousel
+  let viewedLiveryIdx = Math.max(0, LIVERY_CATALOG.findIndex((l) => l.id === getSelectedLivery()));
+  const liveryNameEl = document.getElementById('livery-name');
+  const liveryTagEl = document.getElementById('livery-tag');
+  const liveryCounterEl = document.getElementById('livery-counter');
+  const liverySwatchEl = document.getElementById('livery-swatch');
+  const liverySlideEl = document.getElementById('livery-slide');
+
+  const syncLiveryUI = (): void => {
+    const spec = LIVERY_CATALOG[viewedLiveryIdx];
+    const unlocked = isLiveryUnlocked(spec.id);
+    const equipped = getSelectedLivery() === spec.id;
+    liverySlideEl?.classList.toggle('is-locked', !unlocked);
+    if (liveryNameEl) liveryNameEl.textContent = t(`livery_${spec.id}` as Parameters<typeof t>[0]);
+    if (liveryTagEl) {
+      liveryTagEl.textContent = equipped
+        ? t('livery_equipped')
+        : unlocked
+          ? t('livery_select')
+          : t('livery_buy', { cost: spec.cost });
+    }
+    if (liveryCounterEl) liveryCounterEl.textContent = `${viewedLiveryIdx + 1} / ${LIVERY_CATALOG.length}`;
+    if (liverySwatchEl) liverySwatchEl.style.background = spec.swatchCss;
+  };
+  syncLiveryUI();
+
+  const applyLiveryPreview = (id: BikeLiveryId): void => {
+    cyclistMeshes[player.id]?.setLivery(id);
+    freeRoamPlayerMesh?.setLivery(id);
+    const dhIdx = downhillRacers.findIndex((r) => r.isPlayer);
+    if (dhIdx >= 0) downhillMeshes[dhIdx]?.setLivery(id);
+  };
+
+  function resetLiveryPreviewToEquipped(): void {
+    const equipped = getSelectedLivery();
+    viewedLiveryIdx = Math.max(0, LIVERY_CATALOG.findIndex((l) => l.id === equipped));
+    applyLiveryPreview(equipped);
+    syncLiveryUI();
+  }
+
+  const previewViewedLivery = (): void => {
+    const spec = LIVERY_CATALOG[viewedLiveryIdx];
+    if (isLiveryUnlocked(spec.id)) {
+      unlockOrSelectLivery(spec.id);
+    }
+    applyLiveryPreview(spec.id);
+    syncLiveryUI();
+  };
+
+  document.getElementById('livery-prev-btn')?.addEventListener('click', () => {
+    viewedLiveryIdx = (viewedLiveryIdx - 1 + LIVERY_CATALOG.length) % LIVERY_CATALOG.length;
+    audio.playMenuClick();
+    previewViewedLivery();
+  });
+  document.getElementById('livery-next-btn')?.addEventListener('click', () => {
+    viewedLiveryIdx = (viewedLiveryIdx + 1) % LIVERY_CATALOG.length;
+    audio.playMenuClick();
+    previewViewedLivery();
+  });
+  liverySlideEl?.addEventListener('click', () => {
+    const spec = LIVERY_CATALOG[viewedLiveryIdx];
+    const res = unlockOrSelectLivery(spec.id);
+    if (res.ok) {
+      audio.playMenuClick();
+      if (res.purchased) {
+        syncCoinsUI();
+        hud.showToast(t('toast_unlocked', { name: t(`livery_${spec.id}` as Parameters<typeof t>[0]) }), 1.8);
+      }
+      applyLiveryPreview(spec.id);
+      syncLiveryUI();
+    } else {
+      audio.playHazardBump();
+      hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('#race-laps-row .lap-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const laps = Number(btn.dataset.laps || '2');
+      selectedRaceLaps = laps === 3 || laps === 5 ? laps : 2;
+      document.querySelectorAll('#race-laps-row .lap-pill').forEach((b) => b.classList.toggle('active', b === btn));
+      audio.playMenuClick();
+    });
+  });
+
+  let viewedBellIdx = Math.max(0, BELL_CATALOG.findIndex((b) => b.id === getSelectedBell()));
+  const bellNameEl = document.getElementById('bell-name');
+  const bellTagEl = document.getElementById('bell-tag');
+  const bellCounterEl = document.getElementById('bell-counter');
+  const syncBellUI = (): void => {
+    const spec = BELL_CATALOG[viewedBellIdx];
+    const unlocked = isBellUnlocked(spec.id);
+    const equipped = getSelectedBell() === spec.id;
+    if (bellNameEl) bellNameEl.textContent = t(`bell_${spec.id}` as Parameters<typeof t>[0]);
+    if (bellTagEl) {
+      bellTagEl.textContent = equipped
+        ? t('livery_equipped')
+        : unlocked
+          ? t('livery_select')
+          : t('livery_buy', { cost: spec.cost });
+    }
+    if (bellCounterEl) bellCounterEl.textContent = `${viewedBellIdx + 1} / ${BELL_CATALOG.length}`;
+  };
+  syncBellUI();
+
+  document.getElementById('bell-prev-btn')?.addEventListener('click', () => {
+    viewedBellIdx = (viewedBellIdx - 1 + BELL_CATALOG.length) % BELL_CATALOG.length;
+    syncBellUI();
+  });
+  document.getElementById('bell-next-btn')?.addEventListener('click', () => {
+    viewedBellIdx = (viewedBellIdx + 1) % BELL_CATALOG.length;
+    syncBellUI();
+  });
+  document.getElementById('bell-slide')?.addEventListener('click', () => {
+    const spec = BELL_CATALOG[viewedBellIdx];
+    const res = unlockOrSelectBell(spec.id as BellStyleId);
+    if (res.ok) {
+      audio.setBellStyle(spec.id);
+      audio.playBicycleBell(1.0, spec.id);
+      if (res.purchased) {
+        syncCoinsUI();
+        hud.showToast(t('toast_unlocked', { name: t(`bell_${spec.id}` as Parameters<typeof t>[0]) }), 1.8);
+      }
+      syncBellUI();
+    } else {
+      audio.playHazardBump();
+      hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
+    }
+  });
+
+  // Mobile Downhill Whip via #touch-interact
+  const touchInteractBtn = document.getElementById('touch-interact');
+  touchInteractBtn?.addEventListener('pointerdown', () => {
+    if (gameMode === 'downhill' && phase === 'racing') {
+      input.setTouchWheelie(true);
+    }
+  });
+  const endTouchWhip = (): void => {
+    if (gameMode === 'downhill') {
+      input.setTouchWheelie(false);
+    }
+  };
+  touchInteractBtn?.addEventListener('pointerup', endTouchWhip);
+  touchInteractBtn?.addEventListener('pointercancel', endTouchWhip);
+
+  // Online Social Emotes & Impromptu Duel
+  const triggerLocalEmote = (emote: 'wave' | 'drink' | 'eat', labelKey: Parameters<typeof t>[0]): void => {
+    if (!multiplayer.isConnected()) return;
+    const text = t(labelKey);
+    multiplayer.sendEmote(emote, text);
+    freeRoamPlayerMesh?.setChatBubble(text, 3.0);
+    if (freeRoamSim?.onFoot) {
+      freeRoamWalkerMesh?.triggerEmote(emote, 2.7);
+    }
+  };
+  document.getElementById('mp-btn-wave')?.addEventListener('click', () => triggerLocalEmote('wave', 'mp_emote_wave'));
+  document.getElementById('mp-btn-drink')?.addEventListener('click', () => triggerLocalEmote('drink', 'mp_emote_drink'));
+  document.getElementById('mp-btn-wait')?.addEventListener('click', () => triggerLocalEmote('wave', 'mp_emote_wait'));
+  document.getElementById('mp-btn-duel')?.addEventListener('click', () => {
+    if (!multiplayer.isConnected() || !freeRoamWorld || !freeRoamSim) return;
+    const candidates = freeRoamWorld.photoLandmarks.filter(
+      (lm) => Math.hypot(lm.x - freeRoamSim!.x, lm.z - freeRoamSim!.z) > 220
+    );
+    const pick = candidates[Math.floor(Math.random() * Math.max(1, candidates.length))] ?? freeRoamWorld.photoLandmarks[0];
+    onlineDuel = { targetName: pick.name, targetX: pick.x, targetZ: pick.z, elapsedSec: 0, finished: false };
+    multiplayer.sendDuelStart(pick.name, pick.x, pick.z);
+    audio.playSegmentStart();
+    hud.showToast(t('toast_duel_start', { host: loadPlayerName(), target: pick.name }), 2.8);
+  });
+
   const syncCyclistCarouselUI = (dir: -1 | 0 | 1 = 0): void => {
     const idx = Math.max(
       0,
@@ -1984,6 +2287,8 @@ function main(): void {
     syncBikeCarouselUI(0);
     syncQualityCarouselUI(0);
     syncLangCarouselUI(0);
+    syncLiveryUI();
+    syncBellUI();
     hud.refreshLanguage();
     updateRoamNetUI();
     if (mpRoomNameInput && (mpRoomNameInput.value === 'Bekasi Ride' || mpRoomNameInput.value === 'Gowes Bekasi')) {
@@ -2283,10 +2588,33 @@ function main(): void {
     },
     onLap: (lap) => {
       audio.playLapBell();
-      hud.showToast(lap === 2 ? t('toast_lap_final') : t('toast_lap_n', { lap }), 2.2);
+      hud.showToast(lap === sim.totalLaps ? t('toast_lap_final') : t('toast_lap_n', { lap }), 2.2);
     },
     onDistrictChange: (district) => {
       hud.showToast(localizeDistrictTitle(district.id), 2.0);
+    },
+    onSlingshot: () => {
+      audio.playSlingshotWhoosh();
+      hud.showToast(t('toast_slingshot'), 1.6);
+    },
+    onKomWin: (winnerName, isPlayer) => {
+      if (isPlayer) {
+        awardCoins(60);
+        audio.playMedal(true);
+        hud.showToast(t('toast_kom_win'), 2.2);
+      } else {
+        hud.showToast(t('toast_kom_other', { name: winnerName }), 1.8);
+      }
+    },
+    onWaterStation: () => {
+      audio.playWaterStationSip();
+      hud.showToast(t('toast_water_station'), 1.6);
+    },
+    onFinalLap: () => {
+      audio.playCheer();
+      track.sampleRacerPose(player, sampleTmp);
+      streetEvents.spawnConfetti(sampleTmp.pos);
+      hud.showToast(t('toast_final_lap'), 2.2);
     },
     onFinish: (rank, finishTime) => {
       if (phase === 'finished') return;
@@ -2294,6 +2622,9 @@ function main(): void {
       phase = 'finished';
       audio.setBgmTrack('none');
       audio.playFinish(rank <= 3);
+      raceGhostRec.saveIfBest('tibatiba_ghost_race_v1', finishTime, selectedBike);
+      const podiumCoins = rank === 1 ? 180 : rank === 2 ? 120 : rank === 3 ? 80 : 40;
+      awardCoins(podiumCoins);
       if (rank <= 3) {
         track.sampleRacerPose(player, sampleTmp);
         const partyPos = sampleTmp.pos
@@ -2488,6 +2819,9 @@ function main(): void {
     },
     onSegmentFinish: (seg, timeSec, medal, isPb) => {
       audio.playMedal(medal === 'GOLD');
+      if (medal) {
+        awardCoins(medal === 'GOLD' ? 80 : medal === 'SILVER' ? 50 : 30);
+      }
       const medalTag = medal ? ` · ${medal}` : '';
       const pbTag = isPb ? t('toast_new_pb') : '';
       hud.showToast(
@@ -2507,6 +2841,7 @@ function main(): void {
     },
     onMissionComplete: (mission) => {
       audio.playMedal(true);
+      awardCoins(45);
       const loc = localizeMission(mission.id);
       hud.showToast(t('toast_mission_done', { title: loc.title }), 2.6);
     },
@@ -2638,14 +2973,82 @@ function main(): void {
       audio.playTelolet();
       hud.showToast(t('toast_telolet'), 2.2);
     },
+    onTrafficHorn: () => {
+      audio.playCarHornShort();
+    },
+    onClubRaceStart: (kind: ClubRaceKind, laps: number, rivalsCount: number) => {
+      audio.playSegmentStart();
+      hud.showToast(
+        t('toast_club_start', {
+          club: t(kind === 'bekasi_loop' ? 'club_bekasi_short' : 'club_gravel_short'),
+          laps,
+          rivals: rivalsCount,
+        }),
+        2.5
+      );
+    },
+    onClubRaceCountdown: (countText: string | null) => {
+      hud.setCountdownText(countText);
+      if (countText === '3') audio.playCountdownTrack();
+    },
+    onClubRaceLap: (lap: number, totalLaps: number) => {
+      audio.playLapBell();
+      hud.showToast(t('toast_club_lap', { lap, total: totalLaps }), 2.0);
+    },
+    onClubRaceFinish: (kind: ClubRaceKind, rank: number, total: number, timeSec: number, isPb: boolean) => {
+      audio.playFinish(rank <= 3);
+      if (rank <= 3 && freeRoamSim) {
+        streetEvents.spawnConfetti(new THREE.Vector3(freeRoamSim.x, freeRoamSim.y + 0.5, freeRoamSim.z));
+      }
+      const baseCoins = kind === 'gravel_loop'
+        ? (rank === 1 ? 250 : rank === 2 ? 150 : rank === 3 ? 90 : 45)
+        : (rank === 1 ? 200 : rank === 2 ? 120 : rank === 3 ? 75 : 35);
+      awardCoins(baseCoins);
+      hud.showToast(
+        t('toast_club_finish', {
+          club: t(kind === 'bekasi_loop' ? 'club_bekasi_short' : 'club_gravel_short'),
+          rank,
+          total,
+          time: timeSec.toFixed(1),
+          pb: isPb ? t('toast_new_pb') : '',
+        }),
+        3.2
+      );
+    },
+    onClubRaceCancel: () => {
+      hud.showToast(t('toast_club_cancel'), 1.8);
+    },
   };
 
   const downhillCallbacks: DownhillCallbacks = {
     onHop: () => audio.playHop(),
     onLand: () => audio.playLand(),
     onCleanLanding: (airtimeSec) => {
+      dhCheerPulse = 1.6;
       audio.playCleanLanding();
       hud.showToast(t('toast_dh_clean', { sec: airtimeSec.toFixed(1) }), 1.5);
+    },
+    onWhipStart: () => {
+      audio.playWhipSwoosh();
+    },
+    onWhipTrick: () => {
+      dhCheerPulse = 1.8;
+      audio.playCloseCall();
+      awardCoins(25);
+      hud.showToast(t('toast_whip_clean'), 1.8);
+    },
+    onProLine: () => {
+      audio.playOvertake();
+      awardCoins(20);
+      hud.showToast(t('toast_pro_line'), 1.6);
+    },
+    onHardCrash: () => {
+      audio.playHardLanding();
+      audio.playRockClatter();
+      hud.showToast(t('toast_dh_hard_crash'), 1.7);
+    },
+    onMudSplatter: (intensity) => {
+      hud.updateMudSplatter(intensity);
     },
     onHardLanding: () => {
       audio.playHardLanding();
@@ -2719,6 +3122,9 @@ function main(): void {
     onFinish: (playerRank, finishTime, medal) => {
       audio.setBgmTrack('none');
       audio.playFinish(playerRank <= 3);
+      dhGhostRec.saveIfBest('tibatiba_ghost_downhill_v1', finishTime, selectedBike);
+      const dhCoins = medal === 'gold' ? 220 : medal === 'silver' ? 140 : medal === 'bronze' ? 90 : 50;
+      awardCoins(dhCoins);
       const isNewPb = !save.downhillBestTime || finishTime < save.downhillBestTime;
       if (isNewPb) {
         save.downhillBestTime = finishTime;
@@ -2839,7 +3245,8 @@ function main(): void {
         camera.position.x,
         camera.position.z,
         cullDist,
-        phase === 'garage' ? garageBikePosTmp : undefined
+        phase === 'garage' ? garageBikePosTmp : new THREE.Vector3(freeRoamSim.x, freeRoamSim.y, freeRoamSim.z),
+        freeRoamCallbacks.onTrafficHorn
       );
       streetEvents.updateParticles(dt);
 
@@ -2896,6 +3303,9 @@ function main(): void {
           (freeRoamSim.currentSurface === 'gravel' || freeRoamSim.currentSurface === 'mud')
             ? Math.abs(freeRoamSim.player.speed)
             : 0;
+        const nearShops =
+          Math.hypot(freeRoamSim.x - 140, freeRoamSim.z - 50) < 90 ||
+          Math.hypot(freeRoamSim.x + 140, freeRoamSim.z - 130) < 60;
         audio.updateFreeRoamAmbience(
           nearLrt,
           nearWater,
@@ -2903,9 +3313,24 @@ function main(): void {
           inForest,
           onGravelSpeed,
           dt,
-          true
+          true,
+          nearShops,
+          freeRoamSim.player.coasting,
+          Math.abs(freeRoamSim.player.speed)
         );
-        hud.updateFreeRoam(freeRoamSim, freeRoamWorld, dt);
+        if (onlineDuel && !onlineDuel.finished) {
+          onlineDuel.elapsedSec += dt;
+          if (Math.hypot(freeRoamSim.x - onlineDuel.targetX, freeRoamSim.z - onlineDuel.targetZ) < 16) {
+            onlineDuel.finished = true;
+            const winSec = onlineDuel.elapsedSec;
+            multiplayer.sendDuelFinish(winSec);
+            awardCoins(100);
+            audio.playFinish(true);
+            hud.showToast(t('toast_duel_win', { name: loadPlayerName(), sec: winSec.toFixed(1) }), 3.0);
+            onlineDuel = null;
+          }
+        }
+        hud.updateFreeRoam(freeRoamSim, freeRoamWorld, dt, onlineDuel);
         if (multiplayer.isConnected()) {
           multiplayer.sendLocalState(buildLocalPacket());
           updateRemoteRiders(dt);
@@ -3153,6 +3578,7 @@ function main(): void {
     }
 
     if (gameMode === 'downhill' && downhillTrack && downhillWorld && downhillSim && downhillPlayer) {
+      if (dhCheerPulse > 0) dhCheerPulse = Math.max(0, dhCheerPulse - dt);
       downhillWorld.skyMat.uniforms.uTime.value = elapsed;
       downhillWorld.update(
         dt,
@@ -3161,7 +3587,9 @@ function main(): void {
         camera.position.z,
         cullDist,
         downhillSim.currentWindDir,
-        downhillSim.currentWindSpeedKmh
+        downhillSim.currentWindSpeedKmh,
+        downhillPlayer.hopY > 0.8,
+        dhCheerPulse
       );
 
       if (phase === 'countdown') {
@@ -3226,8 +3654,28 @@ function main(): void {
           nearPlane,
           dt,
           phase === 'racing',
-          weather.mode
+          weather.mode,
+          downhillPlayer.coasting
         );
+        hud.updateMudSplatter(downhillSim.mudSplatterIntensity);
+        hud.setDownhillWhipReady(isMobileTouch() && downhillPlayer.hopY > 0.30);
+        if (phase === 'racing') {
+          dhGhostRec.record(downhillSim.raceTime, downhillPlayer.totalS, downhillPlayer.lat, downhillPlayer.hopY);
+        }
+        if (dhGhostMesh && dhGhostState && dhGhostRep.hasGhost()) {
+          const gs = dhGhostRep.sample(downhillSim.raceTime);
+          dhGhostMesh.root.visible = gs.active;
+          if (gs.active) {
+            dhGhostState.totalS = gs.totalS;
+            dhGhostState.lat = gs.lat;
+            dhGhostState.hopY = gs.hopY;
+            dhGhostState.speed = 16;
+            dhGhostState.wheelAngle += (16 / 0.42) * dt;
+            dhGhostState.pedalPhase += 6 * dt;
+            downhillTrack.samplePose(gs.totalS, gs.lat, dhSampleTmp);
+            dhGhostMesh.updateWorld(dhGhostState, dhSampleTmp.pos, Math.atan2(dhSampleTmp.tangent.x, dhSampleTmp.tangent.z), dhSampleTmp.slope);
+          }
+        }
         hud.updateDownhill(downhillRacers, downhillPlayer, downhillTrack, downhillSim, dt);
       }
 
@@ -3462,7 +3910,24 @@ function main(): void {
         weather.mode
       );
       const district = track.getDistrict(Math.max(0, player.totalS));
-      hud.update(racers, player, track, district, sim.raceTime, dt);
+      if (phase === 'racing') {
+        raceGhostRec.record(sim.raceTime, player.totalS, player.lat, player.hopY);
+      }
+      if (raceGhostMesh && raceGhostState && raceGhostRep.hasGhost()) {
+        const gs = raceGhostRep.sample(sim.raceTime);
+        raceGhostMesh.root.visible = gs.active;
+        if (gs.active) {
+          raceGhostState.totalS = gs.totalS;
+          raceGhostState.lat = gs.lat;
+          raceGhostState.hopY = gs.hopY;
+          raceGhostState.speed = 15;
+          raceGhostState.wheelAngle += (15 / 0.42) * dt;
+          raceGhostState.pedalPhase += 6 * dt;
+          track.sampleRacerPose(raceGhostState, sampleTmp);
+          raceGhostMesh.update(raceGhostState, sampleTmp);
+        }
+      }
+      hud.update(racers, player, track, district, sim.raceTime, dt, sim.totalLaps);
     }
 
     if (phase === 'garage') {

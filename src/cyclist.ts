@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { createContactShadowMaterial } from './shadows';
 import {
   AllBikeTemplates,
+  applyBikeLivery,
   BikeModelInstance,
   BikeRigSpec,
   getBikeTemplatesSync,
   instantiateBikeModel,
   loadBikeTemplates,
 } from './bikeModels';
+import { getLiveryTint } from './progression';
 import {
   ALL_CYCLIST_IDS,
   extractPolyMixamoRig,
@@ -21,7 +23,7 @@ import {
   PolyMixamoRig,
   posePolyRiderOnTwoWheeler,
 } from './polyMollyAssets';
-import { BikeType, CyclistId, RacerState, TrackSample } from './types';
+import { BikeLiveryId, BikeType, CyclistId, RacerState, TrackSample } from './types';
 
 // Shared geometries across all 8 cyclists
 const WHEEL_GEO = new THREE.TorusGeometry(0.42, 0.048, 8, 22);
@@ -436,6 +438,11 @@ export class CyclistMesh {
   private glbTemplates: AllBikeTemplates | null = null;
   private riderVisible = true;
   private currentBikeType: BikeType = 'roadbike';
+  private currentLiveryId: BikeLiveryId = 'default';
+  private ghostMode = false;
+  private chatSprite: THREE.Sprite | null = null;
+  private chatTimer = 0;
+  private leaderSprite: THREE.Sprite | null = null;
   private visualPedalPhase = 0;
   private readonly torsoMesh: THREE.Mesh;
   private readonly headPivot = new THREE.Group();
@@ -973,6 +980,7 @@ export class CyclistMesh {
       this.chainStd.visible = false;
       this.chainSeli.visible = false;
       this.crankGroup.visible = false;
+      applyBikeLivery(inst, getLiveryTint(this.currentLiveryId));
       this.saddleMesh.visible = false;
     } else {
       const wY = bikeType === 'seli' ? 0.27 : bikeType === 'gravel' || bikeType === 'mtb' ? 0.43 : 0.42;
@@ -1172,7 +1180,94 @@ export class CyclistMesh {
   }
 
   setHeadlightActive(on: boolean): void {
-    this.headlightBeam.visible = on;
+    this.headlightBeam.visible = on && !this.ghostMode;
+  }
+
+  setLivery(id: BikeLiveryId): void {
+    this.currentLiveryId = id;
+    if (this.activeGlb && !this.ghostMode) {
+      applyBikeLivery(this.activeGlb, getLiveryTint(id));
+    }
+  }
+
+  setGhostMode(enabled: boolean): void {
+    this.ghostMode = enabled;
+    this.shadowMesh.visible = !enabled;
+    if (enabled) this.headlightBeam.visible = false;
+    this.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj !== this.shadowMesh && obj !== this.headlightBeam) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const cloned = mats.map((m) => {
+          const c = m.clone();
+          if (enabled && (c instanceof THREE.MeshStandardMaterial || c instanceof THREE.MeshBasicMaterial)) {
+            c.transparent = true;
+            c.opacity = 0.34;
+            c.depthWrite = false;
+            c.color.setHex(0x38bdf8);
+          }
+          return c;
+        });
+        obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
+      }
+    });
+  }
+
+  private makeBadgeSprite(text: string, bg: string, border: string): THREE.Sprite {
+    const cv = document.createElement('canvas');
+    cv.width = 384;
+    cv.height = 84;
+    const ctx = cv.getContext('2d')!;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(10, 10, cv.width - 20, cv.height - 20, 20);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text.slice(0, 24), cv.width / 2, cv.height / 2 + 1);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(2.3, 0.5, 1);
+    return sp;
+  }
+
+  setLeaderBadge(label: string | null): void {
+    if (this.leaderSprite) {
+      this.leaderSprite.removeFromParent();
+      (this.leaderSprite.material as THREE.SpriteMaterial).map?.dispose();
+      this.leaderSprite.material.dispose();
+      this.leaderSprite = null;
+    }
+    if (!label) return;
+    const sp = this.makeBadgeSprite(label, 'rgba(15, 23, 42, 0.88)', '#f59e0b');
+    sp.position.set(0, 2.38, 0);
+    this.root.add(sp);
+    this.leaderSprite = sp;
+  }
+
+  setChatBubble(text: string | null, durationSec = 3.5): void {
+    if (this.chatSprite) {
+      this.chatSprite.removeFromParent();
+      (this.chatSprite.material as THREE.SpriteMaterial).map?.dispose();
+      this.chatSprite.material.dispose();
+      this.chatSprite = null;
+    }
+    if (!text) {
+      this.chatTimer = 0;
+      return;
+    }
+    const sp = this.makeBadgeSprite(text, 'rgba(12, 74, 110, 0.92)', '#38bdf8');
+    sp.position.set(0, 2.42, 0);
+    this.root.add(sp);
+    this.chatSprite = sp;
+    this.chatTimer = durationSec;
   }
 
   setRiderVisible(visible: boolean): void {
@@ -1326,32 +1421,32 @@ export class CyclistMesh {
 
       if (this.crashProgress > 0.001) {
         const p = this.crashProgress;
-        if (p < 0.32) {
-          const t1 = THREE.MathUtils.smoothstep(p, 0.0, 0.32);
+        if (p < 0.34) {
+          const t1 = THREE.MathUtils.smoothstep(p, 0.0, 0.34);
           _ikSeat.set(
-            THREE.MathUtils.lerp(0, 1.12, t1),
-            THREE.MathUtils.lerp(1.0, 0.26, t1) + Math.sin(t1 * Math.PI) * 0.52,
-            THREE.MathUtils.lerp(0, 1.85, t1)
+            THREE.MathUtils.lerp(0, 1.38, t1),
+            THREE.MathUtils.lerp(1.0, 0.24, t1) + Math.sin(t1 * Math.PI) * 0.34,
+            THREE.MathUtils.lerp(0, -0.05, t1)
           );
           _ikGripL.set(
-            THREE.MathUtils.lerp(0.28, 1.45, t1),
-            THREE.MathUtils.lerp(0.95, 0.14, t1) + Math.sin(t1 * Math.PI) * 0.35,
-            THREE.MathUtils.lerp(0.32, 2.30, t1)
+            THREE.MathUtils.lerp(0.28, 1.72, t1),
+            THREE.MathUtils.lerp(0.95, 0.14, t1) + Math.sin(t1 * Math.PI) * 0.24,
+            THREE.MathUtils.lerp(0.32, 0.28, t1)
           );
           _ikGripR.set(
-            THREE.MathUtils.lerp(-0.28, 0.88, t1),
-            THREE.MathUtils.lerp(0.95, 0.16, t1) + Math.sin(t1 * Math.PI) * 0.3,
-            THREE.MathUtils.lerp(0.32, 2.38, t1)
+            THREE.MathUtils.lerp(-0.28, 1.10, t1),
+            THREE.MathUtils.lerp(0.95, 0.18, t1) + Math.sin(t1 * Math.PI) * 0.22,
+            THREE.MathUtils.lerp(0.32, 0.24, t1)
           );
           _ikFootL.set(
-            THREE.MathUtils.lerp(0.16, 0.95, t1),
-            THREE.MathUtils.lerp(0.35, 0.18, t1) + Math.sin(t1 * Math.PI) * 0.45,
-            THREE.MathUtils.lerp(0.05, 1.15, t1)
+            THREE.MathUtils.lerp(0.16, 1.28, t1),
+            THREE.MathUtils.lerp(0.35, 0.16, t1) + Math.sin(t1 * Math.PI) * 0.30,
+            THREE.MathUtils.lerp(0.05, -0.22, t1)
           );
           _ikFootR.set(
-            THREE.MathUtils.lerp(-0.16, 0.60, t1),
-            THREE.MathUtils.lerp(0.35, 0.24, t1) + Math.sin(t1 * Math.PI) * 0.62,
-            THREE.MathUtils.lerp(-0.05, 1.05, t1)
+            THREE.MathUtils.lerp(-0.16, 0.95, t1),
+            THREE.MathUtils.lerp(0.35, 0.22, t1) + Math.sin(t1 * Math.PI) * 0.42,
+            THREE.MathUtils.lerp(-0.05, -0.26, t1)
           );
           posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
             seatPos: _ikSeat,
@@ -1359,64 +1454,64 @@ export class CyclistMesh {
             rightGrip: _ikGripR,
             leftFoot: _ikFootL,
             rightFoot: _ikFootR,
-            torsoLean: THREE.MathUtils.lerp(0.95, 1.42, t1),
-            hipsRoll: THREE.MathUtils.lerp(0, -1.35, t1),
-            hipsYaw: THREE.MathUtils.lerp(0, -0.45, t1),
+            torsoLean: THREE.MathUtils.lerp(0.95, 1.38, t1),
+            hipsRoll: THREE.MathUtils.lerp(0, -1.42, t1),
+            hipsYaw: THREE.MathUtils.lerp(0, -0.22, t1),
             uprightBlend: 0,
             legStretch: 1.05,
             armStretch: 1.05,
           });
         } else if (p < 0.56) {
-          const t2 = THREE.MathUtils.smoothstep(p, 0.32, 0.56);
+          const t2 = THREE.MathUtils.smoothstep(p, 0.34, 0.56);
           _ikSeat.set(
-            THREE.MathUtils.lerp(1.12, 1.25, t2),
-            THREE.MathUtils.lerp(0.26, 0.22, t2),
-            THREE.MathUtils.lerp(1.85, 2.25, t2)
+            THREE.MathUtils.lerp(1.38, 1.65, t2),
+            THREE.MathUtils.lerp(0.24, 0.20, t2),
+            -0.05
           );
-          _ikGripL.set(THREE.MathUtils.lerp(1.45, 1.56, t2), THREE.MathUtils.lerp(0.14, 0.1, t2), THREE.MathUtils.lerp(2.3, 2.55, t2));
-          _ikGripR.set(THREE.MathUtils.lerp(0.88, 0.96, t2), THREE.MathUtils.lerp(0.16, 0.1, t2), THREE.MathUtils.lerp(2.38, 2.58, t2));
-          _ikFootL.set(THREE.MathUtils.lerp(0.95, 1.22, t2), THREE.MathUtils.lerp(0.18, 0.08, t2), THREE.MathUtils.lerp(1.15, 1.55, t2));
-          _ikFootR.set(THREE.MathUtils.lerp(0.60, 0.92, t2), THREE.MathUtils.lerp(0.24, 0.12, t2), THREE.MathUtils.lerp(1.05, 1.62, t2));
+          _ikGripL.set(THREE.MathUtils.lerp(1.72, 1.92, t2), THREE.MathUtils.lerp(0.14, 0.10, t2), THREE.MathUtils.lerp(0.28, 0.25, t2));
+          _ikGripR.set(THREE.MathUtils.lerp(1.10, 1.38, t2), THREE.MathUtils.lerp(0.18, 0.10, t2), THREE.MathUtils.lerp(0.24, 0.22, t2));
+          _ikFootL.set(THREE.MathUtils.lerp(1.28, 1.60, t2), THREE.MathUtils.lerp(0.16, 0.08, t2), THREE.MathUtils.lerp(-0.22, -0.28, t2));
+          _ikFootR.set(THREE.MathUtils.lerp(0.95, 1.32, t2), THREE.MathUtils.lerp(0.22, 0.12, t2), THREE.MathUtils.lerp(-0.26, -0.24, t2));
           posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
             seatPos: _ikSeat,
             leftGrip: _ikGripL,
             rightGrip: _ikGripR,
             leftFoot: _ikFootL,
             rightFoot: _ikFootR,
-            torsoLean: 1.42,
-            hipsRoll: -1.35,
-            hipsYaw: -0.45,
+            torsoLean: 1.38,
+            hipsRoll: -1.42,
+            hipsYaw: -0.22,
             uprightBlend: 0,
             legStretch: 1.02,
             armStretch: 1.02,
           });
         } else if (p < 0.78) {
           const t3a = THREE.MathUtils.smoothstep(p, 0.56, 0.78);
-          _ikSeat.set(1.25, THREE.MathUtils.lerp(0.22, 0.54, t3a), 2.25);
-          _ikGripL.set(THREE.MathUtils.lerp(1.56, 1.45, t3a), THREE.MathUtils.lerp(0.1, 0.06, t3a), 2.55);
-          _ikGripR.set(THREE.MathUtils.lerp(0.96, 1.05, t3a), THREE.MathUtils.lerp(0.1, 0.06, t3a), THREE.MathUtils.lerp(2.58, 2.55, t3a));
-          _ikFootL.set(THREE.MathUtils.lerp(1.22, 1.42, t3a), 0.06, THREE.MathUtils.lerp(1.55, 2.02, t3a));
-          _ikFootR.set(THREE.MathUtils.lerp(0.92, 1.08, t3a), THREE.MathUtils.lerp(0.12, 0.06, t3a), THREE.MathUtils.lerp(1.62, 2.02, t3a));
+          _ikSeat.set(1.65, THREE.MathUtils.lerp(0.20, 0.54, t3a), -0.05);
+          _ikGripL.set(THREE.MathUtils.lerp(1.92, 1.85, t3a), THREE.MathUtils.lerp(0.10, 0.06, t3a), 0.25);
+          _ikGripR.set(THREE.MathUtils.lerp(1.38, 1.45, t3a), THREE.MathUtils.lerp(0.10, 0.06, t3a), THREE.MathUtils.lerp(0.22, 0.25, t3a));
+          _ikFootL.set(THREE.MathUtils.lerp(1.60, 1.82, t3a), 0.06, THREE.MathUtils.lerp(-0.28, -0.25, t3a));
+          _ikFootR.set(THREE.MathUtils.lerp(1.32, 1.48, t3a), THREE.MathUtils.lerp(0.12, 0.06, t3a), THREE.MathUtils.lerp(-0.24, -0.25, t3a));
           posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
             seatPos: _ikSeat,
             leftGrip: _ikGripL,
             rightGrip: _ikGripR,
             leftFoot: _ikFootL,
             rightFoot: _ikFootR,
-            torsoLean: THREE.MathUtils.lerp(1.42, 1.08, t3a),
-            hipsRoll: THREE.MathUtils.lerp(-1.35, 0, t3a),
-            hipsYaw: THREE.MathUtils.lerp(-0.45, 0, t3a),
+            torsoLean: THREE.MathUtils.lerp(1.38, 1.08, t3a),
+            hipsRoll: THREE.MathUtils.lerp(-1.42, 0, t3a),
+            hipsYaw: THREE.MathUtils.lerp(-0.22, 0, t3a),
             uprightBlend: 0,
             legStretch: 1.0,
             armStretch: 1.02,
           });
         } else {
           const t3b = THREE.MathUtils.smoothstep(p, 0.78, 1.0);
-          _ikSeat.set(1.25, THREE.MathUtils.lerp(0.54, 0.96, t3b), 2.25);
-          _ikGripL.set(THREE.MathUtils.lerp(1.45, 1.50, t3b), THREE.MathUtils.lerp(0.06, 0.86, t3b), THREE.MathUtils.lerp(2.55, 2.25, t3b));
-          _ikGripR.set(THREE.MathUtils.lerp(1.05, 1.00, t3b), THREE.MathUtils.lerp(0.06, 0.86, t3b), THREE.MathUtils.lerp(2.55, 2.25, t3b));
-          _ikFootL.set(THREE.MathUtils.lerp(1.42, 1.38, t3b), 0.06, THREE.MathUtils.lerp(2.02, 2.25, t3b));
-          _ikFootR.set(THREE.MathUtils.lerp(1.08, 1.12, t3b), 0.06, THREE.MathUtils.lerp(2.02, 2.25, t3b));
+          _ikSeat.set(1.65, THREE.MathUtils.lerp(0.54, 0.96, t3b), -0.05);
+          _ikGripL.set(THREE.MathUtils.lerp(1.85, 1.90, t3b), THREE.MathUtils.lerp(0.06, 0.86, t3b), THREE.MathUtils.lerp(0.25, -0.05, t3b));
+          _ikGripR.set(THREE.MathUtils.lerp(1.45, 1.40, t3b), THREE.MathUtils.lerp(0.06, 0.86, t3b), THREE.MathUtils.lerp(0.25, -0.05, t3b));
+          _ikFootL.set(THREE.MathUtils.lerp(1.82, 1.78, t3b), 0.06, THREE.MathUtils.lerp(-0.25, -0.05, t3b));
+          _ikFootR.set(THREE.MathUtils.lerp(1.48, 1.52, t3b), 0.06, THREE.MathUtils.lerp(-0.25, -0.05, t3b));
           posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
             seatPos: _ikSeat,
             leftGrip: _ikGripL,
@@ -1492,6 +1587,12 @@ export class CyclistMesh {
 
     this.frame++;
     const t = performance.now() * 0.001 + this.timeOffset;
+    if (this.chatSprite && this.chatTimer > 0) {
+      this.chatTimer -= 1 / 60;
+      if (this.chatTimer <= 0) {
+        this.setChatBubble(null);
+      }
+    }
     const airborne = racer.hopY > 0.01;
     const speedNorm = Math.min(1, racer.speed / 12);
     const drive = racer.coasting ? 0.25 : 1;
@@ -1509,10 +1610,11 @@ export class CyclistMesh {
       racer.wobbleTimer > 0
         ? Math.sin(racer.wobbleTimer * 12) * 0.10 * (racer.wobbleTimer / 0.55)
         : 0;
+    const whip = airborne ? (racer.whipAngle ?? 0) : 0;
     this.leanGroup.position.y = racer.hopY + Math.sin(racer.wheelieAngle) * 0.38 + roadVibe;
     this.leanGroup.rotation.x = racer.hopPitch - racer.wheelieAngle + accelPitch;
-    this.leanGroup.rotation.y = racer.skidAngle;
-    this.leanGroup.rotation.z = racer.lean + sprintRock + wobble;
+    this.leanGroup.rotation.y = racer.skidAngle + whip;
+    this.leanGroup.rotation.z = racer.lean + sprintRock + wobble + whip * 0.25;
     this.frontForkPivot.rotation.y = -racer.steerAngle;
 
     // Shadow shrinks & softens while airborne

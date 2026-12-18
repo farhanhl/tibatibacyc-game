@@ -17,6 +17,14 @@ export type TimeOfDay = 'pagi' | 'sore' | 'malam';
 export type QualityPreset = 'ringan' | 'standar' | 'tinggi';
 export type Language = 'en' | 'id';
 export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel' | 'mtb';
+export type BikeLiveryId =
+  | 'default'
+  | 'merah_putih'
+  | 'stealth_carbon'
+  | 'bekasi_gold'
+  | 'neon_mint'
+  | 'sunset_coral';
+export type BellStyleId = 'classic' | 'double_ding' | 'mini_telolet';
 export type CyclistId =
   | 'cyclist-1'
   | 'cyclist-2'
@@ -156,6 +164,9 @@ export interface RacerState {
   aiPaceTimer?: number;
   aiLaneTimer: number;
   aiSkill: number;
+  aiPersonality?: 'sprinter' | 'climber' | 'lurker';
+  draftMeter?: number;
+  whipAngle?: number;
   rank: number;
 }
 

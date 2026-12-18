@@ -141,9 +141,18 @@ canvas#game {
   max-width: 320px;
 }
 
+.ui-icon {
+  width: 1em;
+  height: 1em;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
 .rotate-icon {
   width: 68px;
   height: 68px;
+  color: #ffffff;
   animation: tilt-phone 1.8s ease-in-out infinite;
 }
 
@@ -309,8 +318,11 @@ canvas#game {
 }
 
 .menu-arrow {
-  font-size: 0.9rem;
-  opacity: 0.85;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  opacity: 0.9;
 }
 
 .menu-btn-exit:hover {
@@ -745,7 +757,9 @@ canvas.cam-dragging {
 
 .joy-dir {
   position: absolute;
-  font-size: 0.56rem;
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
   color: rgba(255, 255, 255, 0.34);
   line-height: 1;
 }
@@ -1165,6 +1179,9 @@ canvas.cam-dragging {
 }
 
 .mp-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 4px 8px;
   border-radius: 4px;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -1343,7 +1360,7 @@ canvas.cam-dragging {
   border: 1px solid rgba(255, 255, 255, 0.2);
   background: rgba(16, 19, 26, 0.9);
   color: var(--fg);
-  font-size: 1.5rem;
+  font-size: 1.35rem;
   line-height: 1;
   cursor: pointer;
   display: grid;
@@ -1351,6 +1368,11 @@ canvas.cam-dragging {
   touch-action: manipulation;
   user-select: none;
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+
+.carousel-icon {
+  width: 20px;
+  height: 20px;
 }
 
 .carousel-arrow:hover {
@@ -1950,6 +1972,9 @@ canvas.cam-dragging {
 }
 
 #downhill-wind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 4px 8px;
   border-radius: 6px;
   border: 1px solid rgba(245, 158, 11, 0.55);
@@ -1960,6 +1985,11 @@ canvas.cam-dragging {
   font-weight: 700;
   color: #fcd34d;
   letter-spacing: 0.06em;
+}
+
+#wind-icon-wrap {
+  display: inline-flex;
+  align-items: center;
 }
 
 #downhill-wind[hidden] {
@@ -1999,8 +2029,213 @@ canvas.cam-dragging {
 }
 
 .settings-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   padding: 9px 12px;
   font-size: 0.82rem;
+}
+
+#setting-mute-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.garage-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#garage-coins-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(234, 179, 8, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #facc15;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.livery-title-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.livery-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  flex-shrink: 0;
+}
+
+.livery-stage,
+#bell-slide {
+  cursor: pointer;
+}
+
+.livery-stage.is-locked {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: linear-gradient(180deg, rgba(250, 204, 21, 0.1) 0%, rgba(16, 19, 26, 0.92) 100%);
+}
+
+#livery-slide.is-locked #livery-tag {
+  color: #facc15;
+  font-weight: 700;
+}
+
+.race-laps-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.race-laps-row[hidden] {
+  display: none;
+}
+
+.laps-label {
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.laps-pills {
+  display: flex;
+  gap: 6px;
+}
+
+.lap-pill {
+  min-width: 34px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(16, 19, 26, 0.85);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lap-pill.active {
+  background: var(--red);
+  border-color: var(--red-bright);
+  color: #ffffff;
+}
+
+#draft-meter-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+#draft-meter-wrap[hidden] {
+  display: none;
+}
+
+.draft-tag {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #38bdf8;
+  min-width: 44px;
+}
+
+.draft-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.75);
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+#draft-meter-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #facc15);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+#draft-meter-wrap.ready .draft-tag {
+  color: #facc15;
+  animation: pulse-ready 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes pulse-ready {
+  from { opacity: 0.7; }
+  to { opacity: 1; }
+}
+
+#mud-splatter-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  transition: opacity 0.14s ease-out;
+  background:
+    radial-gradient(circle at 12% 18%, rgba(92, 58, 30, 0.65) 0%, transparent 16%),
+    radial-gradient(circle at 86% 24%, rgba(78, 49, 24, 0.6) 0%, transparent 18%),
+    radial-gradient(circle at 22% 82%, rgba(92, 58, 30, 0.72) 0%, transparent 20%),
+    radial-gradient(circle at 78% 78%, rgba(68, 42, 20, 0.68) 0%, transparent 19%),
+    radial-gradient(circle at 50% 94%, rgba(84, 52, 26, 0.55) 0%, transparent 24%);
+}
+
+#mp-social-bar {
+  position: absolute;
+  top: 78px;
+  left: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  z-index: 12;
+  pointer-events: auto;
+}
+
+#mp-social-bar[hidden] {
+  display: none;
+}
+
+.mp-social-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(12, 16, 24, 0.82);
+  backdrop-filter: blur(8px);
+  color: #f8fafc;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.mp-social-btn:hover {
+  border-color: #38bdf8;
+}
+
+.mp-social-btn.accent {
+  background: rgba(200, 62, 55, 0.85);
+  border-color: rgba(248, 113, 113, 0.65);
 }
 
 .settings-mini-btn.is-muted {
@@ -2375,7 +2610,11 @@ canvas.cam-dragging {
     gap: 5px;
   }
   .carousel-arrow {
-    font-size: 1.28rem;
+    font-size: 1.2rem;
+  }
+  .carousel-icon {
+    width: 18px;
+    height: 18px;
   }
   .carousel-stage {
     padding: 6px 8px 5px;

@@ -49,14 +49,63 @@ export interface MiniMissionSpec {
   id: string;
   title: string;
   desc: string;
-  kind: 'goto' | 'ramps';
+  kind: 'goto' | 'ramps' | 'nearmiss';
   targetX: number;
   targetZ: number;
+  waypoint2?: { x: number; z: number };
+  noCrash?: boolean;
   targetCount: number;
   timeLimitSec: number;
 }
 
 export type BoatKind = 'speedboat' | 'banana' | 'kapal';
+export type ClubRaceKind = 'bekasi_loop' | 'gravel_loop';
+
+export interface ClubRaceHub {
+  kind: ClubRaceKind;
+  leaderName: string;
+  laps: 1 | 2;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  group: THREE.Group;
+  markerRing: THREE.Mesh;
+  markerBeam: THREE.Mesh;
+  leaderMesh: CyclistMesh;
+  crewMeshes: CyclistMesh[];
+  colliders: Array<{ x: number; z: number; r: number }>;
+}
+
+export interface ActiveClubRaceState {
+  kind: ClubRaceKind;
+  totalLaps: 1 | 2;
+  lap: number;
+  checkpointIdx: number;
+  waypoints: THREE.Vector3[];
+  curve: THREE.CatmullRomCurve3;
+  curveLen: number;
+  aiRacers: Array<{
+    name: string;
+    isLeader: boolean;
+    bikeType: BikeType;
+    cyclistId: CyclistId;
+    mesh: CyclistMesh;
+    state: RacerState;
+    s: number;
+    latOff: number;
+    baseSpeed: number;
+    lap: number;
+    finished: boolean;
+    finishTime: number;
+  }>;
+  elapsedSec: number;
+  countdownSec: number;
+  lastCountdownNum: number;
+  playerRank: number;
+  totalRacers: number;
+  playerProgress: number;
+}
 
 export const BOAT_LABELS: Record<BoatKind, string> = {
   speedboat: 'Speed Boat',
@@ -65,7 +114,7 @@ export const BOAT_LABELS: Record<BoatKind, string> = {
 };
 
 export interface InteractPrompt {
-  kind: 'rack' | 'shop' | 'mission' | 'photo' | 'ticket' | 'board' | 'lift_bike';
+  kind: 'rack' | 'shop' | 'mission' | 'photo' | 'ticket' | 'board' | 'lift_bike' | 'club_race';
   text: string;
   targetName: string;
 }
@@ -76,7 +125,7 @@ export interface CompassTarget {
   label: string;
   dist: number;
   deg: number;
-  kind: 'mission' | 'segment' | 'spot' | 'bike' | 'pier';
+  kind: 'mission' | 'segment' | 'spot' | 'bike' | 'pier' | 'club_race';
 }
 
 export interface FreeRoamSpot {
@@ -145,6 +194,12 @@ export interface FreeRoamCallbacks {
   onLeaveBoat?: () => void;
   onCrash?: () => void;
   onBikeLifted?: () => void;
+  onTrafficHorn?: () => void;
+  onClubRaceStart?: (kind: ClubRaceKind, laps: number, rivalsCount: number) => void;
+  onClubRaceCountdown?: (countText: string | null) => void;
+  onClubRaceLap?: (lap: number, totalLaps: number) => void;
+  onClubRaceFinish?: (kind: ClubRaceKind, rank: number, total: number, timeSec: number, isPb: boolean) => void;
+  onClubRaceCancel?: () => void;
 }
 
 interface AABBCollider {
@@ -221,6 +276,8 @@ interface RoamAnomalyRider {
   z: number;
   yaw: number;
   leg: 0 | 1;
+  waveTimer?: number;
+  route?: 'ahmad' | 'kalimalang' | 'west';
 }
 
 interface ForestLog {
@@ -281,6 +338,9 @@ interface FreeRoamPed {
 }
 
 interface TrafficLightRig {
+  x: number;
+  z: number;
+  axis: 'x' | 'z';
   rMat: THREE.MeshBasicMaterial;
   yMat: THREE.MeshBasicMaterial;
   gMat: THREE.MeshBasicMaterial;
@@ -719,6 +779,13 @@ export class FreeRoamWorld {
   readonly gravelMinimapPoints: Array<[number, number]> = [];
   readonly gravelConnectorMinimapPaths: Array<Array<[number, number]>> = [];
   readonly forestRiverMinimapPoints: Array<[number, number]> = [];
+  readonly gravelLoopPoints: THREE.Vector3[] = [];
+  readonly bekasiLoopPoints: THREE.Vector3[] = [];
+  readonly clubRaceHubs: ClubRaceHub[] = [];
+  private clubCheckpointMesh: THREE.Group | null = null;
+  private clubNextCheckpointMesh: THREE.Mesh | null = null;
+  isNightMode = false;
+  private trafficHornCooldown = 0;
   private fireflies: THREE.Points | null = null;
   readonly photoLandmarks: Array<{ name: string; x: number; z: number; radius: number }> = [
     { name: 'Piramida Terbalik Summarecon', x: 0, z: -280, radius: 54 },
@@ -785,6 +852,7 @@ export class FreeRoamWorld {
   private readonly lrtTrains: Array<{ group: THREE.Group; x: number; dir: 1 | -1; speed: number }> = [];
   private readonly anglers: AnglerAnim[] = [];
   private readonly watercrafts: WatercraftAnim[] = [];
+  private gravelRaceBarriersGroup: THREE.Group | null = null;
 
   private readonly dummy = new THREE.Object3D();
 
@@ -864,6 +932,8 @@ export class FreeRoamWorld {
     this.buildBekasiIndonesiaCulture();
     this.buildDenseBekasiStreetscape();
     this.buildHutanKotaGravel();
+    this.buildBekasiLoopPoints();
+    this.buildRaceClubHubs();
     this.buildCityOutskirts();
     this.buildRppjGantries();
     this.buildTrafficLights();
@@ -889,6 +959,244 @@ export class FreeRoamWorld {
     buildInstancedPolyModel(POLY_UTILITIES.groundTileWater, this.groundWaterTransforms, this.group);
     this.attachPolyMollyEnhancements();
     this.initPedestrians(28);
+  }
+
+  private buildBekasiLoopPoints(): void {
+    const pts: THREE.Vector3[] = [];
+    const pushSeg = (x0: number, z0: number, x1: number, z1: number, steps: number): void => {
+      for (let i = 0; i < steps; i++) {
+        const u = i / steps;
+        pts.push(new THREE.Vector3(THREE.MathUtils.lerp(x0, x1, u), 0.05, THREE.MathUtils.lerp(z0, z1, u)));
+      }
+    };
+    pushSeg(-235, 256.5, 276.5, 256.5, 11);
+    pushSeg(276.5, 256.5, 276.5, -276.5, 11);
+    pushSeg(276.5, -283.5, 45, -283.5, 5);
+    for (let i = 0; i <= 5; i++) {
+      const a = (i / 5) * Math.PI;
+      pts.push(new THREE.Vector3(Math.cos(a) * 38, 0.05, -280 - Math.sin(a) * 38));
+    }
+    pushSeg(-45, -283.5, -276.5, -283.5, 5);
+    pushSeg(-283.5, -276.5, -283.5, 256.5, 11);
+    pushSeg(-276.5, 256.5, -235, 256.5, 2);
+    this.bekasiLoopPoints.push(...pts);
+  }
+
+  private buildRaceClubHubs(): void {
+    const makeStaticRiderState = (
+      id: number,
+      name: string,
+      bikeType: BikeType,
+      cyclistId: CyclistId
+    ): RacerState => ({
+      id,
+      name,
+      isPlayer: false,
+      bikeType,
+      cyclistId,
+      jerseyColor: '#dc2626',
+      accentColor: '#ffffff',
+      totalS: 0,
+      lat: 0,
+      latVel: 0,
+      steerAngle: 0,
+      speed: 0,
+      stamina: 1,
+      lean: 0,
+      sprinting: false,
+      coasting: false,
+      drafting: false,
+      draftTargetId: -1,
+      boostTimer: 0,
+      wobbleTimer: 0,
+      pedalPhase: 0,
+      wheelAngle: 0,
+      hopY: 0,
+      hopVel: 0,
+      hopPitch: 0,
+      hopCooldown: 0,
+      shortcutId: -1,
+      shortcutS: 0,
+      shortcutLat: 0,
+      surfaceY: 0,
+      bellCooldown: 0,
+      wheelieAngle: 0,
+      wheelieHoldTimer: 0,
+      skidAngle: 0,
+      skidding: false,
+      celebrating: false,
+      finished: false,
+      finishTime: 0,
+      targetLat: 0,
+      aiBasePace: 15,
+      aiLaneTimer: 0,
+      aiSkill: 0.9,
+      rank: 1,
+    });
+
+    const specs: Array<{
+      kind: ClubRaceKind;
+      leaderName: string;
+      badge: string;
+      laps: 1 | 2;
+      cx: number;
+      cz: number;
+      lx: number;
+      lz: number;
+      yaw: number;
+      mx: number;
+      mz: number;
+      bike: BikeType;
+      crewOffsets: Array<[number, number, BikeType, CyclistId]>;
+    }> = [
+      {
+        kind: 'bekasi_loop',
+        leaderName: 'Bang Rey',
+        badge: 'BEKASI LOOP · 1 LAP',
+        laps: 1,
+        cx: -248,
+        cz: 240,
+        lx: -248,
+        lz: 243.8,
+        yaw: 0,
+        mx: -248,
+        mz: 247.0,
+        bike: 'roadbike',
+        crewOffsets: [
+          [-250.4, 241.6, 'roadbike', 'cyclist-2'],
+          [-245.6, 241.6, 'fixie', 'cyclist-3'],
+          [-251.2, 239.4, 'roadbike', 'cyclist-female-1'],
+          [-244.8, 239.4, 'fixie', 'cyclist-4'],
+        ],
+      },
+      {
+        kind: 'gravel_loop',
+        leaderName: 'Mbak Nisa',
+        badge: 'GRAVEL LOOP · 2 LAPS',
+        laps: 2,
+        cx: -304,
+        cz: 28,
+        lx: -306.5,
+        lz: 28,
+        yaw: -Math.PI * 0.5,
+        mx: -309.8,
+        mz: 28,
+        bike: 'gravel',
+        crewOffsets: [
+          [-303.8, 30.2, 'gravel', 'cyclist-1'],
+          [-303.8, 25.8, 'mtb', 'cyclist-3'],
+          [-301.8, 31.4, 'mtb', 'cyclist-female-3'],
+          [-301.8, 24.6, 'gravel', 'cyclist-4'],
+        ],
+      },
+    ];
+
+    for (const sp of specs) {
+      const hubGrp = new THREE.Group();
+      this.group.add(hubGrp);
+
+      const ly = isInForest(sp.lx, sp.lz) ? getForestTerrainY(sp.lx, sp.lz) : 0.05;
+      const leaderState = makeStaticRiderState(300, sp.leaderName, sp.bike, sp.kind === 'bekasi_loop' ? 'cyclist-1' : 'cyclist-female-2');
+      const leaderMesh = new CyclistMesh(hubGrp, leaderState);
+      leaderMesh.setLeaderBadge(sp.badge);
+      leaderMesh.updateWorld(leaderState, new THREE.Vector3(sp.lx, ly, sp.lz), sp.yaw, 0);
+
+      const colliders: Array<{ x: number; z: number; r: number }> = [
+        { x: sp.lx, z: sp.lz, r: 0.65 },
+      ];
+
+      const crewMeshes: CyclistMesh[] = [];
+      sp.crewOffsets.forEach(([ox, oz, bType, cId], idx) => {
+        const oy = isInForest(ox, oz) ? getForestTerrainY(ox, oz) : 0.05;
+        const cState = makeStaticRiderState(310 + idx, `Crew ${idx}`, bType, cId);
+        const cMesh = new CyclistMesh(hubGrp, cState);
+        cMesh.updateWorld(cState, new THREE.Vector3(ox, oy, oz), sp.yaw + (idx % 2 === 0 ? 0.25 : -0.25), 0);
+        crewMeshes.push(cMesh);
+        colliders.push({ x: ox, z: oz, r: 0.65 });
+      });
+
+      const my = isInForest(sp.mx, sp.mz) ? getForestTerrainY(sp.mx, sp.mz) : 0.05;
+      const ringGeo = new THREE.RingGeometry(1.7, 2.15, 28);
+      ringGeo.rotateX(-Math.PI / 2);
+      const markerRing = new THREE.Mesh(ringGeo, this.redMarkerRingMat);
+      markerRing.position.set(sp.mx, my + 0.08, sp.mz);
+      const beamGeo = new THREE.CylinderGeometry(1.9, 1.9, 1.6, 24, 1, true);
+      const markerBeam = new THREE.Mesh(beamGeo, this.redMarkerBeamMat);
+      markerBeam.position.set(sp.mx, my + 0.85, sp.mz);
+      hubGrp.add(markerRing, markerBeam);
+
+      this.clubRaceHubs.push({
+        kind: sp.kind,
+        leaderName: sp.leaderName,
+        laps: sp.laps,
+        x: sp.mx,
+        y: my,
+        z: sp.mz,
+        radius: 2.6,
+        group: hubGrp,
+        markerRing,
+        markerBeam,
+        leaderMesh,
+        crewMeshes,
+        colliders,
+      });
+    }
+
+    // Reusable 3D Checkpoint Gate for active Club Races
+    const cpGrp = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.18, 8, 28, Math.PI), ringMat);
+    ring.position.y = 0.2;
+    const baseMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+    const baseStrip = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 1.4), baseMat);
+    baseStrip.rotation.x = -Math.PI / 2;
+    baseStrip.position.y = 0.08;
+    cpGrp.add(ring, baseStrip);
+    cpGrp.visible = false;
+    this.group.add(cpGrp);
+    this.clubCheckpointMesh = cpGrp;
+
+    const nextGeo = new THREE.RingGeometry(1.8, 2.4, 24);
+    nextGeo.rotateX(-Math.PI / 2);
+    const nextMesh = new THREE.Mesh(
+      nextGeo,
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+    );
+    nextMesh.visible = false;
+    this.group.add(nextMesh);
+    this.clubNextCheckpointMesh = nextMesh;
+  }
+
+  setOfflineClubHubsVisible(visible: boolean): void {
+    for (const hub of this.clubRaceHubs) {
+      hub.group.visible = visible;
+    }
+  }
+
+  setGravelRaceBarriersVisible(visible: boolean): void {
+    if (this.gravelRaceBarriersGroup) {
+      this.gravelRaceBarriersGroup.visible = visible;
+    }
+  }
+
+  updateClubCheckpointVisuals(curPt: THREE.Vector3 | null, lookAtPt: THREE.Vector3 | null, nextPt: THREE.Vector3 | null): void {
+    if (this.clubCheckpointMesh) {
+      if (curPt && lookAtPt) {
+        this.clubCheckpointMesh.visible = true;
+        this.clubCheckpointMesh.position.set(curPt.x, curPt.y, curPt.z);
+        this.clubCheckpointMesh.lookAt(lookAtPt.x, curPt.y, lookAtPt.z);
+      } else {
+        this.clubCheckpointMesh.visible = false;
+      }
+    }
+    if (this.clubNextCheckpointMesh) {
+      if (nextPt) {
+        this.clubNextCheckpointMesh.visible = true;
+        this.clubNextCheckpointMesh.position.set(nextPt.x, nextPt.y + 0.14, nextPt.z);
+      } else {
+        this.clubNextCheckpointMesh.visible = false;
+      }
+    }
   }
 
   private isClearOfLayout(x: number, z: number, pad = 0, allowGangHarapan = false): boolean {
@@ -4080,45 +4388,59 @@ export class FreeRoamWorld {
 
     // 2. Sungai Hutan Kota Water Ribbon (ground-tile-water.glb) & Sandy Riverbanks (ground-tile-sand.glb)
     const rSegs = 64;
+    const riverVerts: number[] = [];
+    const riverIdx: number[] = [];
+    const bankLVerts: number[] = [];
+    const bankRVerts: number[] = [];
+    const bankIdx: number[] = [];
     for (let i = 0; i <= rSegs; i++) {
       const z = THREE.MathUtils.lerp(-256, 236, i / rSegs);
       const rx = getForestRiverX(z);
-      const rxNext = getForestRiverX(z + 4);
-      const yaw = Math.atan2(rxNext - rx, 4);
       if (i % 2 === 0) {
         this.forestRiverMinimapPoints.push(worldToMinimapFreeRoam(rx, z));
       }
+      riverVerts.push(rx - 9.2, -0.16, z, rx + 9.2, -0.16, z);
+      const bl0 = rx - 12.2;
+      const bl1 = rx - 7.4;
+      const br0 = rx + 7.4;
+      const br1 = rx + 12.2;
+      bankLVerts.push(bl0, getForestTerrainY(bl0, z) + 0.04, z, bl1, getForestTerrainY(bl1, z) + 0.04, z);
+      bankRVerts.push(br0, getForestTerrainY(br0, z) + 0.04, z, br1, getForestTerrainY(br1, z) + 0.04, z);
       if (i < rSegs) {
-        this.groundWaterTransforms.push({
-          x: (rx + getForestRiverX(z + 7.7)) * 0.5,
-          y: -0.16,
-          z: z + 3.85,
-          rotY: yaw,
-          scale: 1,
-          scaleX: 9.2,
-          scaleY: 1,
-          scaleZ: 5.0,
-        });
+        const a = i * 2;
+        riverIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        bankIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       }
     }
-
-    for (let z = -248; z <= 228; z += 12) {
-      if (Math.abs(z + 215) < 10 || Math.abs(z - 205) < 10 || Math.abs(z) < 9) continue;
-      const rx = getForestRiverX(z);
-      const yaw = Math.atan2(getForestRiverX(z + 4) - rx, 4);
-      for (const side of [-1, 1]) {
-        const sx = rx + side * 9.6;
-        this.groundSandTransforms.push({
-          x: sx,
-          y: getForestTerrainY(sx, z) + 0.01,
-          z,
-          rotY: yaw,
-          scale: 1,
-          scaleX: 2.4,
-          scaleY: 12,
-          scaleZ: 6.5,
-        });
-      }
+    const riverGeo = new THREE.BufferGeometry();
+    riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(riverVerts, 3));
+    riverGeo.setIndex(riverIdx);
+    riverGeo.computeVertexNormals();
+    this.group.add(
+      new THREE.Mesh(
+        riverGeo,
+        new THREE.MeshStandardMaterial({
+          color: 0x2563eb,
+          roughness: 0.16,
+          metalness: 0.25,
+          side: THREE.DoubleSide,
+        })
+      )
+    );
+    const sandBankMat = new THREE.MeshStandardMaterial({
+      color: 0xc2a679,
+      roughness: 0.95,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    for (const bVerts of [bankLVerts, bankRVerts]) {
+      const bGeo = new THREE.BufferGeometry();
+      bGeo.setAttribute('position', new THREE.Float32BufferAttribute(bVerts, 3));
+      bGeo.setIndex(bankIdx);
+      bGeo.computeVertexNormals();
+      this.group.add(new THREE.Mesh(bGeo, sandBankMat));
     }
 
     // 3. Unified Winding Gravel Trail Network (ground-tile-gravel.glb)
@@ -4203,6 +4525,17 @@ export class FreeRoamWorld {
     }
     this.gravelMinimapPoints.push(worldToMinimapFreeRoam(rxS + 13.6, 205));
 
+    for (let i = 0; i < eastSamples.length; i += 10) {
+      const p = eastSamples[i];
+      this.gravelLoopPoints.push(new THREE.Vector3(p.x, getForestTerrainY(p.x, p.z), p.z));
+    }
+    this.gravelLoopPoints.push(new THREE.Vector3(rxN, getForestBridgeY(rxN, -215), -215));
+    for (let i = 0; i < westSamples.length; i += 10) {
+      const p = westSamples[i];
+      this.gravelLoopPoints.push(new THREE.Vector3(p.x, getForestTerrainY(p.x, p.z), p.z));
+    }
+    this.gravelLoopPoints.push(new THREE.Vector3(rxS, getForestBridgeY(rxS, 205), 205));
+
     this.gravelConnectorMinimapPaths.push(
       fordSamples.filter((_, idx) => idx % 4 === 0).map((p) => worldToMinimapFreeRoam(p.x, p.z)),
       neSamples.map((p) => worldToMinimapFreeRoam(p.x, p.z)),
@@ -4210,8 +4543,8 @@ export class FreeRoamWorld {
     );
 
     const trailSurfaceY = (x: number, z: number): number => {
-      if (isOnForestBridge(x, z)) return getForestBridgeY(x, z) + 0.06;
-      const base = getForestTerrainY(x, z) + 0.11;
+      if (isOnForestBridge(x, z)) return getForestBridgeY(x, z) + 0.035;
+      const base = getForestTerrainY(x, z) + 0.09;
       if (x > -296) {
         const t = THREE.MathUtils.clamp((x - -296) / 7, 0, 1);
         return THREE.MathUtils.lerp(base, 0.06, t);
@@ -4219,42 +4552,138 @@ export class FreeRoamWorld {
       return base;
     };
 
+    const dirtCv = document.createElement('canvas');
+    dirtCv.width = 256;
+    dirtCv.height = 256;
+    const dCtx = dirtCv.getContext('2d')!;
+    dCtx.fillStyle = '#7b5636';
+    dCtx.fillRect(0, 0, 256, 256);
+    // Darker soil borders on left/right edges
+    const edgeGradL = dCtx.createLinearGradient(0, 0, 32, 0);
+    edgeGradL.addColorStop(0, 'rgba(72, 46, 24, 0.72)');
+    edgeGradL.addColorStop(1, 'rgba(72, 46, 24, 0)');
+    dCtx.fillStyle = edgeGradL;
+    dCtx.fillRect(0, 0, 32, 256);
+    const edgeGradR = dCtx.createLinearGradient(224, 0, 256, 0);
+    edgeGradR.addColorStop(0, 'rgba(72, 46, 24, 0)');
+    edgeGradR.addColorStop(1, 'rgba(72, 46, 24, 0.72)');
+    dCtx.fillStyle = edgeGradR;
+    dCtx.fillRect(224, 0, 32, 256);
+    // Subtle twin tire tracks
+    dCtx.fillStyle = 'rgba(84, 54, 30, 0.42)';
+    dCtx.fillRect(68, 0, 26, 256);
+    dCtx.fillRect(162, 0, 26, 256);
+    // Organic dirt grain & pebbles
+    for (let i = 0; i < 900; i++) {
+      const px = (i * 73 + 19) % 256;
+      const py = (i * 137 + 41) % 256;
+      const sz = 1 + (i % 3);
+      dCtx.fillStyle = i % 3 === 0 ? 'rgba(143, 103, 67, 0.42)' : i % 3 === 1 ? 'rgba(92, 60, 34, 0.42)' : 'rgba(110, 77, 48, 0.35)';
+      dCtx.fillRect(px, py, sz, sz);
+    }
+    const dirtTex = new THREE.CanvasTexture(dirtCv);
+    dirtTex.wrapS = THREE.RepeatWrapping;
+    dirtTex.wrapT = THREE.RepeatWrapping;
+    dirtTex.anisotropy = 4;
+    dirtTex.colorSpace = THREE.SRGBColorSpace;
+    const dirtTrailMat = new THREE.MeshStandardMaterial({
+      map: dirtTex,
+      roughness: 0.94,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
     const addTrailRibbon = (pts: THREE.Vector3[], halfW: number): void => {
-      for (let i = 0; i < pts.length - 1; i++) {
-        const p0 = pts[i];
-        const p1 = pts[i + 1];
-        const mx = (p0.x + p1.x) * 0.5;
-        const mz = (p0.z + p1.z) * 0.5;
-        if (isOnForestBridge(mx, mz)) continue;
+      const verts: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+      let accumDist = 0;
+      let prevPt: THREE.Vector3 | null = null;
+      let hasActiveRun = false;
 
-        const dx = p1.x - p0.x;
-        const dz = p1.z - p0.z;
-        const segLen = Math.hypot(dx, dz) || 1;
-        const yaw = Math.atan2(dx, dz);
-        const rx = -dz / segLen;
-        const rz = dx / segLen;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const pNext = pts[Math.min(pts.length - 1, i + 1)];
+        const pPrev = pts[Math.max(0, i - 1)];
+        const dx = pNext.x - pPrev.x;
+        const dz = pNext.z - pPrev.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const rx = -dz / len;
+        const rz = dx / len;
 
-        const y0 = trailSurfaceY(p0.x, p0.z);
-        const y1 = trailSurfaceY(p1.x, p1.z);
-        const yl = trailSurfaceY(mx + rx * halfW, mz + rz * halfW);
-        const yr = trailSurfaceY(mx - rx * halfW, mz - rz * halfW);
-        const pitch = -Math.atan2(y1 - y0, Math.max(0.1, segLen));
-        const roll = Math.atan2(yr - yl, halfW * 2);
-        const yPos = Math.max(y0, y1, yl, yr) * 0.5 + ((y0 + y1) * 0.5) * 0.5 - 0.02;
+        if (prevPt) {
+          accumDist += Math.hypot(p.x - prevPt.x, p.z - prevPt.z);
+        }
+        prevPt = p;
 
-        this.groundGravelTransforms.push({
-          x: mx,
-          y: yPos,
-          z: mz,
-          rotX: pitch,
-          rotY: yaw,
-          rotZ: roll,
-          scale: 1,
-          scaleX: halfW,
-          scaleY: 14,
-          scaleZ: Math.max(1.2, (segLen + 0.85) * 0.5),
-        });
+        const onBridge = isOnForestBridge(p.x, p.z);
+        if (onBridge) {
+          hasActiveRun = false;
+          continue;
+        }
+
+        const lx = p.x + rx * halfW;
+        const lz = p.z + rz * halfW;
+        const rxp = p.x - rx * halfW;
+        const rzp = p.z - rz * halfW;
+        const ly = trailSurfaceY(lx, lz);
+        const cy = trailSurfaceY(p.x, p.z);
+        const ry = trailSurfaceY(rxp, rzp);
+        const curBase = verts.length / 3;
+        verts.push(lx, ly, lz, p.x, cy, p.z, rxp, ry, rzp);
+        const vCoord = accumDist / 5.5;
+        uvs.push(0, vCoord, 0.5, vCoord, 1, vCoord);
+
+        if (hasActiveRun && curBase >= 3) {
+          const prevBase = curBase - 3;
+          indices.push(prevBase, curBase, prevBase + 1, prevBase + 1, curBase, curBase + 1);
+          indices.push(prevBase + 1, curBase + 1, prevBase + 2, prevBase + 2, curBase + 1, curBase + 2);
+        }
+        hasActiveRun = true;
       }
+
+      if (indices.length > 0) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, dirtTrailMat);
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
+      }
+    };
+
+    const addTerrainDirtDisc = (
+      cx: number,
+      cz: number,
+      radius: number,
+      mat: THREE.Material,
+      yOff: number,
+      wavySeed = 0
+    ): void => {
+      const segs = 20;
+      const verts: number[] = [cx, trailSurfaceY(cx, cz) + yOff, cz];
+      const uvs: number[] = [0.5, 0.5];
+      const idx: number[] = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const wobble = wavySeed > 0 ? 1 + 0.16 * Math.sin(a * 3 + wavySeed) + 0.09 * Math.cos(a * 5 - wavySeed) : 1;
+        const px = cx + Math.cos(a) * radius * wobble;
+        const pz = cz + Math.sin(a) * radius * wobble;
+        verts.push(px, trailSurfaceY(px, pz) + yOff, pz);
+        uvs.push(0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5);
+        if (i > 0) idx.push(0, i + 1, i);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      this.group.add(new THREE.Mesh(geo, mat));
     };
 
     addTrailRibbon(eastSamples, 2.8);
@@ -4263,18 +4692,14 @@ export class FreeRoamWorld {
     addTrailRibbon(neSamples, 2.6);
     addTrailRibbon(seSamples, 2.6);
 
-    // Smooth gravel junction pads at T/X intersections
+    // Smooth dirt junction pads at T/X intersections
     for (const [jx, jz] of [
       [-312, 0],
       [-444, 0],
       [-316, -140],
       [-316, 130],
     ]) {
-      const jy = trailSurfaceY(jx, jz) - 0.015;
-      this.groundGravelTransforms.push(
-        { x: jx, y: jy, z: jz, rotY: 0, scale: 1, scaleX: 3.2, scaleY: 14, scaleZ: 3.2 },
-        { x: jx, y: jy, z: jz, rotY: Math.PI * 0.25, scale: 1, scaleX: 3.2, scaleY: 14, scaleZ: 3.2 }
-      );
+      addTerrainDirtDisc(jx, jz, 3.25, dirtTrailMat, 0.005);
     }
 
     // 4. Two Rustic Wooden Log Bridges at z = -215 & z = +205 (flush with approaches)
@@ -4350,18 +4775,30 @@ export class FreeRoamWorld {
     gap.add(gBar, gSign);
     this.group.add(gap);
 
-    // 6. Two Dirt Jump Ramps, 4 Fallen Logs & 2 Mud Patches (aligned directly on the trails)
+    // 6. Two Dirt Jump Ramps (proper wedge facing travel direction), 4 Fallen Logs & 2 Organic Mud Puddles
     const dirtRampMat = new THREE.MeshStandardMaterial({ color: 0x7c5836, roughness: 0.92 });
-    const rampGeo = new THREE.BoxGeometry(3.8, 0.75, 4.4);
+    const plankMat = new THREE.MeshStandardMaterial({ color: 0x9a6b3e, roughness: 0.82 });
+    const wedgeShape = new THREE.Shape();
+    wedgeShape.moveTo(-2.2, 0.02);
+    wedgeShape.lineTo(2.2, 0.02);
+    wedgeShape.lineTo(2.2, 0.78);
+    wedgeShape.closePath();
+    const wedgeGeo = new THREE.ExtrudeGeometry(wedgeShape, { depth: 3.8, bevelEnabled: false });
+    wedgeGeo.translate(0, 0, -1.9);
+    wedgeGeo.rotateY(-Math.PI * 0.5); // local -Z is low entry lip, +Z is 0.78m launch crest
+    const plankGeo = new THREE.BoxGeometry(3.75, 0.08, 0.45);
     for (const u of [0.28, 0.72]) {
       const rp = westCurve.getPointAt(u);
       const rTan = westCurve.getTangentAt(u);
       const ry = getForestTerrainY(rp.x, rp.z);
-      const ramp = new THREE.Mesh(rampGeo, dirtRampMat);
-      ramp.position.set(rp.x, ry + 0.2, rp.z);
-      ramp.rotation.y = Math.atan2(rTan.x, rTan.z);
-      ramp.rotation.x = 0.22;
-      this.group.add(ramp);
+      const rampGrp = new THREE.Group();
+      rampGrp.position.set(rp.x, ry, rp.z);
+      rampGrp.rotation.y = Math.atan2(rTan.x, rTan.z);
+      const wedge = new THREE.Mesh(wedgeGeo, dirtRampMat);
+      const plank = new THREE.Mesh(plankGeo, plankMat);
+      plank.position.set(0, 0.75, 1.98);
+      rampGrp.add(wedge, plank);
+      this.group.add(rampGrp);
       this.ramps.push({ x: rp.x, z: rp.z, halfW: 2.3, halfL: 2.5, cooldown: 0 });
     }
 
@@ -4385,20 +4822,32 @@ export class FreeRoamWorld {
       this.forestLogs.push({ x: lp.x, z: lp.z, yaw, cooldown: 0 });
     }
 
+    const mudMat = new THREE.MeshStandardMaterial({
+      color: 0x4b331d,
+      roughness: 0.82,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: 0x4a4332,
+      roughness: 0.14,
+      metalness: 0.22,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
     const mudPts = [eastCurve.getPointAt(0.65), westCurve.getPointAt(0.66)];
     FOREST_MUD_ZONES.length = 0;
-    for (const mp of mudPts) {
+    mudPts.forEach((mp, idx) => {
       FOREST_MUD_ZONES.push([mp.x, mp.z]);
-      const my = getForestTerrainY(mp.x, mp.z);
-      this.groundDirtTransforms.push(
-        { x: mp.x, y: my + 0.07, z: mp.z, rotY: 0, scale: 4.5, scaleY: 12 },
-        { x: mp.x, y: my + 0.07, z: mp.z, rotY: Math.PI * 0.25, scale: 4.5, scaleY: 12 }
-      );
-      this.groundWaterTransforms.push(
-        { x: mp.x, y: my + 0.125, z: mp.z, rotY: 0, scale: 2.7, scaleY: 10 },
-        { x: mp.x, y: my + 0.125, z: mp.z, rotY: Math.PI * 0.25, scale: 2.7, scaleY: 10 }
-      );
-    }
+      addTerrainDirtDisc(mp.x, mp.z, 4.1, mudMat, 0.018, 1.7 + idx * 2.1);
+      addTerrainDirtDisc(mp.x, mp.z, 2.5, puddleMat, 0.032, 3.1 + idx * 1.9);
+    });
 
     const easterEggAnchors: Array<[number, number]> = [
       [-456, -118], // Bigfoot
@@ -4406,27 +4855,37 @@ export class FreeRoamWorld {
       [-368, 188], // Kuntilanak
     ];
     for (const [ex, ez] of easterEggAnchors) {
-      this.groundDirtTransforms.push({
-        x: ex,
-        y: getForestTerrainY(ex, ez) + 0.02,
-        z: ez,
-        rotY: 0.3,
-        scale: 3.2,
-        scaleY: 10,
-      });
+      addTerrainDirtDisc(ex, ez, 3.2, dirtTrailMat, 0.005, 0.9);
     }
     for (const tz of [-140, 0, 130]) {
-      this.groundDirtTransforms.push({
-        x: -296,
-        y: getForestTerrainY(-296, tz) + 0.02,
-        z: tz,
-        rotY: 0,
-        scale: 1,
-        scaleX: 2.5,
-        scaleY: 10,
-        scaleZ: 4.0,
-      });
+      addTerrainDirtDisc(-296, tz, 3.0, dirtTrailMat, 0.005);
     }
+
+    // Race-only eastern park exit barriers (shown only during active Gravel Loop Club Race)
+    const barriersGrp = new THREE.Group();
+    barriersGrp.visible = false;
+    const barOrangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 });
+    const barWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const barPostGeo = new THREE.CylinderGeometry(0.08, 0.1, 1.25, 6);
+    const barRailGeo = new THREE.BoxGeometry(0.14, 0.28, 7.2);
+    for (const bz of [-140, 0, 130]) {
+      const by = getForestTerrainY(-296.5, bz);
+      const bItem = new THREE.Group();
+      bItem.position.set(-296.5, by, bz);
+      for (const sz of [-3.2, 0, 3.2]) {
+        const post = new THREE.Mesh(barPostGeo, barWhiteMat);
+        post.position.set(0, 0.62, sz);
+        bItem.add(post);
+      }
+      const railTop = new THREE.Mesh(barRailGeo, barOrangeMat);
+      railTop.position.set(0, 1.05, 0);
+      const railBot = new THREE.Mesh(barRailGeo, barWhiteMat);
+      railBot.position.set(0, 0.65, 0);
+      bItem.add(railTop, railBot);
+      barriersGrp.add(bItem);
+    }
+    this.group.add(barriersGrp);
+    this.gravelRaceBarriersGroup = barriersGrp;
     const allTrailSamples = [
       ...eastSamples,
       ...westSamples,
@@ -4440,6 +4899,7 @@ export class FreeRoamWorld {
     const isClearOfTrail = (px: number, pz: number, minD: number): boolean => {
       if (Math.abs(px - getForestRiverX(pz)) < minD + 8.5) return false;
       if (Math.abs(pz) < minD + 3.2) return false;
+      if (Math.hypot(px + 304, pz - 28) < minD + 8.5) return false;
       for (const [ex, ez] of easterEggAnchors) {
         if (Math.hypot(px - ex, pz - ez) < minD + 5.5) return false;
       }
@@ -5253,7 +5713,10 @@ export class FreeRoamWorld {
 
       grp.add(rLens, yLens, gLens);
       this.group.add(grp);
-      this.trafficLights.push({ rMat, yMat, gMat, phase: idx * 2.4 });
+      const axis: 'x' | 'z' = Math.abs(Math.sin(rotY)) > 0.5 ? 'x' : 'z';
+      const ix = Math.round(px / 280) * 280;
+      const iz = pz > 150 ? 260 : 0;
+      this.trafficLights.push({ x: ix, z: iz, axis, rMat, yMat, gMat, phase: idx * 2.4 });
     });
 
     buildInstancedPolyModel(POLY_UTILITIES.trafficLight, tlTransforms, this.group);
@@ -5312,12 +5775,12 @@ export class FreeRoamWorld {
     addBench(-44, 0.04, -35, Math.PI);
     addBench(-44, 0.04, -53, 0);
 
-    // 4. Hutan Kota Gravel Park Rest Spots
+    // 4. Hutan Kota Gravel Park Rest Spots (safely off-trail)
     for (const [bx, bz, rotY] of [
-      [-322, -62, -Math.PI * 0.5],
-      [-322, 42, -Math.PI * 0.5],
-      [-435, -18, Math.PI * 0.5],
-      [-435, 108, Math.PI * 0.5],
+      [-314, -62, -Math.PI * 0.5],
+      [-314, 48, -Math.PI * 0.5],
+      [-428, -18, -Math.PI * 0.5],
+      [-428, 108, -Math.PI * 0.5],
     ] as const) {
       addBench(bx, getForestTerrainY(bx, bz), bz, rotY);
     }
@@ -5653,9 +6116,21 @@ export class FreeRoamWorld {
   }
 
   private buildRoamingPleton(): void {
-    const specs = [
-      { id: 91, name: 'CAPTAIN ANOMALI', z: 120, isAnomalyVest: true, jerseyColor: '#111927', accentColor: '#c83e37' },
-      { id: 92, name: 'DOMESTIQUE BEKASI', z: 124, isAnomaly: true, jerseyColor: '#c83e37', accentColor: '#ffffff' },
+    const specs: Array<{
+      id: number;
+      name: string;
+      z: number;
+      x?: number;
+      route: 'ahmad' | 'kalimalang' | 'west';
+      isAnomaly?: boolean;
+      isAnomalyVest?: boolean;
+      jerseyColor: string;
+      accentColor: string;
+    }> = [
+      { id: 91, name: 'CAPTAIN ANOMALI', z: 120, route: 'ahmad', isAnomalyVest: true, jerseyColor: '#111927', accentColor: '#c83e37' },
+      { id: 92, name: 'DOMESTIQUE BEKASI', z: 124, route: 'ahmad', isAnomaly: true, jerseyColor: '#c83e37', accentColor: '#ffffff' },
+      { id: 93, name: 'KAKAK KALIMALANG', z: 267.5, x: -60, route: 'kalimalang', jerseyColor: '#0284c7', accentColor: '#bae6fd' },
+      { id: 94, name: 'GOWES BARAT', z: -40, x: -286.4, route: 'west', jerseyColor: '#16a34a', accentColor: '#fef08a' },
     ];
     for (const sp of specs) {
       const state: RacerState = {
@@ -5708,16 +6183,19 @@ export class FreeRoamWorld {
       this.roamingPleton.push({
         state,
         mesh,
-        x: -6.4,
+        x: sp.x ?? -6.4,
         z: sp.z,
-        yaw: Math.PI,
+        yaw: sp.route === 'kalimalang' ? Math.PI * 0.5 : Math.PI,
         leg: 0,
+        waveTimer: 0,
+        route: sp.route,
       });
     }
   }
 
   setTimeOfDay(tod: TimeOfDay): void {
     const isNight = tod === 'malam';
+    this.isNightMode = isNight;
     const isEvening = tod === 'sore';
     if (this.lampPoolsInst) {
       this.lampPoolsInst.visible = isNight || isEvening;
@@ -6339,7 +6817,26 @@ export class FreeRoamWorld {
         reacted++;
       }
     }
+    for (const rp of this.roamingPleton) {
+      if (Math.hypot(rp.x - px, rp.z - pz) < 22) {
+        rp.waveTimer = 1.6;
+        reacted++;
+      }
+    }
     return { reacted, telolet };
+  }
+
+  private getIntersectionSignal(ix: number, iz: number, axis: 'x' | 'z', elapsed: number): 'green' | 'yellow' | 'red' {
+    const phaseOffset = (Math.abs(ix) + Math.abs(iz)) * 0.013;
+    const cycle = (elapsed + phaseOffset) % 14.0;
+    if (axis === 'z') {
+      if (cycle < 6.0) return 'green';
+      if (cycle < 7.2) return 'yellow';
+      return 'red';
+    }
+    if (cycle < 7.2) return 'red';
+    if (cycle < 13.0) return 'green';
+    return 'yellow';
   }
 
   update(
@@ -6348,8 +6845,10 @@ export class FreeRoamWorld {
     viewX = 0,
     viewZ = 0,
     cullDist = 120,
-    excludePos?: THREE.Vector3
+    excludePos?: THREE.Vector3,
+    onTrafficHorn?: () => void
   ): void {
+    if (this.trafficHornCooldown > 0) this.trafficHornCooldown = Math.max(0, this.trafficHornCooldown - dt);
     const cullSq = cullDist * cullDist;
     const midSq = 45 * 45;
 
@@ -6359,12 +6858,12 @@ export class FreeRoamWorld {
       this.pyramidLedMats[k].color.setHSL(hue, 0.85, 0.58);
     }
 
-    // Animated Traffic Lights
+    // Animated Traffic Lights (synchronized N/S vs E/W)
     for (const tl of this.trafficLights) {
-      const cycle = (elapsed + tl.phase) % 12.5;
-      tl.gMat.color.setHex(cycle < 6.0 ? 0x22c55e : 0x112a1a);
-      tl.yMat.color.setHex(cycle >= 6.0 && cycle < 7.5 ? 0xfacc15 : 0x332908);
-      tl.rMat.color.setHex(cycle >= 7.5 ? 0xef4444 : 0x381010);
+      const sig = this.getIntersectionSignal(tl.x, tl.z, tl.axis, elapsed);
+      tl.gMat.color.setHex(sig === 'green' ? 0x22c55e : 0x112a1a);
+      tl.yMat.color.setHex(sig === 'yellow' ? 0xfacc15 : 0x332908);
+      tl.rMat.color.setHex(sig === 'red' ? 0xef4444 : 0x381010);
     }
 
     // Elevated LRT Jabodebek trains
@@ -6539,13 +7038,54 @@ export class FreeRoamWorld {
         }
       }
 
+      const onFly = Math.abs(v.fixedCoord - FLYOVER_X) < 10 && v.axis === 'z';
+      if (!onFly && desiredSpeed > 0.5) {
+        const stopCoords = v.axis === 'z' ? [0, 260] : [-280, 0, 280];
+        for (const sc of stopCoords) {
+          const distAhead = (sc - v.pos) * v.dir;
+          if (distAhead > 12.5 && distAhead < 25.0) {
+            const ix = v.axis === 'z' ? Math.round(v.fixedCoord / 280) * 280 : sc;
+            const iz = v.axis === 'z' ? sc : Math.abs(v.fixedCoord - 260) < 20 ? 260 : 0;
+            const sig = this.getIntersectionSignal(ix, iz, v.axis, elapsed);
+            if (sig !== 'green') {
+              desiredSpeed = 0;
+              break;
+            }
+          }
+        }
+      }
+
+      if (desiredSpeed > 0.5) {
+        for (const other of this.vehicles) {
+          if (other.id === v.id || other.axis !== v.axis || other.dir !== v.dir) continue;
+          if (Math.abs(other.fixedCoord - v.fixedCoord) > 2.2) continue;
+          const distAhead = (other.pos - v.pos) * v.dir;
+          if (distAhead > 0 && distAhead < v.halfL + other.halfL + 5.5) {
+            desiredSpeed = Math.min(desiredSpeed, Math.max(0, other.speed * 0.8));
+            break;
+          }
+        }
+      }
+
+      if (excludePos && desiredSpeed > 0.5 && !onFly) {
+        const pxAxis = v.axis === 'x' ? excludePos.x : excludePos.z;
+        const pxCross = v.axis === 'x' ? excludePos.z : excludePos.x;
+        const distAhead = (pxAxis - v.pos) * v.dir;
+        if (distAhead > v.halfL && distAhead < v.halfL + 6.5 && Math.abs(pxCross - (v.fixedCoord + v.latShift)) < v.halfW + 1.1) {
+          desiredSpeed = 0;
+          if (this.trafficHornCooldown <= 0) {
+            this.trafficHornCooldown = 3.5;
+            onTrafficHorn?.();
+          }
+        }
+      }
+
       v.speed += (desiredSpeed - v.speed) * Math.min(1, 3.0 * dt);
       v.pos += v.dir * v.speed * dt;
       if (v.pos > v.maxPos) v.pos = v.minPos;
       if (v.pos < v.minPos) v.pos = v.maxPos;
       v.wheelAngle += (v.speed / 0.3) * dt;
 
-      const onFly = Math.abs(v.fixedCoord - FLYOVER_X) < 10 && v.axis === 'z';
       const vy = onFly ? getFlyoverHeight(v.pos) + 0.06 : 0.05;
       const latShift = v.dodgeOffset + emakSwerve;
       v.latShift = latShift;
@@ -6593,16 +7133,48 @@ export class FreeRoamWorld {
       }
     }
     for (const rp of this.roamingPleton) {
-      if (rp.leg === 0) {
-        rp.x = -6.4;
-        rp.z -= rp.state.speed * dt;
-        rp.yaw = Math.PI;
-        if (rp.z <= -215) rp.leg = 1;
+      if (rp.waveTimer && rp.waveTimer > 0) {
+        rp.waveTimer = Math.max(0, rp.waveTimer - dt);
+        rp.state.celebrating = rp.waveTimer > 0;
       } else {
-        rp.x = 6.4;
-        rp.z += rp.state.speed * dt;
-        rp.yaw = 0;
-        if (rp.z >= 225) rp.leg = 0;
+        rp.state.celebrating = false;
+      }
+      if (rp.route === 'kalimalang') {
+        if (rp.leg === 0) {
+          rp.z = 267.5;
+          rp.x += rp.state.speed * dt;
+          rp.yaw = Math.PI * 0.5;
+          if (rp.x >= 250) rp.leg = 1;
+        } else {
+          rp.z = 252.5;
+          rp.x -= rp.state.speed * dt;
+          rp.yaw = -Math.PI * 0.5;
+          if (rp.x <= -250) rp.leg = 0;
+        }
+      } else if (rp.route === 'west') {
+        if (rp.leg === 0) {
+          rp.x = -286.4;
+          rp.z -= rp.state.speed * dt;
+          rp.yaw = Math.PI;
+          if (rp.z <= -240) rp.leg = 1;
+        } else {
+          rp.x = -273.6;
+          rp.z += rp.state.speed * dt;
+          rp.yaw = 0;
+          if (rp.z >= 230) rp.leg = 0;
+        }
+      } else {
+        if (rp.leg === 0) {
+          rp.x = -6.4;
+          rp.z -= rp.state.speed * dt;
+          rp.yaw = Math.PI;
+          if (rp.z <= -215) rp.leg = 1;
+        } else {
+          rp.x = 6.4;
+          rp.z += rp.state.speed * dt;
+          rp.yaw = 0;
+          if (rp.z >= 225) rp.leg = 0;
+        }
       }
       rp.state.wheelAngle += (rp.state.speed / 0.42) * dt;
       rp.state.pedalPhase += 7.2 * dt;
@@ -6801,6 +7373,38 @@ const MINI_MISSIONS: MiniMissionSpec[] = [
     targetCount: 1,
     timeLimitSec: 48,
   },
+  {
+    id: 'misi-antar-paket',
+    title: 'Antar Paket Berantai',
+    desc: 'Kopdes ke RSUD Bekasi',
+    kind: 'goto',
+    targetX: -206,
+    targetZ: -115,
+    waypoint2: { x: -195, z: -242 },
+    targetCount: 2,
+    timeLimitSec: 58,
+  },
+  {
+    id: 'misi-gravel-clean',
+    title: 'Gravel Tanpa Jatuh',
+    desc: 'Tembus Hutan Kota tanpa jatuh',
+    kind: 'goto',
+    targetX: -380,
+    targetZ: -215,
+    noCrash: true,
+    targetCount: 1,
+    timeLimitSec: 52,
+  },
+  {
+    id: 'misi-nearmiss-kota',
+    title: 'Slalom Lalu Lintas Bekasi',
+    desc: 'Lakukan 4x salip tipis',
+    kind: 'nearmiss',
+    targetX: 0,
+    targetZ: 0,
+    targetCount: 4,
+    timeLimitSec: 50,
+  },
 ];
 
 export type MountAnimState = 'none' | 'dismounting' | 'approaching' | 'lifting' | 'mounting' | 'crashing';
@@ -6820,7 +7424,6 @@ export class FreeRoamSimulation {
   bikeFallAngle = 0;
   crashProgress = 0;
   liftProgress = 0;
-  private crashBikeSlideSpeed = 0;
   private dismountTargetX = 0;
   private dismountTargetZ = 0;
   private mountStartX = 0;
@@ -6849,6 +7452,9 @@ export class FreeRoamSimulation {
   activeMission: MiniMissionSpec | null = null;
   missionTimer = 0;
   missionProgress = 0;
+  private missionStage = 0;
+  isOnline = false;
+  activeClubRace: ActiveClubRaceState | null = null;
   secretTurbo = false;
   ownedBoatTicket: BoatKind | null = null;
   activeBoat: BoatKind | null = null;
@@ -6967,7 +7573,6 @@ export class FreeRoamSimulation {
     this.bikeFallAngle = 0;
     this.crashProgress = 0;
     this.liftProgress = 0;
-    this.crashBikeSlideSpeed = 0;
     this.approachTimer = 0;
     this.bikeX = 0;
     this.bikeY = 0;
@@ -6994,7 +7599,17 @@ export class FreeRoamSimulation {
     this.activeMission = null;
     this.missionTimer = 0;
     this.missionProgress = 0;
+    this.missionStage = 0;
     this.missionIndex = 0;
+    if (this.activeClubRace) {
+      for (const ai of this.activeClubRace.aiRacers) {
+        ai.mesh.dispose();
+      }
+      this.activeClubRace = null;
+    }
+    world?.setOfflineClubHubsVisible(!this.isOnline);
+    world?.setGravelRaceBarriersVisible(false);
+    world?.updateClubCheckpointVisuals(null, null, null);
     this.secretTurbo = false;
     this.kuntilanakScareCooldown = 0;
     this.ownedBoatTicket = null;
@@ -7072,6 +7687,18 @@ export class FreeRoamSimulation {
   getActivePrompt(world: FreeRoamWorld): InteractPrompt | null {
     if (this.activeBoat) return null;
     if (!this.onFoot && Math.abs(this.player.speed) > 4.5) return null;
+
+    if (!this.isOnline && !this.activeClubRace) {
+      for (const hub of world.clubRaceHubs) {
+        if (Math.hypot(this.x - hub.x, this.z - hub.z) <= hub.radius) {
+          return {
+            kind: 'club_race',
+            text: t(hub.kind === 'bekasi_loop' ? 'prompt_club_bekasi' : 'prompt_club_gravel'),
+            targetName: hub.kind,
+          };
+        }
+      }
+    }
 
     if (
       world.ticketBoothSpot &&
@@ -7152,6 +7779,12 @@ export class FreeRoamSimulation {
       return true;
     }
 
+    if (prompt.kind === 'club_race') {
+      const kind = prompt.targetName as ClubRaceKind;
+      this.startClubRace(kind, world, callbacks);
+      return true;
+    }
+
     if (prompt.kind === 'ticket') {
       callbacks.onOpenTicketBooth?.();
       return true;
@@ -7192,6 +7825,7 @@ export class FreeRoamSimulation {
       this.activeMission = m;
       this.missionTimer = m.timeLimitSec;
       this.missionProgress = 0;
+      this.missionStage = 0;
       callbacks.onMissionStart(m);
       return true;
     }
@@ -7213,9 +7847,16 @@ export class FreeRoamSimulation {
     let label = '';
     let kind: CompassTarget['kind'] = 'spot';
 
-    if (this.activeMission) {
-      tx = this.activeMission.targetX;
-      tz = this.activeMission.targetZ;
+    if (this.activeClubRace) {
+      const cp = this.activeClubRace.waypoints[this.activeClubRace.checkpointIdx];
+      tx = cp.x;
+      tz = cp.z;
+      label = t(this.activeClubRace.kind === 'bekasi_loop' ? 'club_bekasi_short' : 'club_gravel_short');
+      kind = 'club_race';
+    } else if (this.activeMission) {
+      const useWp2 = this.activeMission.waypoint2 && this.missionStage === 1;
+      tx = useWp2 ? this.activeMission.waypoint2!.x : this.activeMission.targetX;
+      tz = useWp2 ? this.activeMission.waypoint2!.z : this.activeMission.targetZ;
       label = localizeMission(this.activeMission.id).title;
       kind = 'mission';
     } else if (this.ownedBoatTicket && !this.activeBoat && world.boatBoardSpot) {
@@ -7357,7 +7998,7 @@ export class FreeRoamSimulation {
     }
   }
 
-  private triggerCrash(callbacks: FreeRoamCallbacks, impactSpeed: number): void {
+  private triggerCrash(callbacks: FreeRoamCallbacks, _impactSpeed: number): void {
     const r = this.player;
     this.bikeX = this.x;
     this.bikeY = this.y;
@@ -7368,7 +8009,12 @@ export class FreeRoamSimulation {
     this.bikeFallAngle = 0;
     this.mountState = 'crashing';
     this.crashProgress = 0;
-    this.crashBikeSlideSpeed = Math.min(4.8, impactSpeed * 0.28);
+
+    if (this.activeMission?.noCrash) {
+      const failed = this.activeMission;
+      this.activeMission = null;
+      callbacks.onMissionFail(failed);
+    }
 
     r.speed = 0;
     r.lean = 0;
@@ -7407,6 +8053,25 @@ export class FreeRoamSimulation {
         hit = true;
         normalX = nx;
         normalZ = nz;
+      }
+    }
+    for (const hub of world.clubRaceHubs) {
+      if (!hub.group.visible) continue;
+      for (const c of hub.colliders) {
+        const dx = this.x - c.x;
+        const dz = this.z - c.z;
+        const dist = Math.hypot(dx, dz);
+        const minR = c.r + playerR;
+        if (dist < minR && dist > 1e-4) {
+          const nx = dx / dist;
+          const nz = dz / dist;
+          this.x = c.x + nx * minR;
+          this.z = c.z + nz * minR;
+          r.speed *= 0.92;
+          hit = true;
+          normalX = nx;
+          normalZ = nz;
+        }
       }
     }
     for (const box of world.aabbs) {
@@ -7493,19 +8158,17 @@ export class FreeRoamSimulation {
       }
     }
 
+    if (this.activeClubRace) {
+      this.stepClubRace(dt, world, callbacks);
+      if (this.activeClubRace && this.activeClubRace.countdownSec > 0) {
+        r.speed = 0;
+        r.lean = 0;
+        return;
+      }
+    }
+
     if (this.mountState === 'crashing') {
       this.crashProgress = Math.min(1, this.crashProgress + dt / 1.95);
-      if (this.crashBikeSlideSpeed > 0.02) {
-        this.bikeX += Math.sin(this.bikeYaw) * this.crashBikeSlideSpeed * dt;
-        this.bikeZ += Math.cos(this.bikeYaw) * this.crashBikeSlideSpeed * dt;
-        this.crashBikeSlideSpeed *= Math.exp(-7 * dt);
-        if (this.bikeOnFlyover) {
-          this.bikeX = THREE.MathUtils.clamp(this.bikeX, FLYOVER_X - 6.1, FLYOVER_X + 6.1);
-        } else {
-          this.bikeX = THREE.MathUtils.clamp(this.bikeX, -468, 375);
-          this.bikeZ = THREE.MathUtils.clamp(this.bikeZ, -345, 355);
-        }
-      }
       const ft = THREE.MathUtils.smoothstep(this.crashProgress, 0.0, 0.26);
       const bounce =
         this.crashProgress > 0.26 && this.crashProgress < 0.38
@@ -7515,8 +8178,8 @@ export class FreeRoamSimulation {
 
       const sinB = Math.sin(this.bikeYaw);
       const cosB = Math.cos(this.bikeYaw);
-      const recX = this.bikeX + cosB * 1.25 + sinB * 2.25;
-      const recZ = this.bikeZ - sinB * 1.25 + cosB * 2.25;
+      const recX = this.bikeX + cosB * 1.65 - sinB * 0.05;
+      const recZ = this.bikeZ - sinB * 1.65 - cosB * 0.05;
       const camT = THREE.MathUtils.smoothstep(this.crashProgress, 0.0, 0.56);
       this.x = THREE.MathUtils.lerp(this.bikeX, recX, camT);
       this.z = THREE.MathUtils.lerp(this.bikeZ, recZ, camT);
@@ -8182,6 +8845,10 @@ export class FreeRoamSimulation {
     if (!this.onFlyover) {
       worldCol = this.resolveWorldCollisions(world, this.onFoot ? 0.55 : 0.85);
     }
+    if (this.activeClubRace?.kind === 'gravel_loop') {
+      this.x = THREE.MathUtils.clamp(this.x, -467, -297.2);
+      this.z = THREE.MathUtils.clamp(this.z, -260, 240);
+    }
 
     if (onPier) {
       this.y = 0.24;
@@ -8288,6 +8955,9 @@ export class FreeRoamSimulation {
       ) {
         v.closeCallCooldown = 2.6;
         this.stats.nearMisses++;
+        if (this.activeMission?.kind === 'nearmiss') {
+          this.missionProgress++;
+        }
         const missKind = v.variant === 'emak' ? 'emak' : v.kind;
         this.addCombo(missKind === 'emak' ? t('combo_emak') : t('combo_near_miss'), 0.14, 0.85, callbacks);
         callbacks.onNearMiss(missKind, this.comboCount);
@@ -8369,9 +9039,10 @@ export class FreeRoamSimulation {
 
     // Forest Easter Eggs (Bigfoot, Pocong, Kuntilanak)
     if (isInForest(this.x, this.z)) {
+      const eggDetectDist = world.isNightMode ? 28 : 20;
       for (const eg of world.easterEggs) {
         const dist = Math.hypot(this.x - eg.x, this.z - eg.z);
-        if (eg.cooldown <= 0 && dist < 20) {
+        if (eg.cooldown <= 0 && dist < eggDetectDist) {
           eg.cooldown = 16.0;
           eg.alertTimer = 4.5;
           const firstTime = !eg.discovered;
@@ -8459,16 +9130,40 @@ export class FreeRoamSimulation {
     // Active Mini-Mission Timer & Completion
     if (this.activeMission) {
       this.missionTimer -= dt;
-      if (
-        this.activeMission.kind === 'goto' &&
-        Math.hypot(this.x - this.activeMission.targetX, this.z - this.activeMission.targetZ) < 15.0
-      ) {
-        const done = this.activeMission;
-        this.activeMission = null;
-        this.stats.missionsDone = (this.stats.missionsDone ?? 0) + 1;
-        r.stamina = 1.0;
-        r.boostTimer = Math.max(r.boostTimer, 2.2);
-        callbacks.onMissionComplete(done);
+      if (this.activeMission.kind === 'nearmiss') {
+        if (this.missionProgress >= this.activeMission.targetCount) {
+          const done = this.activeMission;
+          this.activeMission = null;
+          this.stats.missionsDone = (this.stats.missionsDone ?? 0) + 1;
+          r.stamina = 1.0;
+          r.boostTimer = Math.max(r.boostTimer, 2.2);
+          callbacks.onMissionComplete(done);
+        } else if (this.missionTimer <= 0) {
+          const failed = this.activeMission;
+          this.activeMission = null;
+          callbacks.onMissionFail(failed);
+        }
+      } else if (this.activeMission.kind === 'goto') {
+        const useWp2 = this.activeMission.waypoint2 && this.missionStage === 1;
+        const tx = useWp2 ? this.activeMission.waypoint2!.x : this.activeMission.targetX;
+        const tz = useWp2 ? this.activeMission.waypoint2!.z : this.activeMission.targetZ;
+        if (Math.hypot(this.x - tx, this.z - tz) < 15.0) {
+          if (this.activeMission.waypoint2 && this.missionStage === 0) {
+            this.missionStage = 1;
+            this.missionProgress = 1;
+          } else {
+            const done = this.activeMission;
+            this.activeMission = null;
+            this.stats.missionsDone = (this.stats.missionsDone ?? 0) + 1;
+            r.stamina = 1.0;
+            r.boostTimer = Math.max(r.boostTimer, 2.2);
+            callbacks.onMissionComplete(done);
+          }
+        } else if (this.missionTimer <= 0) {
+          const failed = this.activeMission;
+          this.activeMission = null;
+          callbacks.onMissionFail(failed);
+        }
       } else if (this.missionTimer <= 0) {
         const failed = this.activeMission;
         this.activeMission = null;
@@ -8512,5 +9207,264 @@ export class FreeRoamSimulation {
       const pedalRate = Math.min(11.5, Math.max(2.0, Math.abs(r.speed) * 0.52 * cadenceMult * climbCadence));
       r.pedalPhase += pedalRate * dt;
     }
+  }
+
+  startClubRace(kind: ClubRaceKind, world: FreeRoamWorld, callbacks: FreeRoamCallbacks): void {
+    if (this.isOnline || this.activeClubRace) return;
+    const rawPts = kind === 'bekasi_loop' ? world.bekasiLoopPoints : world.gravelLoopPoints;
+    if (rawPts.length < 6) return;
+
+    this.activeMission = null;
+    this.activeSegment = null;
+    this.activeBoat = null;
+    this.ownedBoatTicket = null;
+    this.onFoot = false;
+    this.bikeFallen = false;
+    this.bikeFallAngle = 0;
+    this.mountState = 'none';
+    this.onFlyover = false;
+
+    const totalLaps: 1 | 2 = kind === 'bekasi_loop' ? 1 : 2;
+    const curve = new THREE.CatmullRomCurve3(rawPts, true, 'catmullrom', 0.45);
+    const curveLen = curve.getLength();
+    const cpCount = kind === 'bekasi_loop' ? 20 : 16;
+    const waypoints: THREE.Vector3[] = [];
+    for (let i = 0; i < cpCount; i++) {
+      const p = curve.getPointAt(i / cpCount);
+      const y = kind === 'gravel_loop' ? (isOnForestBridge(p.x, p.z) ? getForestBridgeY(p.x, p.z) : getForestTerrainY(p.x, p.z)) : 0.05;
+      waypoints.push(new THREE.Vector3(p.x, y, p.z));
+    }
+
+    const startPt = waypoints[0];
+    const nextPt = waypoints[1];
+    const startYaw = Math.atan2(nextPt.x - startPt.x, nextPt.z - startPt.z);
+    this.x = startPt.x;
+    this.z = startPt.z;
+    this.y = startPt.y;
+    this.yaw = startYaw;
+    this.player.speed = 0;
+    this.player.stamina = 1.0;
+
+    world.setOfflineClubHubsVisible(false);
+    world.setGravelRaceBarriersVisible(kind === 'gravel_loop');
+
+    const rivalSpecs: Array<{ name: string; isLeader: boolean; bike: BikeType; cyclist: CyclistId; pace: number }> =
+      kind === 'bekasi_loop'
+        ? [
+            { name: 'Bang Rey', isLeader: true, bike: 'roadbike', cyclist: 'cyclist-1', pace: 16.4 },
+            { name: 'Vino', isLeader: false, bike: 'fixie', cyclist: 'cyclist-2', pace: 15.6 },
+            { name: 'Nadia', isLeader: false, bike: 'roadbike', cyclist: 'cyclist-female-1', pace: 15.1 },
+            { name: 'Bima', isLeader: false, bike: 'fixie', cyclist: 'cyclist-3', pace: 14.5 },
+            { name: 'Sinta', isLeader: false, bike: 'seli', cyclist: 'cyclist-female-2', pace: 13.8 },
+          ]
+        : [
+            { name: 'Mbak Nisa', isLeader: true, bike: 'gravel', cyclist: 'cyclist-female-2', pace: 13.6 },
+            { name: 'Dimas', isLeader: false, bike: 'mtb', cyclist: 'cyclist-3', pace: 13.0 },
+            { name: 'Clara', isLeader: false, bike: 'mtb', cyclist: 'cyclist-female-3', pace: 12.4 },
+            { name: 'Fajar', isLeader: false, bike: 'gravel', cyclist: 'cyclist-4', pace: 11.8 },
+          ];
+
+    const aiRacers = rivalSpecs.map((sp, idx) => {
+      const state: RacerState = {
+        id: 400 + idx,
+        name: sp.name,
+        isPlayer: false,
+        bikeType: sp.bike,
+        cyclistId: sp.cyclist,
+        jerseyColor: sp.isLeader ? '#f59e0b' : '#2563eb',
+        accentColor: '#ffffff',
+        totalS: 0,
+        lat: 0,
+        latVel: 0,
+        steerAngle: 0,
+        speed: 0,
+        stamina: 1,
+        lean: 0,
+        sprinting: false,
+        coasting: false,
+        drafting: false,
+        draftTargetId: -1,
+        boostTimer: 0,
+        wobbleTimer: 0,
+        pedalPhase: idx * 0.7,
+        wheelAngle: 0,
+        hopY: 0,
+        hopVel: 0,
+        hopPitch: 0,
+        hopCooldown: 0,
+        shortcutId: -1,
+        shortcutS: 0,
+        shortcutLat: 0,
+        surfaceY: 0,
+        bellCooldown: 0,
+        wheelieAngle: 0,
+        wheelieHoldTimer: 0,
+        skidAngle: 0,
+        skidding: false,
+        celebrating: false,
+        finished: false,
+        finishTime: 0,
+        targetLat: 0,
+        aiBasePace: sp.pace,
+        aiLaneTimer: 0,
+        aiSkill: sp.isLeader ? 0.96 : 0.82,
+        rank: idx + 1,
+      };
+      const mesh = new CyclistMesh(world.group, state);
+      const latOff = (idx % 2 === 0 ? -1 : 1) * (1.2 + Math.floor(idx / 2) * 0.8);
+      const s = Math.max(0.5, curveLen - (idx + 1) * 2.2);
+      const pos = curve.getPointAt((s % curveLen) / curveLen);
+      const tan = curve.getTangentAt((s % curveLen) / curveLen);
+      const py = kind === 'gravel_loop' ? (isOnForestBridge(pos.x, pos.z) ? getForestBridgeY(pos.x, pos.z) : getForestTerrainY(pos.x, pos.z)) : 0.05;
+      mesh.updateWorld(state, new THREE.Vector3(pos.x - tan.z * latOff, py, pos.z + tan.x * latOff), Math.atan2(tan.x, tan.z), 0);
+      return {
+        name: sp.name,
+        isLeader: sp.isLeader,
+        bikeType: sp.bike,
+        cyclistId: sp.cyclist,
+        mesh,
+        state,
+        s: -(idx + 1) * 2.2,
+        latOff,
+        baseSpeed: sp.pace,
+        lap: 1,
+        finished: false,
+        finishTime: 0,
+      };
+    });
+
+    this.activeClubRace = {
+      kind,
+      totalLaps,
+      lap: 1,
+      checkpointIdx: 1,
+      waypoints,
+      curve,
+      curveLen,
+      aiRacers,
+      elapsedSec: 0,
+      countdownSec: 3.0,
+      lastCountdownNum: 4,
+      playerRank: 1,
+      totalRacers: aiRacers.length + 1,
+      playerProgress: 0,
+    };
+
+    const cp = waypoints[1];
+    const cpNext = waypoints[2];
+    world.updateClubCheckpointVisuals(cp, cpNext, cpNext);
+    callbacks.onClubRaceStart?.(kind, totalLaps, aiRacers.length);
+  }
+
+  cancelClubRace(world: FreeRoamWorld, callbacks: FreeRoamCallbacks): void {
+    if (!this.activeClubRace) return;
+    for (const ai of this.activeClubRace.aiRacers) {
+      ai.mesh.dispose();
+    }
+    this.activeClubRace = null;
+    world.setOfflineClubHubsVisible(!this.isOnline);
+    world.setGravelRaceBarriersVisible(false);
+    world.updateClubCheckpointVisuals(null, null, null);
+    callbacks.onClubRaceCountdown?.(null);
+    callbacks.onClubRaceCancel?.();
+  }
+
+  private stepClubRace(dt: number, world: FreeRoamWorld, callbacks: FreeRoamCallbacks): void {
+    const race = this.activeClubRace;
+    if (!race) return;
+
+    if (race.countdownSec > 0) {
+      race.countdownSec = Math.max(0, race.countdownSec - dt);
+      const ceilNum = Math.ceil(race.countdownSec);
+      if (ceilNum !== race.lastCountdownNum) {
+        race.lastCountdownNum = ceilNum;
+        callbacks.onClubRaceCountdown?.(ceilNum > 0 ? String(ceilNum) : 'GO!');
+      }
+      if (race.countdownSec <= 0) {
+        setTimeout(() => callbacks.onClubRaceCountdown?.(null), 650);
+      }
+      return;
+    }
+
+    race.elapsedSec += dt;
+
+    // Advance AI racers along loop curve
+    for (const ai of race.aiRacers) {
+      if (!ai.finished) {
+        const targetSpd = ai.baseSpeed + Math.sin(race.elapsedSec * 0.7 + ai.state.id) * 0.9;
+        ai.state.speed += (targetSpd - ai.state.speed) * Math.min(1, 2.5 * dt);
+        ai.s += ai.state.speed * dt;
+        if (ai.s >= race.curveLen * race.totalLaps) {
+          ai.finished = true;
+          ai.finishTime = race.elapsedSec;
+        }
+      } else {
+        ai.state.speed *= Math.exp(-2 * dt);
+      }
+      const wrappedS = ((ai.s % race.curveLen) + race.curveLen) % race.curveLen;
+      const u = wrappedS / race.curveLen;
+      const pos = race.curve.getPointAt(u);
+      const tan = race.curve.getTangentAt(u);
+      const wx = pos.x - tan.z * ai.latOff;
+      const wz = pos.z + tan.x * ai.latOff;
+      const wy =
+        race.kind === 'gravel_loop'
+          ? isOnForestBridge(wx, wz)
+            ? getForestBridgeY(wx, wz)
+            : getForestTerrainY(wx, wz)
+          : 0.05;
+      ai.state.wheelAngle += (ai.state.speed / 0.42) * dt;
+      ai.state.pedalPhase += Math.min(10, Math.max(2, ai.state.speed * 0.5)) * dt;
+      ai.mesh.updateWorld(ai.state, new THREE.Vector3(wx, wy, wz), Math.atan2(tan.x, tan.z), 0);
+    }
+
+    // Check player checkpoint crossing
+    const cp = race.waypoints[race.checkpointIdx];
+    const hitRadius = race.kind === 'bekasi_loop' ? 12.5 : 9.5;
+    if (Math.hypot(this.x - cp.x, this.z - cp.z) <= hitRadius) {
+      race.checkpointIdx++;
+      if (race.checkpointIdx >= race.waypoints.length) {
+        race.checkpointIdx = 0;
+        race.lap++;
+        if (race.lap > race.totalLaps) {
+          const finishTime = race.elapsedSec;
+          const rank = 1 + race.aiRacers.filter((a) => a.finished).length;
+          const total = race.totalRacers;
+          const pbKey = race.kind === 'bekasi_loop' ? 'tibatiba_club_bekasi_pb' : 'tibatiba_club_gravel_pb';
+          let isPb = false;
+          try {
+            const prev = Number(localStorage.getItem(pbKey) || '0');
+            if (!prev || finishTime < prev) {
+              localStorage.setItem(pbKey, finishTime.toFixed(2));
+              isPb = true;
+            }
+          } catch {
+            // ignore
+          }
+          for (const ai of race.aiRacers) {
+            ai.mesh.dispose();
+          }
+          this.activeClubRace = null;
+          world.setOfflineClubHubsVisible(!this.isOnline);
+          world.setGravelRaceBarriersVisible(false);
+          world.updateClubCheckpointVisuals(null, null, null);
+          this.player.boostTimer = Math.max(this.player.boostTimer, 2.0);
+          callbacks.onClubRaceFinish?.(race.kind, rank, total, finishTime, isPb);
+          return;
+        }
+        callbacks.onClubRaceLap?.(race.lap, race.totalLaps);
+      }
+      const nextCp = race.waypoints[race.checkpointIdx];
+      const lookCp = race.waypoints[(race.checkpointIdx + 1) % race.waypoints.length];
+      world.updateClubCheckpointVisuals(nextCp, lookCp, lookCp);
+    }
+
+    const cpRatio = race.checkpointIdx === 0 ? 1.0 : race.checkpointIdx / race.waypoints.length;
+    race.playerProgress = (race.lap - 1) * race.curveLen + cpRatio * race.curveLen;
+    let rank = 1;
+    for (const ai of race.aiRacers) {
+      if (ai.finished || ai.s > race.playerProgress) rank++;
+    }
+    race.playerRank = rank;
   }
 }
