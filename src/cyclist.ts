@@ -75,8 +75,25 @@ const HINGE_GEO = new THREE.BoxGeometry(0.11, 0.13, 0.14);
 const RACK_GEO = new THREE.BoxGeometry(0.18, 0.03, 0.44);
 const FRAME_BAG_GEO = new THREE.BoxGeometry(0.08, 0.22, 0.42);
 const ROLL_BAG_GEO = new THREE.CylinderGeometry(0.075, 0.075, 0.34, 8);
-const BEAM_GEO = new THREE.ConeGeometry(0.75, 4.0, 10, 1, true);
-BEAM_GEO.translate(0, -2.0, 0);
+function makeBeamAlphaTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = 64;
+  cv.height = 128;
+  const ctx = cv.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0.0, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(0.7, 'rgba(255,255,255,0.16)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.needsUpdate = true;
+  return tex;
+}
+const BEAM_ALPHA_TEX = makeBeamAlphaTexture();
+const BEAM_GEO = new THREE.ConeGeometry(1.15, 7.5, 14, 1, true);
+BEAM_GEO.translate(0, -3.75, 0);
 BEAM_GEO.rotateX(-Math.PI / 2);
 const DEEP_RIM_GEO = new THREE.TorusGeometry(0.34, 0.052, 8, 22);
 DEEP_RIM_GEO.rotateY(Math.PI / 2);
@@ -754,14 +771,16 @@ export class CyclistMesh {
       BEAM_GEO,
       new THREE.MeshBasicMaterial({
         color: 0xfff3c4,
+        alphaMap: BEAM_ALPHA_TEX,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.24,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
       })
     );
     this.headlightBeam.position.set(0, 0.98, 0.12);
+    this.headlightBeam.rotation.x = 0.14;
     this.headlightBeam.visible = false;
     this.ownedMaterials.push(this.headlightBeam.material as THREE.Material);
     this.frontForkPivot.add(headL, this.headlightBeam);

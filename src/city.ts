@@ -14,6 +14,23 @@ import {
 import { createCitySkyMaterial } from './shaders';
 import { createContactShadowMaterial } from './shadows';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
+import { TimeOfDay } from './types';
+
+function makeLampPoolTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = 64;
+  cv.height = 64;
+  const ctx = cv.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  grad.addColorStop(0.0, 'rgba(255,244,205,0.95)');
+  grad.addColorStop(0.45, 'rgba(255,220,145,0.45)');
+  grad.addColorStop(1.0, 'rgba(255,210,120,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.needsUpdate = true;
+  return tex;
+}
 import { TrackSample } from './types';
 
 export function buildHorizonHillsRing(
@@ -104,6 +121,7 @@ function isClearOfRaceLRT(x: number, z: number, extraRadius: number): boolean {
 export interface CityEnvironment {
   skyMat: THREE.ShaderMaterial;
   skyDome: THREE.Mesh;
+  setTimeOfDay: (tod: TimeOfDay) => void;
   update: (dt: number, elapsed: number, viewX?: number, viewZ?: number, cullDist?: number) => void;
 }
 
@@ -301,17 +319,35 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   buildInstancedPolyModel(POLY_BUILDINGS.pitGarage2, racePitGarage2, scene);
   buildInstancedPolyModel(POLY_BUILDINGS.pitGarage, racePitGarage1, scene);
 
-  // 4. Streetlamps (Daytime metallic poles along curb)
+  // 4. Streetlamps (Daytime metallic poles along curb + night emissive/light pools)
   const lampCount = 96;
   const poleGeo = new THREE.CylinderGeometry(0.11, 0.15, 7.0, 6);
   const headGeo = new THREE.BoxGeometry(0.85, 0.22, 0.4);
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x647080, roughness: 0.45, metalness: 0.4 });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, roughness: 0.3 });
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xdfe6ee,
+    roughness: 0.3,
+    emissive: new THREE.Color(0xffe4a0),
+    emissiveIntensity: 0,
+  });
+  const lampPoolGeo = new THREE.PlaneGeometry(11, 11);
+  lampPoolGeo.rotateX(-Math.PI / 2);
+  const lampPoolMat = new THREE.MeshBasicMaterial({
+    color: 0xffdf9e,
+    map: makeLampPoolTexture(),
+    transparent: true,
+    opacity: 0.30,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
 
   const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, lampCount);
   const headInst = new THREE.InstancedMesh(headGeo, headMat, lampCount);
+  const lampPoolInst = new THREE.InstancedMesh(lampPoolGeo, lampPoolMat, lampCount);
   poleInst.frustumCulled = false;
   headInst.frustumCulled = false;
+  lampPoolInst.frustumCulled = false;
+  lampPoolInst.visible = false;
 
   let lIdx = 0;
   for (let i = 0; i < 48 && lIdx < lampCount; i++) {
@@ -339,14 +375,24 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
       );
       dummy.updateMatrix();
       headInst.setMatrixAt(lIdx, dummy.matrix);
+
+      dummy.position.set(
+        lx - sample.right.x * side * 1.4,
+        ly + (onFlyover ? 0.96 : 0.06),
+        lz - sample.right.z * side * 1.4
+      );
+      dummy.updateMatrix();
+      lampPoolInst.setMatrixAt(lIdx, dummy.matrix);
       lIdx++;
     }
   }
   poleInst.count = lIdx;
   headInst.count = lIdx;
+  lampPoolInst.count = lIdx;
   poleInst.instanceMatrix.needsUpdate = true;
   headInst.instanceMatrix.needsUpdate = true;
-  scene.add(poleInst, headInst);
+  lampPoolInst.instanceMatrix.needsUpdate = true;
+  scene.add(poleInst, headInst, lampPoolInst);
 
   // 5. Lush PolyMolly Tropical Boulevard Trees + Tree Contact Shadows
   const treeCount = 86;
@@ -520,6 +566,14 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   return {
     skyMat,
     skyDome,
+    setTimeOfDay: (tod: TimeOfDay) => {
+      const isNight = tod === 'malam';
+      const isEvening = tod === 'sore';
+      headMat.emissiveIntensity = isNight ? 1.6 : isEvening ? 0.55 : 0;
+      headMat.color.setHex(isNight ? 0xffe8b0 : isEvening ? 0xffd59e : 0xdfe6ee);
+      lampPoolInst.visible = isNight || isEvening;
+      lampPoolMat.opacity = isNight ? 0.30 : 0.10;
+    },
     update: (dt: number, elapsed: number, viewX = 0, viewZ = 0, cullDist = 120) => {
       // Animate traffic lights (Green 6s -> Yellow 1.5s -> Red 5s)
       for (const tl of trafficLights) {

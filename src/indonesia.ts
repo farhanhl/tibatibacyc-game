@@ -434,23 +434,23 @@ export class WeatherController {
     roadMat.uniforms.uWetness.value = isRain ? 1.0 : 0.0;
 
     if (timeOfDay === 'malam') {
-      skyMat.uniforms.uZenith.value.set('#060a18');
-      skyMat.uniforms.uMid.value.set('#0f172a');
-      skyMat.uniforms.uHorizon.value.set('#1d2b44');
-      skyMat.uniforms.uSunColor.value.set('#8ab4f8');
+      skyMat.uniforms.uZenith.value.set('#091226');
+      skyMat.uniforms.uMid.value.set('#14223d');
+      skyMat.uniforms.uHorizon.value.set('#253b61');
+      skyMat.uniforms.uSunColor.value.set('#9dc4ff');
       skyMat.uniforms.uCloudCover.value = isRain ? 0.65 : 0.28;
       skyMat.uniforms.uNight.value = 1.0;
-      roadMat.uniforms.uSunColor.value.set('#8ab4f8');
-      hemi.color.set('#475569');
-      hemi.groundColor.set('#1e293b');
-      hemi.intensity = isRain ? 0.38 : 0.45;
-      sun.color.set('#93c5fd');
-      sun.intensity = isRain ? 0.4 : 0.55;
+      roadMat.uniforms.uSunColor.value.set('#9dc4ff');
+      hemi.color.set('#637fb0');
+      hemi.groundColor.set('#2a3750');
+      hemi.intensity = isRain ? 0.62 : 0.78;
+      sun.color.set('#a8c7fa');
+      sun.intensity = isRain ? 0.68 : 0.88;
       if (scene.fog instanceof THREE.FogExp2) {
-        scene.fog.color.set('#0b1222');
-        scene.fog.density = isRain ? 0.0012 : 0.00095;
+        scene.fog.color.set('#121c33');
+        scene.fog.density = isRain ? 0.0009 : 0.0007;
       }
-      if (bloomPass) bloomPass.strength = 0.46;
+      if (bloomPass) bloomPass.strength = 0.36;
       return;
     }
 

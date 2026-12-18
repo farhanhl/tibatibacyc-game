@@ -78,6 +78,11 @@ export class DownhillWorld {
   private propR: THREE.Object3D | null = null;
   private planePhase = 0;
 
+  private lanternBulbMat: THREE.MeshBasicMaterial | null = null;
+  private lanternPoolMat: THREE.MeshBasicMaterial | null = null;
+  private lanternPoolsInst: THREE.InstancedMesh | null = null;
+  private lanternBulbsInst: THREE.InstancedMesh | null = null;
+
   private readonly tmpSample: DownhillSample = {
     pos: new THREE.Vector3(),
     tangent: new THREE.Vector3(),
@@ -142,6 +147,7 @@ export class DownhillWorld {
     // 4. 12 New Mountain Assets + Reused Props (zero-overlap placement)
     this.buildBuildingsAndLandmarks();
     this.buildForestAndRocks();
+    this.buildNightTrailLanterns();
     this.buildWindSocksAndPlanes();
     this.buildMountainNPCsAndPhotographers();
     this.buildWildlifeAndFallingRocks();
@@ -1043,6 +1049,109 @@ export class DownhillWorld {
     return { pos: this.tmpSample.pos.clone(), yaw, walkerPos, walkerYaw };
   }
 
+  private buildNightTrailLanterns(): void {
+    const cv = document.createElement('canvas');
+    cv.width = 64;
+    cv.height = 64;
+    const ctx = cv.getContext('2d')!;
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+    grad.addColorStop(0.0, 'rgba(255,244,205,0.95)');
+    grad.addColorStop(0.45, 'rgba(255,220,145,0.45)');
+    grad.addColorStop(1.0, 'rgba(255,210,120,0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    const poolTex = new THREE.CanvasTexture(cv);
+    poolTex.needsUpdate = true;
+
+    const samples: Array<{ s: number; side: -1 | 1 }> = [];
+    const step = 32;
+    let idx = 0;
+    for (let s = 12; s <= this.track.length - 12; s += step) {
+      samples.push({ s, side: idx % 2 === 0 ? -1 : 1 });
+      idx++;
+    }
+    for (const cpS of this.track.checkpoints) {
+      samples.push({ s: cpS, side: -1 }, { s: cpS, side: 1 });
+    }
+
+    const maxCount = samples.length;
+    const poleGeo = new THREE.CylinderGeometry(0.05, 0.07, 1.8, 5);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x4b3621, roughness: 0.9 });
+    const bulbGeo = new THREE.SphereGeometry(0.18, 6, 6);
+    this.lanternBulbMat = new THREE.MeshBasicMaterial({ color: 0xffdf91 });
+    const poolGeo = new THREE.PlaneGeometry(10.5, 10.5);
+    poolGeo.rotateX(-Math.PI / 2);
+    this.lanternPoolMat = new THREE.MeshBasicMaterial({
+      color: 0xffdf9e,
+      map: poolTex,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, maxCount);
+    this.lanternBulbsInst = new THREE.InstancedMesh(bulbGeo, this.lanternBulbMat, maxCount);
+    this.lanternPoolsInst = new THREE.InstancedMesh(poolGeo, this.lanternPoolMat, maxCount);
+    this.lanternBulbsInst.visible = false;
+    this.lanternPoolsInst.visible = false;
+    poleInst.frustumCulled = false;
+    this.lanternBulbsInst.frustumCulled = false;
+    this.lanternPoolsInst.frustumCulled = false;
+
+    const dummy = new THREE.Object3D();
+    dummy.rotation.order = 'YXZ';
+    let count = 0;
+    for (const item of samples) {
+      this.track.samplePose(item.s, 0, this.tmpSample);
+      const edgeLat = item.side * (this.tmpSample.halfWidth + 0.65);
+      this.track.samplePose(item.s, edgeLat, this.tmpSampleB);
+      dummy.position.set(this.tmpSampleB.pos.x, this.tmpSampleB.pos.y + 0.88, this.tmpSampleB.pos.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      poleInst.setMatrixAt(count, dummy.matrix);
+
+      dummy.position.set(this.tmpSampleB.pos.x, this.tmpSampleB.pos.y + 1.84, this.tmpSampleB.pos.z);
+      dummy.updateMatrix();
+      this.lanternBulbsInst.setMatrixAt(count, dummy.matrix);
+
+      const poolLat = item.side * (this.tmpSample.halfWidth * 0.45);
+      this.track.samplePose(item.s, poolLat, this.tmpSampleB);
+      const yaw = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
+      dummy.position.set(this.tmpSampleB.pos.x, this.tmpSampleB.pos.y + 0.08, this.tmpSampleB.pos.z);
+      dummy.rotation.set(-Math.atan(this.tmpSample.slope), yaw, 0);
+      dummy.updateMatrix();
+      this.lanternPoolsInst.setMatrixAt(count, dummy.matrix);
+      count++;
+    }
+
+    poleInst.count = count;
+    this.lanternBulbsInst.count = count;
+    this.lanternPoolsInst.count = count;
+    poleInst.instanceMatrix.needsUpdate = true;
+    this.lanternBulbsInst.instanceMatrix.needsUpdate = true;
+    this.lanternPoolsInst.instanceMatrix.needsUpdate = true;
+    this.group.add(poleInst, this.lanternBulbsInst, this.lanternPoolsInst);
+  }
+
+  setTimeOfDay(tod: TimeOfDay): void {
+    const isNight = tod === 'malam';
+    const isEvening = tod === 'sore';
+    if (this.lanternBulbsInst) {
+      this.lanternBulbsInst.visible = isNight || isEvening;
+    }
+    if (this.lanternPoolsInst) {
+      this.lanternPoolsInst.visible = isNight || isEvening;
+    }
+    if (this.lanternPoolMat) {
+      this.lanternPoolMat.opacity = isNight ? 0.32 : 0.10;
+    }
+    if (this.lanternBulbMat) {
+      this.lanternBulbMat.color.setHex(isNight ? 0xffe49e : 0xffbe6b);
+    }
+  }
+
   applyAltitudeAtmosphere(
     elevation: number,
     weatherMode: WeatherMode,
@@ -1053,14 +1162,14 @@ export class DownhillWorld {
     const altFrac = THREE.MathUtils.clamp(elevation / 300, 0, 1);
     const baseDensity =
       timeOfDay === 'malam'
-        ? 0.00095
+        ? 0.00065
         : timeOfDay === 'sore'
           ? 0.00085
           : weatherMode === 'gerimis'
             ? 0.00115
             : 0.00068;
     // Slightly mistier pine air near 300m summit, clearer over Windy Ridge & warm valley
-    scene.fog.density = baseDensity + altFrac * 0.00032;
+    scene.fog.density = baseDensity + altFrac * (timeOfDay === 'malam' ? 0.00018 : 0.00032);
   }
 
   update(

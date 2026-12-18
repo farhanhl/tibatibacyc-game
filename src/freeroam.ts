@@ -6201,7 +6201,7 @@ export class FreeRoamWorld {
       this.lampPoolsInst.visible = isNight || isEvening;
     }
     if (this.lampPoolMat) {
-      this.lampPoolMat.opacity = isNight ? 0.24 : 0.08;
+      this.lampPoolMat.opacity = isNight ? 0.34 : 0.10;
     }
     if (this.lampHeadMat) {
       this.lampHeadMat.color.setHex(isNight ? 0xffe4a0 : isEvening ? 0xffd199 : 0xdbeafe);

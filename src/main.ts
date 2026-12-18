@@ -331,6 +331,15 @@ function main(): void {
   sun.position.copy(sunDir).multiplyScalar(400);
   scene.add(sun);
 
+  // Real Night Bike Headlight (SpotLight + close warm fill PointLight)
+  const playerHeadlight = new THREE.SpotLight(0xfff1cc, 0, 68, Math.PI * 0.30, 0.58, 1.05);
+  const playerHeadlightTarget = new THREE.Object3D();
+  playerHeadlight.target = playerHeadlightTarget;
+  scene.add(playerHeadlight, playerHeadlightTarget);
+
+  const playerNightFill = new THREE.PointLight(0xffe7bd, 0, 18, 1.35);
+  scene.add(playerNightFill);
+
   // Track, City, Traffic & Pedestrians, Racers (inside raceWorldGroup so Free Roam can swap worlds)
   const raceWorldGroup = new THREE.Group();
   scene.add(raceWorldGroup);
@@ -1074,6 +1083,7 @@ function main(): void {
       sun,
       bloomPass
     );
+    downhillWorld.setTimeOfDay(timeOfDay);
     hud.initDownhillMinimap(downhillTrack, downhillRacers);
   };
 
@@ -1663,11 +1673,13 @@ function main(): void {
     );
     const isNight = timeOfDay === 'malam';
     setVehicleNightMode(isNight);
+    city.setTimeOfDay(timeOfDay);
     freeRoamWorld?.setTimeOfDay(timeOfDay);
     cyclistMeshes.forEach((m) => m.setHeadlightActive(isNight));
     freeRoamPlayerMesh?.setHeadlightActive(isNight);
     downhillMeshes.forEach((m) => m.setHeadlightActive(isNight));
     if (downhillWorld) {
+      downhillWorld.setTimeOfDay(timeOfDay);
       weather.applyAtmosphere(
         weather.mode,
         timeOfDay,
@@ -3168,6 +3180,31 @@ function main(): void {
 
   const roamLookTmp = new THREE.Vector3();
   const orbitPivotTmp = new THREE.Vector3();
+  const updatePlayerNightLight = (
+    origin: THREE.Vector3,
+    fwd: THREE.Vector3,
+    active: boolean,
+    pitchSlope = 0,
+    scale = 1
+  ): void => {
+    if (!active || timeOfDay === 'pagi') {
+      playerHeadlight.intensity = 0;
+      playerNightFill.intensity = 0;
+      return;
+    }
+    const isNight = timeOfDay === 'malam';
+    playerHeadlight.intensity = (isNight ? 28 : 7) * scale;
+    playerHeadlight.position.set(origin.x + fwd.x * 0.45, origin.y + 1.25, origin.z + fwd.z * 0.45);
+    playerHeadlightTarget.position.set(
+      origin.x + fwd.x * 16.0,
+      origin.y + 0.05 + pitchSlope * 16.0,
+      origin.z + fwd.z * 16.0
+    );
+    playerHeadlightTarget.updateMatrixWorld();
+
+    playerNightFill.intensity = (isNight ? 4.8 : 1.1) * scale;
+    playerNightFill.position.set(origin.x + fwd.x * 1.8, origin.y + 1.9, origin.z + fwd.z * 1.8);
+  };
   const applyOrbitChaseCamera = (
     anchor: THREE.Vector3,
     baseFwd: THREE.Vector3,
@@ -3469,6 +3506,13 @@ function main(): void {
       }
 
       city.skyDome.position.copy(phase === 'garage' ? garageBikePosTmp : roamPosTmp);
+      updatePlayerNightLight(
+        phase === 'garage' ? garageBikePosTmp : roamPosTmp,
+        roamFwdTmp,
+        true,
+        phase === 'garage' ? 0 : freeRoamSim.pitchSlope,
+        freeRoamSim.onFoot && phase !== 'garage' ? 0.5 : 1.0
+      );
 
       if (phase === 'garage') {
         const { rightDist, panFwd } = getGarageFraming();
@@ -3734,10 +3778,12 @@ function main(): void {
         }
         camera.position.copy(camPos);
         camera.lookAt(camTarget);
+        updatePlayerNightLight(anchor.pos, dhFwdTmp, true, 0, 1.0);
       } else {
         if (downhillGarageWalkerMesh) downhillGarageWalkerMesh.root.visible = false;
         dhPosTmp.copy(dhSampleTmp.pos);
         dhFwdTmp.copy(dhSampleTmp.tangent);
+        updatePlayerNightLight(dhPosTmp, dhFwdTmp, true, dhSampleTmp.slope, 1.0);
 
         if (cameraMode === 'helmet') {
           const clampedYaw = THREE.MathUtils.clamp(camOrbitYaw, -1.35, 1.35);
@@ -3953,6 +3999,13 @@ function main(): void {
       .addScaledVector(sampleTmp.right, track.getRacerLat(player))
       .addScaledVector(sampleTmp.up, player.surfaceY);
     city.skyDome.position.copy(phase === 'garage' ? garageBikePosTmp : riderPos);
+    updatePlayerNightLight(
+      phase === 'garage' ? garageBikePosTmp : riderPos,
+      sampleTmp.tangent,
+      true,
+      phase === 'garage' ? 0 : sampleTmp.slope,
+      1.0
+    );
 
     if (phase === 'garage') {
       garageWalkerPosTmp
