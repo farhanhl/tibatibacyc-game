@@ -422,7 +422,7 @@ export class WeatherController {
     timeOfDay: TimeOfDay,
     scene: THREE.Scene,
     skyMat: THREE.ShaderMaterial,
-    roadMat: THREE.ShaderMaterial,
+    roadMat: THREE.ShaderMaterial | undefined,
     hemi: THREE.HemisphereLight,
     sun: THREE.DirectionalLight,
     bloomPass?: { strength: number }
@@ -431,7 +431,7 @@ export class WeatherController {
     this.timeOfDay = timeOfDay;
     const isRain = mode === 'gerimis';
     this.rainLines.visible = isRain;
-    roadMat.uniforms.uWetness.value = isRain ? 1.0 : 0.0;
+    if (roadMat) roadMat.uniforms.uWetness.value = isRain ? 1.0 : 0.0;
 
     if (timeOfDay === 'malam') {
       skyMat.uniforms.uZenith.value.set('#060a18');
@@ -440,7 +440,7 @@ export class WeatherController {
       skyMat.uniforms.uSunColor.value.set('#8ab4f8');
       skyMat.uniforms.uCloudCover.value = isRain ? 0.65 : 0.28;
       skyMat.uniforms.uNight.value = 1.0;
-      roadMat.uniforms.uSunColor.value.set('#8ab4f8');
+      if (roadMat) roadMat.uniforms.uSunColor.value.set('#8ab4f8');
       hemi.color.set('#475569');
       hemi.groundColor.set('#1e293b');
       hemi.intensity = isRain ? 0.38 : 0.45;
@@ -461,7 +461,7 @@ export class WeatherController {
       skyMat.uniforms.uSunColor.value.set(isRain ? '#d6c7b8' : '#ffba66');
       skyMat.uniforms.uCloudCover.value = isRain ? 0.78 : 0.48;
       skyMat.uniforms.uNight.value = 0.15;
-      roadMat.uniforms.uSunColor.value.set('#ffba66');
+      if (roadMat) roadMat.uniforms.uSunColor.value.set('#ffba66');
       hemi.color.set(isRain ? '#a8b0bf' : '#ffd0a8');
       hemi.groundColor.set('#5a5e5c');
       hemi.intensity = isRain ? 0.82 : 0.95;
@@ -484,7 +484,7 @@ export class WeatherController {
       skyMat.uniforms.uHorizon.value.set('#cbd5df');
       skyMat.uniforms.uSunColor.value.set('#e2ecf5');
       skyMat.uniforms.uCloudCover.value = 0.82;
-      roadMat.uniforms.uSunColor.value.set('#dbeafe');
+      if (roadMat) roadMat.uniforms.uSunColor.value.set('#dbeafe');
       hemi.color.set('#b8cde0');
       hemi.intensity = 1.05;
       sun.color.set('#e2ecf5');
@@ -499,7 +499,7 @@ export class WeatherController {
       skyMat.uniforms.uHorizon.value.set('#ffe1ad');
       skyMat.uniforms.uSunColor.value.set('#fff6d6');
       skyMat.uniforms.uCloudCover.value = 0.45;
-      roadMat.uniforms.uSunColor.value.set('#fff4d6');
+      if (roadMat) roadMat.uniforms.uSunColor.value.set('#fff4d6');
       hemi.color.set('#bfe6ff');
       hemi.intensity = 1.25;
       sun.color.set('#fff2cc');

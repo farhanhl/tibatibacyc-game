@@ -107,12 +107,19 @@ export interface CityEnvironment {
   update: (dt: number, elapsed: number, viewX?: number, viewZ?: number, cullDist?: number) => void;
 }
 
-export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironment {
+export function buildCity(
+  scene: THREE.Object3D,
+  track: CityTrack,
+  existingSkyMat?: THREE.ShaderMaterial,
+  existingSkyDome?: THREE.Mesh
+): CityEnvironment {
   // 1. Crisp Indonesian Morning Sky Dome
-  const skyMat = createCitySkyMaterial();
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1400, 28, 16), skyMat);
-  skyDome.frustumCulled = false;
-  scene.add(skyDome);
+  const skyMat = existingSkyMat ?? createCitySkyMaterial();
+  const skyDome = existingSkyDome ?? new THREE.Mesh(new THREE.SphereGeometry(1400, 28, 16), skyMat);
+  if (!existingSkyDome) {
+    skyDome.frustumCulled = false;
+    scene.add(skyDome);
+  }
 
   // 2. Sunlit Urban Ground Plane (10x10 tiled ground-tile-grass.glb)
   const grassTransforms: PolyInstanceTransform[] = [];

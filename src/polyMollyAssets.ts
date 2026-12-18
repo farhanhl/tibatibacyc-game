@@ -328,19 +328,110 @@ export const DOWNHILL_POLY_ASSET_PATHS: readonly string[] = Array.from(
   ])
 );
 
-const DOWNHILL_ONLY_SET = new Set<string>([
-  POLY_BUILDINGS.mountainHut,
-  POLY_BUILDINGS.mountainRestaurant,
-  ...ALL_POLY_MOUNTAIN_CHARACTER_PATHS,
-  POLY_TREES.stonePine,
-  POLY_UTILITIES.amberRock,
-  POLY_UTILITIES.rockArch,
-  POLY_UTILITIES.windSock,
-  POLY_VEHICLES.plane,
-]);
+const ROAD_VEHICLE_PATHS: readonly string[] = Object.values(POLY_VEHICLES).filter(
+  (p) => p !== POLY_VEHICLES.plane
+);
 
-export const BOOT_POLY_ASSET_PATHS: readonly string[] = ALL_POLY_ASSET_PATHS.filter(
-  (p) => !DOWNHILL_ONLY_SET.has(p)
+export const BOOT_POLY_ASSET_PATHS: readonly string[] = Array.from(
+  new Set<string>([
+    ...Object.values(POLY_CYCLISTS),
+    POLY_CHARACTERS.deliveryMan,
+    POLY_UTILITIES.helmet,
+    POLY_UTILITIES.hamburger,
+    POLY_UTILITIES.sodaCup,
+    POLY_UTILITIES.sodaBottle,
+  ])
+);
+
+export const RACE_POLY_ASSET_PATHS: readonly string[] = Array.from(
+  new Set<string>([
+    POLY_BUILDINGS.apartment,
+    POLY_BUILDINGS.cornerApartment,
+    POLY_BUILDINGS.convenienceStore,
+    POLY_BUILDINGS.factory,
+    POLY_BUILDINGS.house,
+    POLY_BUILDINGS.largeBuilding,
+    POLY_BUILDINGS.pitGarage,
+    POLY_BUILDINGS.pitGarage2,
+    POLY_BUILDINGS.reedMarketStall,
+    POLY_BUILDINGS.streetKiosk,
+    POLY_BUILDINGS.capeCod,
+    POLY_BUILDINGS.cottage,
+    POLY_BUILDINGS.craftsman,
+    POLY_BUILDINGS.splitLevel,
+    ...ALL_POLY_CHARACTER_PATHS,
+    POLY_TREES.tree,
+    POLY_TREES.palm,
+    POLY_TREES.coconutPalm,
+    POLY_TREES.bush,
+    POLY_UTILITIES.busShelter,
+    POLY_UTILITIES.carriage,
+    POLY_UTILITIES.crosswalk,
+    POLY_UTILITIES.drainCover,
+    POLY_UTILITIES.groundMarkingArrow,
+    POLY_UTILITIES.groundMarkingLine,
+    POLY_UTILITIES.groundTileDirt,
+    POLY_UTILITIES.groundTileGrass,
+    POLY_UTILITIES.groundTileGravel,
+    POLY_UTILITIES.pavingTile,
+    POLY_UTILITIES.speedBump,
+    POLY_UTILITIES.streetBench,
+    POLY_UTILITIES.trafficCone,
+    POLY_UTILITIES.trafficLight,
+    POLY_UTILITIES.triangleSignBoardWarning,
+    POLY_ANIMALS.cat,
+    ...ROAD_VEHICLE_PATHS,
+  ])
+);
+
+export const FREEROAM_POLY_ASSET_PATHS: readonly string[] = Array.from(
+  new Set<string>([
+    POLY_BUILDINGS.apartment,
+    POLY_BUILDINGS.cornerApartment,
+    POLY_BUILDINGS.convenienceStore,
+    POLY_BUILDINGS.factory,
+    POLY_BUILDINGS.hospital,
+    POLY_BUILDINGS.house,
+    POLY_BUILDINGS.largeBuilding,
+    POLY_BUILDINGS.pitGarage,
+    POLY_BUILDINGS.pitGarage2,
+    POLY_BUILDINGS.reedMarketStall,
+    POLY_BUILDINGS.streetKiosk,
+    POLY_BUILDINGS.ticketBooth,
+    POLY_BUILDINGS.capeCod,
+    POLY_BUILDINGS.cottage,
+    POLY_BUILDINGS.craftsman,
+    POLY_BUILDINGS.splitLevel,
+    ...ALL_POLY_CHARACTER_PATHS,
+    POLY_TREES.tree,
+    POLY_TREES.palm,
+    POLY_TREES.coconutPalm,
+    POLY_TREES.bush,
+    POLY_TREES.deadTree,
+    POLY_UTILITIES.bikeRack,
+    POLY_UTILITIES.busShelter,
+    POLY_UTILITIES.carriage,
+    POLY_UTILITIES.crosswalk,
+    POLY_UTILITIES.curbCorner,
+    POLY_UTILITIES.drainCover,
+    POLY_UTILITIES.groundMarkingArrow,
+    POLY_UTILITIES.groundMarkingLine,
+    POLY_UTILITIES.groundTileDirt,
+    POLY_UTILITIES.groundTileGrass,
+    POLY_UTILITIES.groundTileGravel,
+    POLY_UTILITIES.groundTileSand,
+    POLY_UTILITIES.groundTileWater,
+    POLY_UTILITIES.pavingTile,
+    POLY_UTILITIES.rock,
+    POLY_UTILITIES.speedBump,
+    POLY_UTILITIES.streetBench,
+    POLY_UTILITIES.trafficCone,
+    POLY_UTILITIES.trafficLight,
+    POLY_UTILITIES.triangleSignBoardWarning,
+    ...Object.values(POLY_ANIMALS),
+    ...ROAD_VEHICLE_PATHS,
+    ...Object.values(POLY_WATERCRAFT),
+  ])
 );
 
 export async function preloadPolyAssets(

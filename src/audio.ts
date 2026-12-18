@@ -1,6 +1,6 @@
 import { BellStyleId, WeatherMode } from './types';
 
-export const KUNTILANAK_AUDIO_URL = './assets/audio/kuntilanak.mp3';
+export const KUNTILANAK_AUDIO_URL = './assets/sound/kuntilanak.mp3';
 export const CAMERA_AUDIO_URL = './assets/sound/camera.mp3';
 export const BGM_MENU_AUDIO_URL = './assets/sound/bgm-menu.mp3';
 export const BGM_FREEROAM_AUDIO_URL = './assets/sound/bgm-freeroam.mp3';
@@ -400,13 +400,14 @@ export class ProceduralAudio {
       })
       .catch(() => {});
 
-    // Prepared hook for Kuntilanak jumpscare audio (drop file at public/assets/audio/kuntilanak.mp3)
+    // Load Kuntilanak jumpscare audio (public/assets/sound/kuntilanak.mp3)
     fetch(KUNTILANAK_AUDIO_URL)
       .then((res) => {
         const ct = res.headers.get('content-type') || '';
         if (!res.ok || ct.includes('text/html')) return null;
         this.kuntilanakFallback = new Audio(KUNTILANAK_AUDIO_URL);
         this.kuntilanakFallback.preload = 'auto';
+        this.kuntilanakFallback.muted = this.muted;
         return res.arrayBuffer();
       })
       .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
@@ -1183,7 +1184,7 @@ export class ProceduralAudio {
       src.start();
       return;
     }
-    if (this.kuntilanakFallback && this.kuntilanakFallback.readyState >= 2) {
+    if (this.kuntilanakFallback) {
       this.kuntilanakFallback.currentTime = 0;
       this.kuntilanakFallback.volume = 0.9;
       void this.kuntilanakFallback.play().catch(() => {});

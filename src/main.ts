@@ -8,7 +8,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { AnomalyCyclist, AnomalyPeloton, LongAnomalyBike, TallAnomalyBike } from './anomaly';
 import { ProceduralAudio } from './audio';
 import { loadBikeTemplates } from './bikeModels';
-import { buildCity } from './city';
+import { buildCity, CityEnvironment } from './city';
 import { CyclistMesh, WalkingRiderMesh } from './cyclist';
 import { StreetEvents } from './events';
 import {
@@ -61,9 +61,12 @@ import {
   BOOT_POLY_ASSET_PATHS,
   CYCLIST_CATALOG,
   DOWNHILL_POLY_ASSET_PATHS,
+  FREEROAM_POLY_ASSET_PATHS,
   preloadPolyAssets,
+  RACE_POLY_ASSET_PATHS,
 } from './polyMollyAssets';
 import { createInitialRacers, RaceCallbacks, RaceSimulation } from './race';
+import { createCitySkyMaterial } from './shaders';
 import { CityTrack } from './track';
 import { CityLife } from './traffic';
 import {
@@ -366,14 +369,20 @@ function main(): void {
   sun.position.copy(sunDir).multiplyScalar(400);
   scene.add(sun);
 
-  // Track, City, Traffic & Pedestrians, Racers (inside raceWorldGroup so Free Roam can swap worlds)
+  // Shared Sky Dome (used across Main Menu, Race, and Free Roam without eager Race world init)
+  const sharedSkyMat = createCitySkyMaterial();
+  const sharedSkyDome = new THREE.Mesh(new THREE.SphereGeometry(1400, 28, 16), sharedSkyMat);
+  sharedSkyDome.frustumCulled = false;
+  scene.add(sharedSkyDome);
+
+  // Track, City, Traffic & Pedestrians, Racers (lazy-built inside raceWorldGroup on Race entry)
   const raceWorldGroup = new THREE.Group();
+  raceWorldGroup.visible = false;
   scene.add(raceWorldGroup);
 
-  const track = new CityTrack(raceWorldGroup);
-  const city = buildCity(raceWorldGroup, track);
-  scene.add(city.skyDome); // Keep sky dome visible in both Race and Free Roam
-  const cityLife = new CityLife(raceWorldGroup, track);
+  let track: CityTrack | null = null;
+  let city: CityEnvironment | null = null;
+  let cityLife: CityLife | null = null;
   const weather = new WeatherController(scene);
   const sim = new RaceSimulation();
   const audio = new ProceduralAudio();
@@ -428,25 +437,19 @@ function main(): void {
     if (!btn || btn.disabled) return;
     audio.playMenuClick();
   });
-  const anomaly = new AnomalyCyclist(raceWorldGroup);
-  const anomalyPeloton = new AnomalyPeloton(raceWorldGroup);
-  const longAnomaly = new LongAnomalyBike(raceWorldGroup);
-  const tallAnomaly = new TallAnomalyBike(raceWorldGroup);
-  const streetEvents = new StreetEvents(
-    raceWorldGroup,
-    track,
-    (x, z, r) => track.isClearOfShortcuts(x, z, r),
-    scene
-  );
+  let anomaly: AnomalyCyclist | null = null;
+  let anomalyPeloton: AnomalyPeloton | null = null;
+  let longAnomaly: LongAnomalyBike | null = null;
+  let tallAnomaly: TallAnomalyBike | null = null;
+  const streetEvents = new StreetEvents(scene);
 
   let selectedBike: BikeType = 'roadbike';
   let selectedCyclist: CyclistId = loadSelectedCyclist();
   let gameMode: GameMode = 'race';
   let racers = createInitialRacers(selectedBike, selectedCyclist);
-  const cyclistMeshes = racers.map((r) => new CyclistMesh(raceWorldGroup, r));
+  let cyclistMeshes: CyclistMesh[] = [];
   let player = racers.find((r) => r.isPlayer)!;
-  const raceGarageWalkerMesh = new WalkingRiderMesh(raceWorldGroup, player);
-  raceGarageWalkerMesh.root.visible = false;
+  let raceGarageWalkerMesh: WalkingRiderMesh | null = null;
   const garageWalkerPosTmp = new THREE.Vector3();
   const garageBikePosTmp = new THREE.Vector3();
   let finishModalTimer: number | null = null;
@@ -463,8 +466,12 @@ function main(): void {
   let downhillMeshes: CyclistMesh[] = [];
   let downhillPlayer: RacerState | null = null;
   let downhillGarageWalkerMesh: WalkingRiderMesh | null = null;
-  let downhillAssetsLoaded = false;
-  let downhillLoading = false;
+  const modeAssetsLoaded: Record<GameMode, boolean> = {
+    race: false,
+    freeroam: false,
+    downhill: false,
+  };
+  let modeLoading = false;
   const dhSampleTmp: DownhillSample = {
     pos: new THREE.Vector3(),
     tangent: new THREE.Vector3(),
@@ -867,7 +874,6 @@ function main(): void {
   let lastBeep = 4;
   let save = loadSave();
 
-  hud.initMinimap(track, racers);
   hud.setMode('race');
 
   const isMobileTouch = (): boolean =>
@@ -1130,12 +1136,31 @@ function main(): void {
       timeOfDay,
       scene,
       downhillWorld.skyMat,
-      track.roadMat,
+      track?.roadMat,
       hemi,
       sun,
       bloomPass ?? undefined
     );
     hud.initDownhillMinimap(downhillTrack, downhillRacers);
+  };
+
+  const ensureRaceWorld = (): void => {
+    if (track && city && cityLife) return;
+    track = new CityTrack(raceWorldGroup);
+    city = buildCity(raceWorldGroup, track, sharedSkyMat, sharedSkyDome);
+    cityLife = new CityLife(raceWorldGroup, track);
+    anomaly = new AnomalyCyclist(raceWorldGroup);
+    anomalyPeloton = new AnomalyPeloton(raceWorldGroup);
+    longAnomaly = new LongAnomalyBike(raceWorldGroup);
+    tallAnomaly = new TallAnomalyBike(raceWorldGroup);
+    streetEvents.attachTrack(raceWorldGroup, track, (x, z, r) => track!.isClearOfShortcuts(x, z, r));
+    cyclistMeshes = racers.map((r) => new CyclistMesh(raceWorldGroup, r));
+    const isNight = timeOfDay === 'malam';
+    cyclistMeshes.forEach((m) => m.setHeadlightActive(isNight));
+    raceGarageWalkerMesh = new WalkingRiderMesh(raceWorldGroup, player);
+    raceGarageWalkerMesh.root.visible = false;
+    applyAtmosphereNow();
+    hud.initMinimap(track, racers);
   };
 
   const applyGameMode = (mode: GameMode): void => {
@@ -1177,6 +1202,7 @@ function main(): void {
         downhillGarageWalkerMesh?.setCyclistId(selectedCyclist);
       }
     } else {
+      ensureRaceWorld();
       disconnectMultiplayer();
       streetEvents.clearParticles();
       audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
@@ -1218,8 +1244,10 @@ function main(): void {
         m.setRiderVisible(false);
       }
     });
-    raceGarageWalkerMesh.setCyclistId(selectedCyclist);
-    raceGarageWalkerMesh.triggerEmote('wave', 1.8);
+    if (raceGarageWalkerMesh) {
+      raceGarageWalkerMesh.setCyclistId(selectedCyclist);
+      raceGarageWalkerMesh.triggerEmote('wave', 1.8);
+    }
     if (freeRoamSim && freeRoamPlayerMesh) {
       freeRoamSim.player.bikeType = selectedBike;
       freeRoamSim.player.cyclistId = selectedCyclist;
@@ -1273,11 +1301,11 @@ function main(): void {
     closeExitScreen();
     resetCameraOrbit();
     resetLiveryPreviewToEquipped();
-    if (gameMode !== 'race') {
-      applyGameMode('race');
-    }
+    raceWorldGroup.visible = false;
+    if (freeRoamWorld) freeRoamWorld.group.visible = false;
+    if (downhillWorld) downhillWorld.group.visible = false;
     phase = 'title';
-    raceGarageWalkerMesh.root.visible = false;
+    if (raceGarageWalkerMesh) raceGarageWalkerMesh.root.visible = false;
     if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
     if (downhillGarageWalkerMesh) downhillGarageWalkerMesh.root.visible = false;
     cyclistMeshes.forEach((m) => {
@@ -1537,6 +1565,7 @@ function main(): void {
       return;
     }
 
+    ensureRaceWorld();
     sim.setTotalLaps(selectedRaceLaps);
     sim.reset(selectedBike);
     raceGhostRec.reset();
@@ -1555,7 +1584,7 @@ function main(): void {
     }
     player.bikeType = selectedBike;
     sim.stats.bikeType = selectedBike;
-    raceGarageWalkerMesh.root.visible = false;
+    if (raceGarageWalkerMesh) raceGarageWalkerMesh.root.visible = false;
     cyclistMeshes.forEach((m, i) => {
       m.root.visible = true;
       m.setRiderVisible(true);
@@ -1630,9 +1659,10 @@ function main(): void {
       return;
     }
 
+    ensureRaceWorld();
     racers = createInitialRacers(selectedBike, selectedCyclist);
     player = racers.find((r) => r.isPlayer)!;
-    raceGarageWalkerMesh.root.visible = false;
+    if (raceGarageWalkerMesh) raceGarageWalkerMesh.root.visible = false;
     cyclistMeshes.forEach((m, i) => {
       m.root.visible = true;
       m.setRiderVisible(true);
@@ -1643,13 +1673,13 @@ function main(): void {
     sim.setTotalLaps(selectedRaceLaps);
     sim.reset(selectedBike);
     raceGhostRec.reset();
-    cityLife.reset();
-    anomaly.reset();
-    anomalyPeloton.reset();
-    longAnomaly.reset();
-    tallAnomaly.reset();
+    cityLife?.reset();
+    anomaly?.reset();
+    anomalyPeloton?.reset();
+    longAnomaly?.reset();
+    tallAnomaly?.reset();
     streetEvents.reset();
-    hud.initMinimap(track, racers);
+    if (track) hud.initMinimap(track, racers);
     phase = 'countdown';
     countdownTimer = 3.2;
     lastBeep = 4;
@@ -1716,8 +1746,8 @@ function main(): void {
       weather.mode,
       timeOfDay,
       scene,
-      city.skyMat,
-      track.roadMat,
+      sharedSkyMat,
+      track?.roadMat,
       hemi,
       sun,
       bloomPass ?? undefined
@@ -1734,7 +1764,7 @@ function main(): void {
         timeOfDay,
         scene,
         downhillWorld.skyMat,
-        track.roadMat,
+        track?.roadMat,
         hemi,
         sun,
         bloomPass ?? undefined
@@ -2177,7 +2207,7 @@ function main(): void {
     saveSelectedCyclist(cid);
     player.cyclistId = cid;
     cyclistMeshes[player.id]?.setCyclistId(cid);
-    raceGarageWalkerMesh.setCyclistId(cid);
+    raceGarageWalkerMesh?.setCyclistId(cid);
     if (freeRoamSim && freeRoamPlayerMesh) {
       freeRoamSim.player.cyclistId = cid;
       freeRoamPlayerMesh.setCyclistId(cid);
@@ -2190,7 +2220,7 @@ function main(): void {
     }
     downhillGarageWalkerMesh?.setCyclistId(cid);
     if (playEmote) {
-      raceGarageWalkerMesh.triggerEmote();
+      raceGarageWalkerMesh?.triggerEmote();
       freeRoamWalkerMesh?.triggerEmote();
       downhillGarageWalkerMesh?.triggerEmote();
     }
@@ -2375,40 +2405,67 @@ function main(): void {
   document.getElementById('menu-setting-btn')?.addEventListener('click', openSettingsModal);
   document.getElementById('menu-exit-btn')?.addEventListener('click', handleExitGame);
   document.getElementById('exit-back-btn')?.addEventListener('click', closeExitScreen);
-  document.getElementById('select-race-btn')?.addEventListener('click', () => {
+  const enterModeWithLoading = (mode: GameMode): void => {
+    if (modeLoading) return;
     closeModeSelectModal();
-    applyGameMode('race');
-    openGarage();
-  });
-  document.getElementById('select-freeroam-btn')?.addEventListener('click', () => {
-    closeModeSelectModal();
-    applyGameMode('freeroam');
-    openGarage();
-  });
-  document.getElementById('select-downhill-btn')?.addEventListener('click', () => {
-    if (downhillLoading) return;
-    closeModeSelectModal();
-    if (downhillAssetsLoaded) {
-      applyGameMode('downhill');
+    if (modeAssetsLoaded[mode]) {
+      applyGameMode(mode);
       openGarage();
       return;
     }
-    downhillLoading = true;
-    const loadEl = document.getElementById('loading');
-    if (loadEl) loadEl.hidden = false;
-    hud.setLoadingProgress(0, t('loading_downhill'));
-    void preloadPolyAssets(DOWNHILL_POLY_ASSET_PATHS, (done, total) => {
-      const pct = total > 0 ? Math.round((done / total) * 95) : 95;
-      hud.setLoadingProgress(pct, t('loading_downhill_pct', { done, total }));
+    modeLoading = true;
+    const cfg =
+      mode === 'race'
+        ? {
+            paths: RACE_POLY_ASSET_PATHS,
+            startKey: 'loading_race' as const,
+            pctKey: 'loading_race_pct' as const,
+            readyKey: 'loading_race_ready' as const,
+          }
+        : mode === 'freeroam'
+          ? {
+              paths: FREEROAM_POLY_ASSET_PATHS,
+              startKey: 'loading_freeroam' as const,
+              pctKey: 'loading_freeroam_pct' as const,
+              readyKey: 'loading_freeroam_ready' as const,
+            }
+          : {
+              paths: DOWNHILL_POLY_ASSET_PATHS,
+              startKey: 'loading_downhill' as const,
+              pctKey: 'loading_downhill_pct' as const,
+              readyKey: 'loading_downhill_ready' as const,
+            };
+
+    hud.showLoading();
+    hud.setLoadingProgress(0, t(cfg.startKey));
+    void preloadPolyAssets(cfg.paths, (done, total) => {
+      const pct = total > 0 ? Math.round((done / total) * 90) : 90;
+      hud.setLoadingProgress(pct, t(cfg.pctKey, { done, total }));
     }).then(() => {
-      downhillAssetsLoaded = true;
-      downhillLoading = false;
-      hud.setLoadingProgress(100, t('loading_downhill_ready'));
-      hud.hideLoading();
-      applyGameMode('downhill');
-      openGarage();
+      hud.setLoadingProgress(95, t('loading_shaders'));
+      requestAnimationFrame(async () => {
+        applyGameMode(mode);
+        try {
+          if (renderer.compileAsync) {
+            await renderer.compileAsync(scene, camera);
+          } else {
+            renderer.compile(scene, camera);
+          }
+        } catch {
+          // ignore compile errors on older drivers
+        }
+        modeAssetsLoaded[mode] = true;
+        modeLoading = false;
+        hud.setLoadingProgress(100, t(cfg.readyKey));
+        hud.hideLoading();
+        openGarage();
+      });
     });
-  });
+  };
+
+  document.getElementById('select-race-btn')?.addEventListener('click', () => enterModeWithLoading('race'));
+  document.getElementById('select-freeroam-btn')?.addEventListener('click', () => enterModeWithLoading('freeroam'));
+  document.getElementById('select-downhill-btn')?.addEventListener('click', () => enterModeWithLoading('downhill'));
   document.getElementById('mode-select-back-btn')?.addEventListener('click', closeModeSelectModal);
   document.getElementById('garage-go-btn')?.addEventListener('click', launchPlay);
   document.getElementById('garage-back-btn')?.addEventListener('click', backToTitle);
@@ -2605,6 +2662,7 @@ function main(): void {
     },
     onSkid: () => {
       audio.playSkid();
+      if (!track) return;
       track.sampleRacerPose(player, sampleTmp);
       const skidPos = sampleTmp.pos
         .clone()
@@ -2673,8 +2731,10 @@ function main(): void {
     },
     onFinalLap: () => {
       audio.playCheer();
-      track.sampleRacerPose(player, sampleTmp);
-      streetEvents.spawnConfetti(sampleTmp.pos);
+      if (track) {
+        track.sampleRacerPose(player, sampleTmp);
+        streetEvents.spawnConfetti(sampleTmp.pos);
+      }
       hud.showToast(t('toast_final_lap'), 2.2);
     },
     onFinish: (rank, finishTime) => {
@@ -2686,7 +2746,7 @@ function main(): void {
       raceGhostRec.saveIfBest('tibatiba_ghost_race_v1', finishTime, selectedBike);
       const podiumCoins = rank === 1 ? 180 : rank === 2 ? 120 : rank === 3 ? 80 : 40;
       awardCoins(podiumCoins);
-      if (rank <= 3) {
+      if (rank <= 3 && track) {
         track.sampleRacerPose(player, sampleTmp);
         const partyPos = sampleTmp.pos
           .clone()
@@ -3353,7 +3413,7 @@ function main(): void {
     }
 
     elapsed += dt;
-    city.skyMat.uniforms.uTime.value = elapsed;
+    sharedSkyMat.uniforms.uTime.value = elapsed;
     weather.update(dt, camera.position);
 
     if (gameMode === 'freeroam' && freeRoamWorld && freeRoamSim && freeRoamPlayerMesh) {
@@ -3589,7 +3649,7 @@ function main(): void {
         );
       }
 
-      city.skyDome.position.copy(phase === 'garage' ? garageBikePosTmp : roamPosTmp);
+      sharedSkyDome.position.copy(phase === 'garage' ? garageBikePosTmp : roamPosTmp);
 
       if (phase === 'garage') {
         const { rightDist, panFwd } = getGarageFraming();
@@ -3908,6 +3968,11 @@ function main(): void {
       return;
     }
 
+    if (!track || !city || !cityLife || !anomaly || !anomalyPeloton || !longAnomaly || !tallAnomaly) {
+      renderScene();
+      return;
+    }
+
     track.boostMat.uniforms.uTime.value = elapsed;
 
     if (phase === 'garage') {
@@ -4006,7 +4071,7 @@ function main(): void {
             hud.showToast(t('toast_anomaly'), 2.4);
           },
           () => {
-            anomalyPeloton.scheduleSpawn(20.0);
+            anomalyPeloton?.scheduleSpawn(20.0);
           }
         );
         anomalyPeloton.update(dt, player, track, cityLife, () => {
@@ -4073,7 +4138,7 @@ function main(): void {
       .copy(sampleTmp.pos)
       .addScaledVector(sampleTmp.right, track.getRacerLat(player))
       .addScaledVector(sampleTmp.up, player.surfaceY);
-    city.skyDome.position.copy(phase === 'garage' ? garageBikePosTmp : riderPos);
+    sharedSkyDome.position.copy(phase === 'garage' ? garageBikePosTmp : riderPos);
 
     if (phase === 'garage') {
       garageWalkerPosTmp
@@ -4084,8 +4149,10 @@ function main(): void {
         sampleTmp.right.x * 0.92 + sampleTmp.tangent.x * 0.38,
         sampleTmp.right.z * 0.92 + sampleTmp.tangent.z * 0.38
       );
-      raceGarageWalkerMesh.root.visible = true;
-      raceGarageWalkerMesh.update(garageWalkerPosTmp, standYaw, 0, 0, 0, false);
+      if (raceGarageWalkerMesh) {
+        raceGarageWalkerMesh.root.visible = true;
+        raceGarageWalkerMesh.update(garageWalkerPosTmp, standYaw, 0, 0, 0, false);
+      }
 
       const { rightDist, panFwd } = getGarageFraming();
       const sway = Math.sin(elapsed * 0.55) * 0.35;
@@ -4108,7 +4175,7 @@ function main(): void {
       }
       camera.position.copy(camPos);
       camera.lookAt(camTarget);
-    } else {
+    } else if (raceGarageWalkerMesh) {
       raceGarageWalkerMesh.root.visible = false;
     }
     if (phase === 'garage') {

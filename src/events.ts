@@ -102,21 +102,28 @@ export class StreetEvents {
   private readonly splashMat = new THREE.MeshBasicMaterial({ color: 0xbfdbfe, transparent: true, opacity: 0.8 });
   private readonly smokeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.6 });
 
-  constructor(
-    scene: THREE.Object3D,
-    track: CityTrack,
-    isClearOfShortcuts: (x: number, z: number, extra: number) => boolean,
-    particleParent: THREE.Object3D = scene
-  ) {
+  private trackAttached = false;
+
+  constructor(particleParent: THREE.Object3D) {
     this.confettiRedPool = this.createPool(this.confettiGeo, this.redMat, 80);
     this.confettiWhitePool = this.createPool(this.confettiGeo, this.whiteMat, 80);
     this.splashPool = this.createPool(this.dropGeo, this.splashMat, 64);
     this.smokePool = this.createPool(this.puffGeo, this.smokeMat, 80);
     this.particlePools = [this.confettiRedPool, this.confettiWhitePool, this.splashPool, this.smokePool];
     particleParent.add(this.particleGroup);
+  }
+
+  attachTrack(
+    scene: THREE.Object3D,
+    track: CityTrack,
+    isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
+  ): void {
+    if (this.trackAttached) return;
+    this.trackAttached = true;
     this.buildPhotographers(scene, track, isClearOfShortcuts);
     this.buildCats(scene, track);
     this.buildPotholes(scene, track);
+    this.setWeather(this.isWet ? 'gerimis' : 'cerah');
   }
 
   private createPool(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number): ParticlePool {
