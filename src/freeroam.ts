@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildHorizonHillsRing } from './city';
 import { CyclistMesh } from './cyclist';
+import { getUnlockedBikes } from './progression';
 import {
   localizeBoatLabel,
   localizeEasterEggLabel,
@@ -173,6 +174,7 @@ export interface FreeRoamCallbacks {
   onSpeedBumpHit: () => void;
   onSpeedBumpClear: () => void;
   onBikeSwap: (newBike: BikeType) => void;
+  onBikeRackLocked?: () => void;
   onShopOrder: (shopName: string, item: string, kind: 'food' | 'drink') => void;
   onLogHit: () => void;
   onLogClear: () => void;
@@ -1182,6 +1184,17 @@ export class FreeRoamWorld {
     for (const hub of this.clubRaceHubs) {
       hub.group.visible = visible;
     }
+  }
+
+  setCourierMode(active: boolean): void {
+    for (const sp of this.spots) {
+      sp.ringMesh.visible = !active && !sp.discovered;
+      sp.beamMesh.visible = !active && !sp.discovered;
+    }
+    for (const m of this.interactionMarkers) {
+      m.group.visible = !active;
+    }
+    this.setOfflineClubHubsVisible(!active);
   }
 
   setGravelRaceBarriersVisible(visible: boolean): void {
@@ -5395,18 +5408,18 @@ export class FreeRoamWorld {
     for (let x = -370; x <= 365; x += 14) {
       if (Math.abs(x) < 14 || Math.abs(x + 280) < 14 || Math.abs(x - 280) < 14) continue;
       if (x > 60 && x < 160) continue;
-      railTransforms.push({ x, y: 0.45, z: -346, yaw: 0, len: 13.6 });
+      railTransforms.push({ x, y: 0.41, z: -346, yaw: 0, len: 13.6 });
     }
     // East edge (x = 376)
     for (let z = -336; z <= 350; z += 14) {
       if (Math.abs(z + 280) < 14 || Math.abs(z) < 14 || Math.abs(z - 260) < 14) continue;
       if (z > 274 && z < 352) continue;
-      railTransforms.push({ x: 376, y: 0.45, z, yaw: Math.PI * 0.5, len: 13.6 });
+      railTransforms.push({ x: 376, y: 0.41, z, yaw: Math.PI * 0.5, len: 13.6 });
     }
     // South edge behind waterfront (z = 356)
     for (let x = -370; x <= 365; x += 14) {
       if (Math.abs(x - 140) < 52 || Math.abs(x + 140) < 48) continue;
-      railTransforms.push({ x, y: 0.45, z: 356, yaw: 0, len: 13.6 });
+      railTransforms.push({ x, y: 0.41, z: 356, yaw: 0, len: 13.6 });
     }
 
     if (railTransforms.length > 0) {
@@ -5427,20 +5440,28 @@ export class FreeRoamWorld {
 
     // Hutan Kota rustic wooden reserve fence (x = -469, z = -263, z = 243)
     const fenceSegs: Array<{ x: number; z: number; yaw: number }> = [];
+    const fencePosts: Array<{ x: number; z: number }> = [];
     for (let z = -256; z <= 236; z += 12) {
       fenceSegs.push({ x: -469, z, yaw: Math.PI * 0.5 });
+      fencePosts.push({ x: -469, z: z - 6 }, { x: -469, z: z + 6 });
     }
     for (let x = -462; x <= -302; x += 12) {
-      if (Math.abs(x - getForestRiverX(-263)) > 11) fenceSegs.push({ x, z: -263, yaw: 0 });
-      if (Math.abs(x - getForestRiverX(243)) > 11) fenceSegs.push({ x, z: 243, yaw: 0 });
+      if (Math.abs(x - getForestRiverX(-263)) > 11) {
+        fenceSegs.push({ x, z: -263, yaw: 0 });
+        fencePosts.push({ x: x - 6, z: -263 }, { x: x + 6, z: -263 });
+      }
+      if (Math.abs(x - getForestRiverX(243)) > 11) {
+        fenceSegs.push({ x, z: 243, yaw: 0 });
+        fencePosts.push({ x: x - 6, z: 243 }, { x: x + 6, z: 243 });
+      }
     }
     if (fenceSegs.length > 0) {
-      const fGeo = new THREE.BoxGeometry(11.4, 0.75, 0.22);
+      const fGeo = new THREE.BoxGeometry(12.0, 0.75, 0.22);
       const fMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 });
       const fInst = new THREE.InstancedMesh(fGeo, fMat, fenceSegs.length);
       fInst.frustumCulled = false;
       fenceSegs.forEach((fs, idx) => {
-        this.dummy.position.set(fs.x, 0.38, fs.z);
+        this.dummy.position.set(fs.x, 0.37, fs.z);
         this.dummy.rotation.set(0, fs.yaw, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();
@@ -5448,6 +5469,19 @@ export class FreeRoamWorld {
       });
       fInst.instanceMatrix.needsUpdate = true;
       this.group.add(fInst);
+
+      const fpGeo = new THREE.CylinderGeometry(0.11, 0.13, 1.1, 6);
+      const fpInst = new THREE.InstancedMesh(fpGeo, fMat, fencePosts.length);
+      fpInst.frustumCulled = false;
+      fencePosts.forEach((fp, idx) => {
+        this.dummy.position.set(fp.x, 0.50, fp.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        fpInst.setMatrixAt(idx, this.dummy.matrix);
+      });
+      fpInst.instanceMatrix.needsUpdate = true;
+      this.group.add(fpInst);
     }
 
     // 3. Organized Suburban Perumahan Clusters (Instanced PolyMolly Houses)
@@ -7497,6 +7531,7 @@ export class FreeRoamSimulation {
   missionProgress = 0;
   private missionStage = 0;
   isOnline = false;
+  courierMode = false;
   activeClubRace: ActiveClubRaceState | null = null;
   secretTurbo = false;
   ownedBoatTicket: BoatKind | null = null;
@@ -7843,8 +7878,13 @@ export class FreeRoamSimulation {
     }
 
     if (prompt.kind === 'rack') {
-      const order: BikeType[] = ['roadbike', 'fixie', 'seli', 'gravel', 'mtb'];
-      const next = order[(order.indexOf(this.player.bikeType) + 1) % order.length];
+      const unlocked = getUnlockedBikes();
+      if (unlocked.length <= 1) {
+        callbacks.onBikeRackLocked?.();
+        return false;
+      }
+      const idx = unlocked.indexOf(this.player.bikeType);
+      const next = unlocked[(idx >= 0 ? idx + 1 : 0) % unlocked.length];
       this.player.bikeType = next;
       this.stats.bikeType = next;
       callbacks.onBikeSwap(next);
@@ -7988,6 +8028,7 @@ export class FreeRoamSimulation {
   }
 
   toggleDismount(_world: FreeRoamWorld, callbacks: FreeRoamCallbacks): void {
+    if (this.courierMode) return;
     if (this.activeBoat) {
       this.leaveBoat(callbacks);
       return;
@@ -8501,7 +8542,7 @@ export class FreeRoamSimulation {
     }
 
     const bikeSteerMult =
-      r.bikeType === 'seli'
+      (r.bikeType === 'seli'
         ? 1.24
         : r.bikeType === 'mtb'
           ? 1.18
@@ -8509,7 +8550,7 @@ export class FreeRoamSimulation {
             ? 1.12
             : r.bikeType === 'gravel'
               ? 1.12
-              : 1.0;
+              : 1.0) * (this.courierMode && r.bikeType === 'seli' ? 1.15 : 1.0);
     const bikeHopVel =
       r.bikeType === 'seli'
         ? 8.2
@@ -8785,7 +8826,8 @@ export class FreeRoamSimulation {
             : 300
           : (wantsSprint ? 248 : input.pedal ? 112 : 0) * bikeProf.pMult * fatigueMult * driveEff;
         const pickupFloor = r.bikeType === 'fixie' ? 2.8 : 3.2;
-        const driveForce = basePower > 0 ? basePower / Math.max(Math.abs(r.speed), pickupFloor) : 0;
+        const fixieCourierBoost = this.courierMode && r.bikeType === 'fixie' && Math.abs(r.speed) < 10.5 ? 1.18 : 1.0;
+        const driveForce = basePower > 0 ? (basePower * fixieCourierBoost) / Math.max(Math.abs(r.speed), pickupFloor) : 0;
         const boostForce = (r.boostTimer > 0 ? 4.8 : 0) + (this.coffeeBuffTimer > 0 ? 1.8 : 0);
         const gradeForce = -9.81 * slope * (slope > 0 ? bikeProf.climbMult : 3.1);
         const cda =
@@ -9125,7 +9167,7 @@ export class FreeRoamSimulation {
       this.activeSegment = null;
       this.segmentTimer = 0;
     }
-    if (!this.onFoot) {
+    if (!this.courierMode && !this.onFoot) {
       if (this.activeSegment) {
         this.segmentTimer += dt;
         const dFin = Math.hypot(this.x - this.activeSegment.finishX, this.z - this.activeSegment.finishZ);
@@ -9171,7 +9213,7 @@ export class FreeRoamSimulation {
     }
 
     // Active Mini-Mission Timer & Completion
-    if (this.activeMission) {
+    if (!this.courierMode && this.activeMission) {
       this.missionTimer -= dt;
       if (this.activeMission.kind === 'nearmiss') {
         if (this.missionProgress >= this.activeMission.targetCount) {
@@ -9214,18 +9256,20 @@ export class FreeRoamSimulation {
       }
     }
 
-    for (const sp of world.spots) {
-      if (sp.discovered) continue;
-      if (sp.minY && this.y < sp.minY) continue;
-      if (Math.hypot(this.x - sp.x, this.z - sp.z) < 14.0) {
-        world.markSpotDiscovered(sp);
-        const foundCount = world.spots.filter((s) => s.discovered).length;
-        this.stats.spotsFound = foundCount;
-        r.stamina = Math.min(1, r.stamina + 0.35);
-        r.boostTimer = Math.max(r.boostTimer, 1.5);
-        callbacks.onSpotFound(sp, foundCount, world.spots.length);
-        if (foundCount === world.spots.length) {
-          callbacks.onAllSpotsFound();
+    if (!this.courierMode) {
+      for (const sp of world.spots) {
+        if (sp.discovered) continue;
+        if (sp.minY && this.y < sp.minY) continue;
+        if (Math.hypot(this.x - sp.x, this.z - sp.z) < 14.0) {
+          world.markSpotDiscovered(sp);
+          const foundCount = world.spots.filter((s) => s.discovered).length;
+          this.stats.spotsFound = foundCount;
+          r.stamina = Math.min(1, r.stamina + 0.35);
+          r.boostTimer = Math.max(r.boostTimer, 1.5);
+          callbacks.onSpotFound(sp, foundCount, world.spots.length);
+          if (foundCount === world.spots.length) {
+            callbacks.onAllSpotsFound();
+          }
         }
       }
     }

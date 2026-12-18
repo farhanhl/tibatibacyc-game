@@ -75,9 +75,17 @@
         </div>
       </div>
       <nav id="main-menu-home" class="main-menu-nav" aria-label="Main Menu" data-i18n-aria="menu_aria">
-        <button id="menu-play-btn" type="button" class="btn-primary menu-btn">
-          <span data-i18n="menu_play">PLAY</span>
-          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Play"></i></span>
+        <button id="menu-career-btn" type="button" class="btn-primary menu-btn">
+          <span data-i18n="menu_career">CAREER</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Flag"></i></span>
+        </button>
+        <button id="menu-freeroam-btn" type="button" class="btn-secondary menu-btn">
+          <span data-i18n="menu_freeroam">FREE ROAM</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Compass"></i></span>
+        </button>
+        <button id="menu-garage-btn" type="button" class="btn-secondary menu-btn">
+          <span data-i18n="menu_garage">GARAGE</span>
+          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Wrench"></i></span>
         </button>
         <button id="menu-setting-btn" type="button" class="btn-secondary menu-btn">
           <span data-i18n="menu_settings">SETTINGS</span>
@@ -86,24 +94,6 @@
         <button id="menu-exit-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
           <span data-i18n="menu_exit">EXIT</span>
           <span class="menu-arrow" aria-hidden="true"><i data-lucide="LogOut"></i></span>
-        </button>
-      </nav>
-      <nav id="main-menu-modes" class="main-menu-nav" aria-label="Select Mode" data-i18n-aria="menu_modes_aria" hidden>
-        <button id="select-race-btn" type="button" class="btn-primary menu-btn">
-          <span data-i18n="menu_race">RACE</span>
-          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Flag"></i></span>
-        </button>
-        <button id="select-downhill-btn" type="button" class="btn-secondary menu-btn">
-          <span data-i18n="menu_downhill">DOWNHILL</span>
-          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Mountain"></i></span>
-        </button>
-        <button id="select-freeroam-btn" type="button" class="btn-secondary menu-btn">
-          <span data-i18n="menu_freeroam">FREE ROAM</span>
-          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Compass"></i></span>
-        </button>
-        <button id="mode-select-back-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
-          <span data-i18n="menu_back">BACK</span>
-          <span class="menu-arrow" aria-hidden="true"><i data-lucide="ArrowLeft"></i></span>
         </button>
       </nav>
     </div>
@@ -161,20 +151,20 @@
           <div id="mp-status" class="mp-status" hidden></div>
         </div>
       </div>
-      <div class="garage-subhead">
-        <span data-i18n="garage_bike_heading">BIKE</span>
-        <span id="bike-counter" class="picker-counter">1 / 5</span>
-      </div>
-      <div id="bike-picker" class="carousel-picker" role="group" aria-label="Select Bike Type" data-i18n-aria="garage_bike_aria">
-        <button id="bike-prev-btn" type="button" class="carousel-arrow" aria-label="Previous bike" data-i18n-aria="garage_bike_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
-        <div id="bike-slide" class="carousel-stage" tabindex="0">
-          <strong id="bike-name">ROADBIKE</strong>
-          <span id="bike-tag">700c Aero</span>
-          <div id="bike-dots" class="carousel-dots" aria-hidden="true"></div>
+      <div id="career-mode-picker">
+        <div class="garage-subhead">
+          <span data-i18n="garage_mode_heading">MODE</span>
+          <span id="career-mode-counter" class="picker-counter">1 / 2</span>
         </div>
-        <button id="bike-next-btn" type="button" class="carousel-arrow" aria-label="Next bike" data-i18n-aria="garage_bike_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+        <div id="career-mode-carousel" class="carousel-picker" role="group" aria-label="Select Mode" data-i18n-aria="garage_mode_aria">
+          <button id="career-mode-prev-btn" type="button" class="carousel-arrow" aria-label="Previous mode" data-i18n-aria="garage_mode_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <div id="career-mode-slide" class="carousel-stage" tabindex="0">
+            <strong id="career-mode-name">ROAD RACE</strong>
+            <div id="career-mode-dots" class="carousel-dots" aria-hidden="true"></div>
+          </div>
+          <button id="career-mode-next-btn" type="button" class="carousel-arrow" aria-label="Next mode" data-i18n-aria="garage_mode_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+        </div>
       </div>
-      <p id="bike-desc" data-i18n="bike_desc_roadbike">Aero roadbike with 2×11-speed groupset &amp; rim brakes. Highest top speed on Jl. Ahmad Yani straights &amp; Flyover descents.</p>
       <div class="garage-subhead">
         <span data-i18n="garage_char_heading">CHARACTER</span>
         <span id="cyclist-counter" class="picker-counter">1 / 8</span>
@@ -188,7 +178,19 @@
         <button id="cyclist-next-btn" type="button" class="carousel-arrow" aria-label="Next character" data-i18n-aria="garage_char_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
       </div>
       <div class="garage-subhead">
-        <span data-i18n="garage_livery_heading">FRAME LIVERY</span>
+        <span data-i18n="garage_bike_heading">BIKE</span>
+        <span id="bike-counter" class="picker-counter">1 / 5</span>
+      </div>
+      <div id="bike-picker" class="carousel-picker" role="group" aria-label="Select Bike Type" data-i18n-aria="garage_bike_aria">
+        <button id="bike-prev-btn" type="button" class="carousel-arrow" aria-label="Previous bike" data-i18n-aria="garage_bike_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+        <div id="bike-slide" class="carousel-stage" tabindex="0">
+          <strong id="bike-name">ROADBIKE</strong>
+          <div id="bike-dots" class="carousel-dots" aria-hidden="true"></div>
+        </div>
+        <button id="bike-next-btn" type="button" class="carousel-arrow" aria-label="Next bike" data-i18n-aria="garage_bike_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+      </div>
+      <div class="garage-subhead">
+        <span data-i18n="garage_livery_heading">BIKE COLOR</span>
         <span id="livery-counter" class="picker-counter">1 / 6</span>
       </div>
       <div id="livery-picker" class="carousel-picker" role="group" aria-label="Select Frame Livery" data-i18n-aria="garage_livery_aria">
@@ -198,7 +200,6 @@
             <span id="livery-swatch" class="livery-swatch"></span>
             <strong id="livery-name">FACTORY</strong>
           </div>
-          <span id="livery-tag">Equipped</span>
           <div id="livery-dots" class="carousel-dots" aria-hidden="true"></div>
         </div>
         <button id="livery-next-btn" type="button" class="carousel-arrow" aria-label="Next livery" data-i18n-aria="garage_livery_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
@@ -233,9 +234,95 @@
           </div>
         </div>
       </div>
+      <button id="garage-open-shop-btn" type="button" class="btn-secondary garage-shop-link-btn">
+        <i data-lucide="Wrench"></i>
+        <span data-i18n="garage_open_shop">OPEN GARAGE</span>
+      </button>
       <div class="garage-actions">
         <button id="garage-go-btn" type="button" class="btn-primary" data-i18n="garage_go_race">START RACE!</button>
         <button id="garage-back-btn" type="button" class="btn-secondary" data-i18n="garage_back">BACK</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Dedicated 3D Workshop Garage -->
+  <section id="shop-garage" aria-labelledby="shop-heading" hidden>
+    <div class="garage-card shop-garage-card">
+      <div class="garage-head">
+        <div class="garage-head-row">
+          <h2 id="shop-heading" data-i18n="shop_heading">GARAGE WORKSHOP</h2>
+          <div id="shop-coins-badge" class="coins-pill"><i data-lucide="Coins"></i><span id="shop-coins">0</span></div>
+        </div>
+        <p class="shop-sub" data-i18n="shop_sub">Customize &amp; unlock bikes, riders &amp; liveries</p>
+      </div>
+      <div id="shop-tabs" class="shop-tabs" role="tablist">
+        <button type="button" class="shop-tab active" data-shop-tab="bike"><i data-lucide="Bike"></i><span data-i18n="shop_tab_bike">BIKE</span></button>
+        <button type="button" class="shop-tab" data-shop-tab="char"><i data-lucide="User"></i><span data-i18n="shop_tab_char">CHARACTER</span></button>
+        <button type="button" class="shop-tab" data-shop-tab="livery"><i data-lucide="Palette"></i><span data-i18n="shop_tab_livery">LIVERY</span></button>
+      </div>
+      <div id="shop-tab-bike" class="shop-panel">
+        <div class="garage-subhead">
+          <span data-i18n="garage_bike_heading">BIKE</span>
+          <span id="shop-bike-counter" class="picker-counter">1 / 5</span>
+        </div>
+        <div id="shop-bike-picker" class="carousel-picker">
+          <button id="shop-bike-prev" type="button" class="carousel-arrow" aria-label="Previous bike" data-i18n-aria="garage_bike_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <div id="shop-bike-slide" class="carousel-stage" tabindex="0">
+            <strong id="shop-bike-name">FOLDING BIKE</strong>
+            <div id="shop-bike-dots" class="carousel-dots" aria-hidden="true"></div>
+          </div>
+          <button id="shop-bike-next" type="button" class="carousel-arrow" aria-label="Next bike" data-i18n-aria="garage_bike_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+        </div>
+        <div class="stat-bars">
+          <div class="stat-row"><span data-i18n="stat_speed">TOP SPEED</span>
+            <div class="stat-track"><div id="shop-stat-speed" class="stat-fill"></div></div>
+          </div>
+          <div class="stat-row"><span data-i18n="stat_accel">ACCELERATION</span>
+            <div class="stat-track"><div id="shop-stat-accel" class="stat-fill"></div></div>
+          </div>
+          <div class="stat-row"><span data-i18n="stat_hop">BUNNYHOP</span>
+            <div class="stat-track"><div id="shop-stat-hop" class="stat-fill"></div></div>
+          </div>
+          <div class="stat-row"><span data-i18n="stat_agile">AGILITY</span>
+            <div class="stat-track"><div id="shop-stat-agile" class="stat-fill"></div></div>
+          </div>
+        </div>
+      </div>
+      <div id="shop-tab-char" class="shop-panel" hidden>
+        <div class="garage-subhead">
+          <span data-i18n="garage_char_heading">CHARACTER</span>
+          <span id="shop-char-counter" class="picker-counter">1 / 8</span>
+        </div>
+        <div id="shop-char-picker" class="carousel-picker">
+          <button id="shop-char-prev" type="button" class="carousel-arrow" aria-label="Previous character" data-i18n-aria="garage_char_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <div id="shop-char-slide" class="carousel-stage" tabindex="0">
+            <strong id="shop-char-name">RAKA</strong>
+            <div id="shop-char-dots" class="carousel-dots" aria-hidden="true"></div>
+          </div>
+          <button id="shop-char-next" type="button" class="carousel-arrow" aria-label="Next character" data-i18n-aria="garage_char_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+        </div>
+      </div>
+      <div id="shop-tab-livery" class="shop-panel" hidden>
+        <div class="garage-subhead">
+          <span data-i18n="garage_livery_heading">FRAME LIVERY</span>
+          <span id="shop-livery-counter" class="picker-counter">1 / 6</span>
+        </div>
+        <div id="shop-livery-picker" class="carousel-picker">
+          <button id="shop-livery-prev" type="button" class="carousel-arrow" aria-label="Previous livery" data-i18n-aria="garage_livery_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <div id="shop-livery-slide" class="carousel-stage livery-stage" tabindex="0">
+            <div class="livery-title-row">
+              <span id="shop-livery-swatch" class="livery-swatch"></span>
+              <strong id="shop-livery-name">FACTORY</strong>
+            </div>
+            <div id="shop-livery-dots" class="carousel-dots" aria-hidden="true"></div>
+          </div>
+          <button id="shop-livery-next" type="button" class="carousel-arrow" aria-label="Next livery" data-i18n-aria="garage_livery_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+        </div>
+      </div>
+      <div class="shop-drag-hint"><i data-lucide="RotateCcw"></i><span data-i18n="shop_drag_hint">DRAG TO ROTATE</span></div>
+      <div class="garage-actions">
+        <button id="shop-action-btn" type="button" class="btn-primary">EQUIPPED</button>
+        <button id="shop-back-btn" type="button" class="btn-secondary" data-i18n="garage_back">BACK</button>
       </div>
     </div>
   </section>
@@ -260,6 +347,11 @@
         <span id="hud-room-count">1 ONLINE</span>
         <button id="btn-copy-room" type="button" title="Copy room code" data-i18n-title="hud_copy_title" data-i18n="hud_copy">COPY</button>
       </div>
+      <div id="mp-social-bar" hidden>
+        <button id="mp-btn-wave" type="button" class="mp-social-btn"><i data-lucide="Hand"></i><span data-i18n="mp_emote_wave">Hi!</span></button>
+        <button id="mp-btn-go" type="button" class="mp-social-btn"><i data-lucide="Navigation"></i><span data-i18n="mp_emote_go">Let's go!</span></button>
+        <button id="mp-btn-wait" type="button" class="mp-social-btn"><i data-lucide="Clock"></i><span data-i18n="mp_emote_wait">Wait!</span></button>
+      </div>
     </div>
 
     <div class="hud-top-center">
@@ -269,6 +361,19 @@
       </div>
       <div class="progress-track">
         <div id="progress-fill"></div>
+      </div>
+      <div id="courier-hud-bar" hidden>
+        <div class="courier-order-row">
+          <span id="courier-order-tier" class="courier-tier-badge">DRINK</span>
+          <strong id="courier-order-title">PICKUP</strong>
+          <span id="courier-streak-badge" class="courier-streak-pill">STREAK x1</span>
+        </div>
+        <div id="courier-cond-wrap" class="courier-cond-wrap" hidden>
+          <span data-i18n="courier_condition_label">PACKAGE</span>
+          <div class="courier-cond-track">
+            <div id="courier-cond-fill"></div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -283,6 +388,7 @@
           </g>
           <g id="minimap-freeroam" hidden></g>
           <g id="minimap-downhill" hidden></g>
+          <g id="minimap-coastal" hidden></g>
         </svg>
       </div>
       <button id="btn-mobile-pause" type="button" aria-label="Pause" title="Pause" data-i18n-aria="hud_pause_aria" data-i18n-title="hud_pause_aria">
@@ -296,6 +402,24 @@
         <strong id="compass-dist">0M</strong>
       </div>
       <div id="downhill-wind" hidden><span id="wind-icon-wrap" aria-hidden="true"><i data-lucide="Wind"></i></span><span id="wind-text">WIND 0 KM/H</span></div>
+      <div class="hud-dash">
+        <div class="telemetry-row">
+          <span class="metric"><strong id="speed">00</strong> <small>KM/H</small></span>
+          <span class="metric"><strong id="cadence">00</strong> <small>RPM</small></span>
+        </div>
+        <div id="draft-meter-wrap" hidden>
+          <span id="draft-meter-label" class="draft-tag" data-i18n="hud_draft_label">DRAFT</span>
+          <div class="draft-track">
+            <div id="draft-meter-fill"></div>
+          </div>
+        </div>
+        <div class="stamina-wrap" title="Stamina (Hold Shift to Sprint)" data-i18n-title="hud_stamina_title">
+          <span class="stamina-tag" data-i18n="hud_stamina">STAMINA</span>
+          <div class="stamina-track">
+            <div id="stamina-fill"></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div id="roam-challenge-banner" hidden>
@@ -311,35 +435,9 @@
 
     <div id="mud-splatter-overlay" aria-hidden="true"></div>
 
-    <div id="mp-social-bar" hidden>
-      <button id="mp-btn-wave" type="button" class="mp-social-btn"><i data-lucide="Hand"></i><span data-i18n="mp_emote_wave">Hi!</span></button>
-      <button id="mp-btn-drink" type="button" class="mp-social-btn"><i data-lucide="MessageCircle"></i><span data-i18n="mp_emote_drink">Coffee!</span></button>
-      <button id="mp-btn-wait" type="button" class="mp-social-btn"><i data-lucide="Bell"></i><span data-i18n="mp_emote_wait">Wait!</span></button>
-      <button id="mp-btn-duel" type="button" class="mp-social-btn accent"><i data-lucide="Swords"></i><span data-i18n="mp_duel_btn">DUEL</span></button>
-    </div>
-
     <div id="roam-prompt" hidden></div>
 
     <div id="toast" aria-live="polite"></div>
-
-    <div class="hud-dash">
-      <div class="telemetry-row">
-        <span class="metric"><strong id="speed">00</strong> <small>KM/H</small></span>
-        <span class="metric"><strong id="cadence">00</strong> <small>RPM</small></span>
-      </div>
-      <div id="draft-meter-wrap" hidden>
-        <span id="draft-meter-label" class="draft-tag" data-i18n="hud_draft_label">DRAFT</span>
-        <div class="draft-track">
-          <div id="draft-meter-fill"></div>
-        </div>
-      </div>
-      <div class="stamina-wrap" title="Stamina (Hold Shift to Sprint)" data-i18n-title="hud_stamina_title">
-        <span class="stamina-tag" data-i18n="hud_stamina">STAMINA</span>
-        <div class="stamina-track">
-          <div id="stamina-fill"></div>
-        </div>
-      </div>
-    </div>
 
     <div class="hud-timer">
       <div id="timer">00:00.00</div>
@@ -347,13 +445,13 @@
     </div>
 
     <div id="help">
-      <span data-i18n-html="help_pedal"><kbd>W</kbd> Pedal</span>
-      <span data-i18n-html="help_steer"><kbd>A</kbd><kbd>D</kbd> Steer</span>
-      <span data-i18n-html="help_brake"><kbd>S</kbd> Brake</span>
-      <span data-i18n-html="help_sprint"><kbd>SHIFT</kbd> Sprint</span>
-      <span data-i18n-html="help_hop"><kbd>SPACE</kbd> Bunnyhop</span>
-      <span data-i18n-html="help_wheelie"><kbd>E</kbd> Wheelie</span>
-      <span data-i18n-html="help_bell"><kbd>B</kbd> Bell</span>
+      <span id="help-pedal" data-i18n-html="help_pedal"><kbd>W</kbd> Pedal</span>
+      <span id="help-steer" data-i18n-html="help_steer"><kbd>A</kbd><kbd>D</kbd> Steer</span>
+      <span id="help-brake" data-i18n-html="help_brake"><kbd>S</kbd> Brake</span>
+      <span id="help-sprint" data-i18n-html="help_sprint"><kbd>SHIFT</kbd> Sprint</span>
+      <span id="help-hop" data-i18n-html="help_hop"><kbd>SPACE</kbd> Bunnyhop</span>
+      <span id="help-wheelie" data-i18n-html="help_wheelie"><kbd>E</kbd> Wheelie</span>
+      <span id="help-bell" data-i18n-html="help_bell"><kbd>B</kbd> Bell</span>
       <span data-i18n-html="help_weather"><kbd>T</kbd> Weather</span>
       <span data-i18n-html="help_time"><kbd>N</kbd> Time</span>
       <span data-i18n-html="help_cam"><kbd>C</kbd> Camera</span>

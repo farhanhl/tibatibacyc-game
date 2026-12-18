@@ -55,6 +55,11 @@ export const POLY_CHARACTERS = {
 
 export const ALL_POLY_CHARACTER_PATHS: readonly string[] = Object.values(POLY_CHARACTERS);
 
+export const POLY_GARAGE_CHARACTERS = {
+  mechanicMale: 'characters/mechanic-male.glb',
+  mechanicFemale: 'characters/mechanic-female.glb',
+} as const;
+
 export const POLY_MOUNTAIN_CHARACTERS = {
   camperMan1: 'mountain_characters/camper_man-1.glb',
   camperMan2: 'mountain_characters/camper-man-2.glb',
@@ -82,7 +87,9 @@ export const POLY_UTILITIES = {
   carriage: 'utilities/carriage.glb',
   crosswalk: 'utilities/crosswalk.glb',
   curbCorner: 'utilities/curb-corner.glb',
+  curveMirror: 'utilities/curve-mirror.glb',
   drainCover: 'utilities/drain-cover.glb',
+  glassPhoneBooth: 'utilities/glass-phone-booth.glb',
   groundMarkingArrow: 'utilities/ground-marking-arrow.glb',
   groundMarkingLine: 'utilities/ground-marking-line.glb',
   groundTileDirt: 'utilities/ground-tile-dirt.glb',
@@ -95,15 +102,22 @@ export const POLY_UTILITIES = {
   pavingTile: 'utilities/paving-tile.glb',
   rock: 'utilities/rock.glb',
   rockArch: 'utilities/rock-arch.glb',
+  rollerCabinet: 'utilities/roller-cabinet.glb',
   sodaBottle: 'utilities/soda-bottle.glb',
   sodaCup: 'utilities/soda-cup.glb',
+  spannerSet: 'utilities/spanner-set.glb',
   speedBump: 'utilities/speed-bump.glb',
   streetBench: 'utilities/street-bench.glb',
   streetLamp: 'utilities/street-lamp.glb',
+  toolbox: 'utilities/toolbox.glb',
   trafficCone: 'utilities/traffic-cone.glb',
   trafficLight: 'utilities/traffic-light.glb',
+  trayCart: 'utilities/tray-cart.glb',
   triangleSignBoardWarning: 'utilities/triangle-sign-board-warning.glb',
   windSock: 'utilities/wind-sock.glb',
+  workLamp: 'utilities/work-lamp.glb',
+  nutTray: 'utilities/nut-tray.glb',
+  oilCan: 'utilities/oil-can.glb',
 } as const;
 
 export const POLY_ANIMALS = {
@@ -176,6 +190,11 @@ const POLY_FRONT_YAW_OFFSET: Partial<Record<string, number>> = {
 
 const loader = new GLTFLoader();
 const templateCache = new Map<string, Promise<PolyAssetTemplate>>();
+const loadedAssetPaths = new Set<string>();
+
+export function getUnloadedPolyAssets(relPaths: readonly string[]): string[] {
+  return Array.from(new Set(relPaths)).filter((p) => !loadedAssetPaths.has(p));
+}
 
 function normalizeMaterialForNoEnvMap(mat: THREE.Material): void {
   if (mat instanceof THREE.MeshStandardMaterial) {
@@ -325,6 +344,7 @@ export function loadPolyAsset(relPath: string): Promise<PolyAssetTemplate> {
                 root.position.y -= box.min.y;
               }
 
+              loadedAssetPaths.add(relPath);
               resolve({
                 scene: wrapper,
                 animations: gltf.animations || [],
@@ -351,6 +371,7 @@ export const ALL_POLY_ASSET_PATHS: readonly string[] = Array.from(
   new Set<string>([
     ...Object.values(POLY_BUILDINGS),
     ...Object.values(POLY_CHARACTERS),
+    ...Object.values(POLY_GARAGE_CHARACTERS),
     ...Object.values(POLY_MOUNTAIN_CHARACTERS),
     ...Object.values(POLY_CYCLISTS),
     ...Object.values(POLY_TREES),
@@ -361,8 +382,119 @@ export const ALL_POLY_ASSET_PATHS: readonly string[] = Array.from(
   ])
 );
 
+export const CORE_POLY_ASSET_PATHS: readonly string[] = Array.from(
+  new Set<string>([
+    ...Object.values(POLY_CYCLISTS),
+    POLY_UTILITIES.helmet,
+    POLY_CHARACTERS.deliveryMan,
+  ])
+);
+
+export const RACE_POLY_ASSET_PATHS: readonly string[] = Array.from(
+  new Set<string>([
+    ...CORE_POLY_ASSET_PATHS,
+    POLY_BUILDINGS.apartment,
+    POLY_BUILDINGS.capeCod,
+    POLY_BUILDINGS.convenienceStore,
+    POLY_BUILDINGS.cornerApartment,
+    POLY_BUILDINGS.cottage,
+    POLY_BUILDINGS.craftsman,
+    POLY_BUILDINGS.house,
+    POLY_BUILDINGS.largeBuilding,
+    POLY_BUILDINGS.pitGarage,
+    POLY_BUILDINGS.pitGarage2,
+    POLY_BUILDINGS.splitLevel,
+    POLY_BUILDINGS.streetKiosk,
+    ...ALL_POLY_CHARACTER_PATHS,
+    POLY_TREES.bush,
+    POLY_TREES.coconutPalm,
+    POLY_TREES.palm,
+    POLY_TREES.tree,
+    POLY_UTILITIES.busShelter,
+    POLY_UTILITIES.carriage,
+    POLY_UTILITIES.crosswalk,
+    POLY_UTILITIES.drainCover,
+    POLY_UTILITIES.groundMarkingArrow,
+    POLY_UTILITIES.groundMarkingLine,
+    POLY_UTILITIES.groundTileDirt,
+    POLY_UTILITIES.groundTileGrass,
+    POLY_UTILITIES.groundTileGravel,
+    POLY_UTILITIES.hamburger,
+    POLY_UTILITIES.pavingTile,
+    POLY_UTILITIES.sodaBottle,
+    POLY_UTILITIES.sodaCup,
+    POLY_UTILITIES.speedBump,
+    POLY_UTILITIES.streetBench,
+    POLY_UTILITIES.streetLamp,
+    POLY_UTILITIES.trafficCone,
+    POLY_UTILITIES.trafficLight,
+    POLY_UTILITIES.triangleSignBoardWarning,
+    POLY_VEHICLES.carBody,
+    POLY_VEHICLES.chopper,
+    POLY_VEHICLES.companyCar,
+    POLY_VEHICLES.courierScooter,
+    POLY_VEHICLES.gtCar,
+    POLY_VEHICLES.passengerCar,
+    POLY_VEHICLES.patrolCar,
+    POLY_VEHICLES.policeMoto,
+    POLY_VEHICLES.superbike,
+    POLY_VEHICLES.truck,
+  ])
+);
+
+export const BOOT_POLY_ASSET_PATHS: readonly string[] = RACE_POLY_ASSET_PATHS;
+
+export const GARAGE_POLY_ASSET_PATHS: readonly string[] = Array.from(
+  new Set<string>([
+    ...CORE_POLY_ASSET_PATHS,
+    POLY_GARAGE_CHARACTERS.mechanicMale,
+    POLY_GARAGE_CHARACTERS.mechanicFemale,
+    POLY_ANIMALS.cat,
+    POLY_TREES.bush,
+    POLY_UTILITIES.bikeRack,
+    POLY_UTILITIES.nutTray,
+    POLY_UTILITIES.oilCan,
+    POLY_UTILITIES.rollerCabinet,
+    POLY_UTILITIES.sodaBottle,
+    POLY_UTILITIES.sodaCup,
+    POLY_UTILITIES.spannerSet,
+    POLY_UTILITIES.streetBench,
+    POLY_UTILITIES.toolbox,
+    POLY_UTILITIES.trafficCone,
+    POLY_UTILITIES.trayCart,
+    POLY_UTILITIES.workLamp,
+  ])
+);
+
+export const FREEROAM_POLY_ASSET_PATHS: readonly string[] = Array.from(
+  new Set<string>([
+    ...RACE_POLY_ASSET_PATHS,
+    POLY_ANIMALS.cat,
+    POLY_ANIMALS.chicken,
+    POLY_ANIMALS.crocodile,
+    POLY_ANIMALS.dog,
+    POLY_ANIMALS.pig,
+    POLY_BUILDINGS.factory,
+    POLY_BUILDINGS.hospital,
+    POLY_BUILDINGS.reedMarketStall,
+    POLY_BUILDINGS.ticketBooth,
+    POLY_TREES.deadTree,
+    POLY_UTILITIES.bikeRack,
+    POLY_UTILITIES.curbCorner,
+    POLY_UTILITIES.groundTileSand,
+    POLY_UTILITIES.groundTileWater,
+    POLY_UTILITIES.rock,
+    POLY_WATERCRAFT.bananaBoat,
+    POLY_WATERCRAFT.boat,
+    POLY_WATERCRAFT.speedboat,
+  ])
+);
+
+export const COURIER_POLY_ASSET_PATHS: readonly string[] = FREEROAM_POLY_ASSET_PATHS;
+
 export const DOWNHILL_POLY_ASSET_PATHS: readonly string[] = Array.from(
   new Set<string>([
+    ...CORE_POLY_ASSET_PATHS,
     POLY_BUILDINGS.mountainHut,
     POLY_BUILDINGS.mountainRestaurant,
     ...ALL_POLY_MOUNTAIN_CHARACTER_PATHS,
@@ -385,19 +517,49 @@ export const DOWNHILL_POLY_ASSET_PATHS: readonly string[] = Array.from(
   ])
 );
 
-const DOWNHILL_ONLY_SET = new Set<string>([
-  POLY_BUILDINGS.mountainHut,
-  POLY_BUILDINGS.mountainRestaurant,
-  ...ALL_POLY_MOUNTAIN_CHARACTER_PATHS,
-  POLY_TREES.stonePine,
-  POLY_UTILITIES.amberRock,
-  POLY_UTILITIES.rockArch,
-  POLY_UTILITIES.windSock,
-  POLY_VEHICLES.plane,
-]);
-
-export const BOOT_POLY_ASSET_PATHS: readonly string[] = ALL_POLY_ASSET_PATHS.filter(
-  (p) => !DOWNHILL_ONLY_SET.has(p)
+export const COASTAL_POLY_ASSET_PATHS: readonly string[] = Array.from(
+  new Set<string>([
+    ...CORE_POLY_ASSET_PATHS,
+    POLY_BUILDINGS.cottage,
+    POLY_BUILDINGS.capeCod,
+    POLY_BUILDINGS.craftsman,
+    POLY_BUILDINGS.splitLevel,
+    POLY_BUILDINGS.reedMarketStall,
+    POLY_BUILDINGS.ticketBooth,
+    POLY_WATERCRAFT.boat,
+    POLY_WATERCRAFT.speedboat,
+    POLY_WATERCRAFT.bananaBoat,
+    POLY_VEHICLES.plane,
+    POLY_CHARACTERS.arcadeTeen,
+    POLY_CHARACTERS.deckhand,
+    POLY_CHARACTERS.femaleTraveller,
+    POLY_CHARACTERS.gymMember,
+    POLY_CHARACTERS.jogger,
+    POLY_CHARACTERS.maleTraveller,
+    POLY_CHARACTERS.referee,
+    POLY_CHARACTERS.studentF,
+    POLY_CHARACTERS.suburbanMom,
+    ...ALL_POLY_MOUNTAIN_CHARACTER_PATHS,
+    POLY_TREES.palm,
+    POLY_TREES.coconutPalm,
+    POLY_TREES.bush,
+    POLY_TREES.deadTree,
+    POLY_UTILITIES.rock,
+    POLY_UTILITIES.rockArch,
+    POLY_UTILITIES.amberRock,
+    POLY_UTILITIES.windSock,
+    POLY_UTILITIES.streetBench,
+    POLY_UTILITIES.bikeRack,
+    POLY_UTILITIES.groundTileGravel,
+    POLY_UTILITIES.groundTileSand,
+    POLY_UTILITIES.groundTileDirt,
+    POLY_UTILITIES.groundTileGrass,
+    POLY_UTILITIES.groundTileWater,
+    POLY_ANIMALS.crocodile,
+    POLY_ANIMALS.dog,
+    POLY_ANIMALS.pig,
+    POLY_ANIMALS.chicken,
+  ])
 );
 
 export async function preloadPolyAssets(
@@ -405,7 +567,7 @@ export async function preloadPolyAssets(
   onProgress?: (loaded: number, total: number) => void,
   concurrency = 6
 ): Promise<void> {
-  const unique = Array.from(new Set(relPaths));
+  const unique = getUnloadedPolyAssets(relPaths);
   const total = unique.length;
   if (total === 0) {
     onProgress?.(0, 0);

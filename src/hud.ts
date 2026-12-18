@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { CoastalGravelSimulation } from './coastalGravelSim';
+import { CoastalGravelTrack } from './coastalGravelTrack';
+import { CourierRushController } from './courierSim';
 import { DownhillSimulation } from './downhillSim';
 import { DownhillTrack } from './downhillTrack';
 import { FreeRoamSimulation, FreeRoamWorld, worldToMinimapFreeRoam } from './freeroam';
@@ -16,7 +19,7 @@ import {
 } from './i18n';
 import { TOTAL_LAPS } from './race';
 import { CityTrack } from './track';
-import { BikeType, DistrictInfo, DownhillSample, GameMode, RacerState, RaceStats, TimeOfDay, TrackSample, WeatherMode } from './types';
+import { BikeType, CoastalSample, DistrictInfo, DownhillSample, GameMode, RacerState, RaceStats, TimeOfDay, TrackSample, WeatherMode } from './types';
 
 function el<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -39,7 +42,12 @@ export class HudController {
   private readonly loadingStatusEl = document.getElementById('loading-status') as HTMLElement | null;
   private readonly titleEl = el('title');
   private readonly garageEl = el('garage');
-  private readonly bikeDescEl = el('bike-desc');
+  private readonly shopGarageEl = el('shop-garage');
+  private readonly careerModePickerEl = document.getElementById('career-mode-picker') as HTMLElement | null;
+  private readonly shopStatSpeedEl = el('shop-stat-speed');
+  private readonly shopStatAccelEl = el('shop-stat-accel');
+  private readonly shopStatHopEl = el('shop-stat-hop');
+  private readonly shopStatAgileEl = el('shop-stat-agile');
   private readonly statSpeedEl = el('stat-speed');
   private readonly statAccelEl = el('stat-accel');
   private readonly statHopEl = el('stat-hop');
@@ -80,6 +88,7 @@ export class HudController {
   private readonly minimapRaceEl = el('minimap-race');
   private readonly minimapFreeroamEl = el('minimap-freeroam');
   private readonly minimapDownhillEl = el('minimap-downhill');
+  private readonly minimapCoastalEl = el('minimap-coastal');
   private readonly downhillWindEl = el('downhill-wind');
   private lastWindDir = 0;
   private readonly minimapPathEl = el('minimap-path');
@@ -105,6 +114,15 @@ export class HudController {
   private readonly helpInteractEl = el('help-interact');
   private readonly touchDismountEl = el<HTMLButtonElement>('touch-dismount');
   private readonly touchInteractEl = el<HTMLButtonElement>('touch-interact');
+  private readonly touchBellEl = el<HTMLButtonElement>('touch-bell');
+  private readonly touchWheelieEl = el<HTMLButtonElement>('touch-wheelie');
+  private readonly touchHopEl = el<HTMLButtonElement>('touch-hop');
+  private readonly touchSprintEl = el<HTMLButtonElement>('touch-sprint');
+  private readonly helpPedalEl = el('help-pedal');
+  private readonly helpBrakeEl = el('help-brake');
+  private readonly helpHopEl = el('help-hop');
+  private readonly helpWheelieEl = el('help-wheelie');
+  private readonly helpBellEl = el('help-bell');
   private readonly roamNetPanelEl = el('roam-net-panel');
   private readonly hudRoomBadgeEl = el('hud-room-badge');
   private readonly hudRoomCodeEl = el('hud-room-code');
@@ -115,10 +133,19 @@ export class HudController {
   private readonly mudSplatterEl = document.getElementById('mud-splatter-overlay');
   private readonly mpSocialBarEl = document.getElementById('mp-social-bar');
   private readonly raceLapsRowEl = document.getElementById('race-laps-row');
+  private readonly courierHudBarEl = document.getElementById('courier-hud-bar');
+  private readonly courierOrderTierEl = document.getElementById('courier-order-tier');
+  private readonly courierOrderTitleEl = document.getElementById('courier-order-title');
+  private readonly courierCondWrapEl = document.getElementById('courier-cond-wrap');
+  private readonly courierCondFillEl = document.getElementById('courier-cond-fill');
+  private readonly courierStreakBadgeEl = document.getElementById('courier-streak-badge');
 
   private readonly riderDots: SVGCircleElement[] = [];
   private readonly downhillDots: SVGCircleElement[] = [];
+  private readonly coastalDots: SVGCircleElement[] = [];
+  private coastalMapScale = { minX: -100, minZ: -350, scale: 0.12, ox: 10, oz: 10 };
   private readonly freeRoamSpotDots: SVGCircleElement[] = [];
+  private readonly courierPinDots: SVGCircleElement[] = [];
   private clubRaceRouteEl: SVGPolylineElement | null = null;
   private clubRaceDotsGroup: SVGGElement | null = null;
   private readonly clubRaceDots: SVGCircleElement[] = [];
@@ -163,9 +190,11 @@ export class HudController {
   private lastSpotDiscovered: boolean[] = [];
   private isFreeRoamMode = false;
   private currentMode: GameMode = 'race';
-  private currentBike: BikeType = 'roadbike';
+  private currentRaceLaps = TOTAL_LAPS;
+  private currentBike: BikeType = 'seli';
   private currentMuted = false;
   private currentOnFoot = false;
+  private currentControlState: 'bike' | 'foot' | 'boat' = 'bike';
   private lastDismountHidden: boolean | null = null;
   private lastDismountLabel = '';
   private lastOnlineBadge: { roomCode: string; playerCount: number; isHost: boolean } | null = null;
@@ -187,6 +216,7 @@ export class HudController {
     this.updateGarageStats(this.currentBike);
     this.setMuted(this.currentMuted);
     this.setDismounted(this.currentOnFoot);
+    this.setControlState(this.currentControlState);
     if (this.lastOnlineBadge) {
       this.setOnlineBadge(
         this.lastOnlineBadge.roomCode,
@@ -199,41 +229,75 @@ export class HudController {
   setMode(mode: GameMode): void {
     this.currentMode = mode;
     const isRoam = mode === 'freeroam';
+    const isCourier = mode === 'courier';
+    const isCoastal = mode === 'coastal_gravel';
+    const isCity = isRoam || isCourier;
     const isDownhill = mode === 'downhill';
-    this.isFreeRoamMode = isRoam;
-    this.minimapRaceEl.toggleAttribute('hidden', isRoam || isDownhill);
-    this.minimapRaceEl.style.display = isRoam || isDownhill ? 'none' : '';
-    this.minimapFreeroamEl.toggleAttribute('hidden', !isRoam);
-    this.minimapFreeroamEl.style.display = isRoam ? '' : 'none';
+    this.isFreeRoamMode = isCity;
+    this.minimapRaceEl.toggleAttribute('hidden', isCity || isDownhill || isCoastal);
+    this.minimapRaceEl.style.display = isCity || isDownhill || isCoastal ? 'none' : '';
+    this.minimapFreeroamEl.toggleAttribute('hidden', !isCity);
+    this.minimapFreeroamEl.style.display = isCity ? '' : 'none';
     this.minimapDownhillEl.toggleAttribute('hidden', !isDownhill);
     this.minimapDownhillEl.style.display = isDownhill ? '' : 'none';
+    this.minimapCoastalEl.toggleAttribute('hidden', !isCoastal);
+    this.minimapCoastalEl.style.display = isCoastal ? '' : 'none';
+    for (const dot of this.freeRoamSpotDots) {
+      dot.style.display = isCourier ? 'none' : '';
+    }
+    for (const dot of this.courierPinDots) {
+      dot.style.display = isCourier ? '' : 'none';
+    }
+    if (this.courierHudBarEl) {
+      this.courierHudBarEl.hidden = !isCourier;
+    }
+    this.posRankEl.classList.remove('is-urgent');
     this.garageGoBtnEl.textContent = isRoam
       ? t('garage_go_freeroam')
-      : isDownhill
-        ? t('garage_go_downhill')
-        : t('garage_go_race');
+      : isCourier
+        ? t('garage_go_courier')
+        : isCoastal
+          ? t('garage_go_gravel')
+          : isDownhill
+            ? t('garage_go_downhill')
+            : t('garage_go_race');
     this.garageSubEl.textContent = isRoam
       ? t('garage_sub_freeroam')
-      : isDownhill
-        ? t('garage_sub_downhill')
-        : t('garage_sub_race');
-    this.posDenomEl.textContent = isRoam ? '/ 7' : isDownhill ? '/ 6' : '/ 8';
+      : isCourier
+        ? t('garage_sub_courier')
+        : isCoastal
+          ? t('garage_sub_gravel_laps', { laps: this.currentRaceLaps === 3 ? 3 : 2 })
+          : isDownhill
+            ? t('garage_sub_downhill')
+            : t('garage_sub_race_laps', { laps: this.currentRaceLaps });
+    if (this.careerModePickerEl) {
+      this.careerModePickerEl.toggleAttribute('hidden', isRoam);
+    }
+    this.garageEl.querySelector('#garage-heading')?.setAttribute('data-i18n', isRoam ? 'garage_heading' : 'garage_career_heading');
+    const headingEl = document.getElementById('garage-heading');
+    if (headingEl) {
+      headingEl.textContent = isRoam ? t('garage_heading') : t('garage_career_heading');
+    }
+    this.posDenomEl.textContent = isRoam ? '/ 7' : isCourier ? 'DEL' : isDownhill ? '/ 6' : '/ 8';
     this.helpDismountEl.toggleAttribute('hidden', !isRoam);
     this.helpInteractEl.toggleAttribute('hidden', !isRoam);
     this.touchDismountEl.toggleAttribute('hidden', !isRoam);
     this.lastDismountHidden = !isRoam;
     this.lastDismountLabel = '';
-    this.roamCompassEl.toggleAttribute('hidden', !isRoam);
+    this.roamCompassEl.toggleAttribute('hidden', !isCity);
     this.roamNetPanelEl.toggleAttribute('hidden', !isRoam);
     if (this.raceLapsRowEl) {
-      this.raceLapsRowEl.toggleAttribute('hidden', mode !== 'race');
+      this.raceLapsRowEl.toggleAttribute('hidden', mode !== 'race' && mode !== 'coastal_gravel');
+      const pill5 = this.raceLapsRowEl.querySelector<HTMLButtonElement>('[data-laps="5"]');
+      if (pill5) pill5.hidden = isCoastal;
     }
     if (!isDownhill) {
       this.updateMudSplatter(0);
     }
-    if (mode !== 'race') {
+    if (mode !== 'race' && mode !== 'coastal_gravel') {
       this.updateDraftMeter(0, false);
     }
+    this.setControlState('bike');
     if (!isRoam) {
       this.setOnlineSocialVisible(false);
     }
@@ -295,8 +359,29 @@ export class HudController {
     this.timeMalamEl?.toggleAttribute('hidden', tod !== 'malam');
   }
 
+  setControlState(state: 'bike' | 'foot' | 'boat'): void {
+    this.currentControlState = state;
+    const onBike = state === 'bike';
+    const onFoot = state === 'foot';
+    this.touchBellEl.hidden = !onBike;
+    this.touchWheelieEl.hidden = !onBike;
+    this.touchHopEl.hidden = !onBike;
+    this.touchSprintEl.hidden = state === 'boat';
+    if (onFoot) {
+      this.touchSprintEl.textContent = t('hud_touch_run');
+    } else if (onBike) {
+      this.touchSprintEl.textContent = t('hud_touch_sprint');
+    }
+    this.helpBrakeEl.hidden = !onBike;
+    this.helpHopEl.hidden = !onBike;
+    this.helpWheelieEl.hidden = !onBike;
+    this.helpBellEl.hidden = !onBike;
+    this.helpPedalEl.innerHTML = onFoot ? t('help_walk') : t('help_pedal');
+  }
+
   setDismounted(onFoot: boolean): void {
     this.currentOnFoot = onFoot;
+    this.setControlState(onFoot ? 'foot' : 'bike');
     const label = onFoot ? t('hud_mount_btn') : t('hud_dismount_btn');
     this.touchDismountEl.textContent = label;
     this.lastDismountLabel = label;
@@ -496,6 +581,49 @@ export class HudController {
     this.lastSpotDiscovered = world.spots.map((s) => s.discovered);
   }
 
+  initCoastalMinimap(track: CoastalGravelTrack, racers: RacerState[]): void {
+    this.minimapCoastalEl.innerHTML = '';
+    this.coastalDots.length = 0;
+
+    const raw = track.getMinimapPoints(140);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [x, z] of raw) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    const span = Math.max(1, maxX - minX, maxZ - minZ);
+    const scale = 80 / span;
+    const ox = 50 - ((maxX + minX) * 0.5) * scale;
+    const oz = 50 - ((maxZ + minZ) * 0.5) * scale;
+    this.coastalMapScale = { minX, minZ, scale, ox, oz };
+
+    const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    poly.setAttribute(
+      'points',
+      raw.map(([x, z]) => `${(x * scale + ox).toFixed(1)},${(z * scale + oz).toFixed(1)}`).join(' ')
+    );
+    poly.setAttribute('fill', 'none');
+    poly.setAttribute('stroke', 'rgba(56, 189, 248, 0.55)');
+    poly.setAttribute('stroke-width', '3.2');
+    poly.setAttribute('stroke-linejoin', 'round');
+    this.minimapCoastalEl.appendChild(poly);
+
+    for (const r of racers) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('r', r.isPlayer ? '3.8' : '2.6');
+      c.setAttribute('fill', r.isPlayer ? '#ef4444' : r.jerseyColor);
+      c.setAttribute('stroke', '#0c0e12');
+      c.setAttribute('stroke-width', r.isPlayer ? '1.1' : '0.6');
+      this.minimapCoastalEl.appendChild(c);
+      this.coastalDots.push(c);
+    }
+  }
+
   initMinimap(track: CityTrack, racers: RacerState[]): void {
     const pts = track.minimapPoints.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
     this.minimapPathEl.setAttribute('points', pts);
@@ -549,9 +677,19 @@ export class HudController {
     this.loadingEl.textContent = msg;
   }
 
+  setRaceLapsSubtitle(laps: number): void {
+    this.currentRaceLaps = laps;
+    if (this.currentMode === 'race') {
+      this.garageSubEl.textContent = t('garage_sub_race_laps', { laps });
+    } else if (this.currentMode === 'coastal_gravel') {
+      this.garageSubEl.textContent = t('garage_sub_gravel_laps', { laps: laps === 3 ? 3 : 2 });
+    }
+  }
+
   enterTitle(): void {
     this.titleEl.hidden = false;
     this.garageEl.hidden = true;
+    this.shopGarageEl.hidden = true;
     this.hudEl.hidden = true;
     this.modalEl.hidden = true;
     this.modalEl.classList.remove('is-paused');
@@ -562,6 +700,17 @@ export class HudController {
   enterGarage(): void {
     this.titleEl.hidden = true;
     this.garageEl.hidden = false;
+    this.shopGarageEl.hidden = true;
+    this.hudEl.hidden = true;
+    this.modalEl.hidden = true;
+    this.modalEl.classList.remove('is-paused');
+    this.pauseMenuEl.hidden = true;
+  }
+
+  enterShopGarage(): void {
+    this.titleEl.hidden = true;
+    this.garageEl.hidden = true;
+    this.shopGarageEl.hidden = false;
     this.hudEl.hidden = true;
     this.modalEl.hidden = true;
     this.modalEl.classList.remove('is-paused');
@@ -615,16 +764,34 @@ export class HudController {
       },
     };
     const s = specs[bikeType];
-    this.bikeDescEl.textContent = s.desc;
     this.statSpeedEl.style.width = `${s.speed}%`;
     this.statAccelEl.style.width = `${s.accel}%`;
     this.statHopEl.style.width = `${s.hop}%`;
     this.statAgileEl.style.width = `${s.agile}%`;
   }
 
+  updateShopBikeStats(bikeType: BikeType): void {
+    const specs: Record<
+      BikeType,
+      { desc: string; speed: number; accel: number; hop: number; agile: number }
+    > = {
+      roadbike: { desc: t('bike_desc_roadbike'), speed: 96, accel: 78, hop: 72, agile: 75 },
+      fixie: { desc: t('bike_desc_fixie'), speed: 86, accel: 95, hop: 76, agile: 88 },
+      seli: { desc: t('bike_desc_seli'), speed: 80, accel: 88, hop: 98, agile: 98 },
+      gravel: { desc: t('bike_desc_gravel'), speed: 89, accel: 88, hop: 86, agile: 90 },
+      mtb: { desc: t('bike_desc_mtb'), speed: 84, accel: 92, hop: 94, agile: 93 },
+    };
+    const s = specs[bikeType];
+    this.shopStatSpeedEl.style.width = `${s.speed}%`;
+    this.shopStatAccelEl.style.width = `${s.accel}%`;
+    this.shopStatHopEl.style.width = `${s.hop}%`;
+    this.shopStatAgileEl.style.width = `${s.agile}%`;
+  }
+
   enterCountdown(): void {
     this.titleEl.hidden = true;
     this.garageEl.hidden = true;
+    this.shopGarageEl.hidden = true;
     this.hudEl.hidden = false;
     this.modalEl.hidden = true;
     this.modalEl.classList.remove('is-paused');
@@ -676,6 +843,239 @@ export class HudController {
     });
     this.pauseRestartBtnEl.hidden = true;
     this.pauseMenuEl.hidden = false;
+  }
+
+  showCoastalPauseModal(player: RacerState, raceTime: number, sim: CoastalGravelSimulation): void {
+    this.modalEl.classList.remove('is-paused');
+    this.modalEl.hidden = true;
+    this.pauseSubEl.textContent = t('coastal_pause_sub', {
+      rank: ordinal(player.rank),
+      lap: sim.currentLap,
+      total: sim.totalLaps,
+      time: formatTime(raceTime),
+    });
+    this.pauseRestartBtnEl.hidden = false;
+    this.pauseMenuEl.hidden = false;
+  }
+
+  showCoastalFinishModal(
+    racers: RacerState[],
+    player: RacerState,
+    stats: RaceStats,
+    coinsEarned: number,
+    isNewPb: boolean
+  ): void {
+    this.modalEl.classList.remove('is-paused');
+    this.modalHeadingEl.textContent =
+      player.rank <= 3
+        ? t('coastal_finish_podium', { rank: player.rank })
+        : t('coastal_finish_rank', { rank: player.rank });
+    const pbStr = isNewPb ? ` · ${t('finish_dh_pb')}` : '';
+    this.modalSubEl.textContent = `${t('finish_time_sub', { time: formatTime(player.finishTime) })} · +${coinsEarned} Coins${pbStr}`;
+    this.btnResumeEl.hidden = true;
+    this.btnFinishRoamEl.hidden = true;
+    if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = true;
+    this.btnRestartEl.hidden = false;
+    this.btnRestartEl.textContent = t('coastal_again');
+    this.btnModeEl.hidden = true;
+
+    const bikeLabel = localizeBikeLabel(stats.bikeType).toUpperCase();
+    const badge =
+      player.rank === 1
+        ? t('coastal_badge_king')
+        : player.rank <= 3
+          ? t('coastal_badge_pro')
+          : t('coastal_badge_rider');
+
+    this.stravaCardEl.innerHTML = `
+      <div class="strava-head">
+        <span>${t('coastal_card_head', { bike: bikeLabel })}</span>
+        <span class="strava-badge">${badge}</span>
+      </div>
+      <div class="strava-grid">
+        <div class="strava-stat"><small>${t('stat_distance')}</small><strong>${stats.distanceKm.toFixed(2)} km</strong></div>
+        <div class="strava-stat"><small>${t('stat_avg_max')}</small><strong>${stats.avgSpeedKmh.toFixed(0)} / ${stats.maxSpeedKmh.toFixed(0)}</strong></div>
+        <div class="strava-stat"><small>${t('stat_hop')}</small><strong>${stats.bunnyhops}×</strong></div>
+        <div class="strava-stat"><small>${t('coastal_card_head', { bike: bikeLabel })}</small><strong>${formatTime(player.finishTime)}</strong></div>
+      </div>`;
+    this.stravaCardEl.hidden = false;
+
+    const sorted = [...racers].sort((a, b) => a.rank - b.rank);
+    const leaderTime = sorted[0].finishTime > 0 ? sorted[0].finishTime : player.finishTime;
+    this.leaderboardEl.innerHTML = sorted
+      .map((r) => {
+        const gap =
+          r.rank === 1
+            ? formatTime(r.finishTime || player.finishTime)
+            : r.finished
+              ? `+${Math.max(0.1, r.finishTime - leaderTime).toFixed(1)}s`
+              : '+...';
+        return `<div class="lb-row ${r.isPlayer ? 'is-player' : ''}">
+          <span>${ordinal(r.rank)}</span>
+          <span class="lb-dot" style="background:${r.jerseyColor}"></span>
+          <span class="lb-name">${r.isPlayer ? t('player_you') : r.name}</span>
+          <span class="lb-gap">${gap}</span>
+        </div>`;
+      })
+      .join('');
+    this.leaderboardEl.hidden = false;
+    this.modalEl.hidden = false;
+  }
+
+  updateCoastal(
+    racers: RacerState[],
+    player: RacerState,
+    track: CoastalGravelTrack,
+    sim: CoastalGravelSimulation,
+    dt: number
+  ): void {
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0) this.toastEl.classList.remove('visible');
+    }
+    if (this.helpFadeTimer > 0) {
+      this.helpFadeTimer -= dt;
+      if (this.helpFadeTimer <= 0) this.helpEl.classList.add('fade');
+    }
+
+    const kmh = Math.round(player.speed * 3.6);
+    const speedStr = String(kmh).padStart(2, '0');
+    if (speedStr !== this.lastSpeed) {
+      this.lastSpeed = speedStr;
+      this.speedEl.textContent = speedStr;
+    }
+    const rpm =
+      (player.coasting && player.bikeType !== 'fixie') || player.speed < 0.3
+        ? 0
+        : Math.round(THREE.MathUtils.clamp(44 + player.speed * 3.2 + (player.sprinting ? 18 : 0), 0, 130));
+    const rpmStr = String(rpm).padStart(2, '0');
+    if (rpmStr !== this.lastRpm) {
+      this.lastRpm = rpmStr;
+      this.cadenceEl.textContent = rpmStr;
+    }
+    this.staminaFillEl.style.transform = `scaleX(${player.stamina.toFixed(3)})`;
+
+    const rankStr = ordinal(player.rank);
+    if (rankStr !== this.lastRank) {
+      this.lastRank = rankStr;
+      this.posRankEl.textContent = rankStr;
+    }
+    const lapStr = t('hud_lap', { lap: sim.currentLap, total: sim.totalLaps });
+    if (lapStr !== this.lastLap) {
+      this.lastLap = lapStr;
+      this.lapEl.textContent = lapStr;
+    }
+    const secKey = track.getSectorAt(player.totalS).labelKey;
+    const secLabel = t(secKey);
+    if (secLabel !== this.lastDistrict) {
+      this.lastDistrict = secLabel;
+      this.districtEl.textContent = secLabel;
+    }
+    const totalDist = track.length * sim.totalLaps;
+    this.progressFillEl.style.width = `${Math.min(100, (player.totalS / totalDist) * 100).toFixed(1)}%`;
+
+    const timerStr = formatTime(sim.raceTime);
+    if (timerStr !== this.lastTimer) {
+      this.lastTimer = timerStr;
+      this.timerEl.textContent = timerStr;
+    }
+    const surfKey =
+      sim.currentSurface === 'asphalt'
+        ? 'surface_asphalt'
+        : sim.currentSurface === 'sand'
+          ? 'surface_sand'
+          : sim.currentSurface === 'mud_water'
+            ? 'surface_water'
+            : sim.currentSurface === 'wood_pier'
+              ? 'surface_pier'
+              : 'surface_gravel';
+    const gapStr = t(surfKey);
+    if (gapStr !== this.lastGap) {
+      this.lastGap = gapStr;
+      this.gapEl.textContent = gapStr;
+    }
+
+    if (sim.currentWindSpeedKmh >= 12) {
+      this.downhillWindEl.hidden = false;
+      const windText = this.downhillWindEl.querySelector('#wind-text');
+      if (windText) windText.textContent = t('coastal_wind', { kmh: Math.round(sim.currentWindSpeedKmh) });
+    } else {
+      this.downhillWindEl.hidden = true;
+    }
+    this.updateDraftMeter(player.draftMeter ?? 0, player.drafting);
+
+    const tmp = this.tmpSample;
+    const { scale, ox, oz } = this.coastalMapScale;
+    for (let i = 0; i < racers.length; i++) {
+      const dot = this.coastalDots[i];
+      if (!dot) continue;
+      track.sampleAt(racers[i].totalS, tmp as unknown as CoastalSample);
+      const wx = tmp.pos.x + tmp.right.x * racers[i].lat;
+      const wz = tmp.pos.z + tmp.right.z * racers[i].lat;
+      dot.setAttribute('cx', (wx * scale + ox).toFixed(1));
+      dot.setAttribute('cy', (wz * scale + oz).toFixed(1));
+    }
+  }
+
+  showCourierPauseModal(courier: CourierRushController): void {
+    this.modalEl.classList.remove('is-paused');
+    this.modalEl.hidden = true;
+    this.pauseSubEl.textContent = t('courier_pause_sub', {
+      deliveries: courier.deliveries,
+      score: courier.score,
+    });
+    this.pauseRestartBtnEl.hidden = false;
+    this.pauseMenuEl.hidden = false;
+  }
+
+  showCourierFinishModal(
+    courier: CourierRushController,
+    stats: RaceStats,
+    coinsEarned: number,
+    isNewPb: boolean
+  ): void {
+    this.modalEl.classList.remove('is-paused');
+    const medal = courier.getMedal();
+    const medalBadge =
+      medal === 'gold'
+        ? t('courier_badge_legend')
+        : medal === 'silver'
+          ? t('courier_badge_pro')
+          : medal === 'bronze'
+            ? t('courier_badge_rookie')
+            : t('courier_badge_shift');
+    const pbStr = isNewPb ? ` · ${t('finish_dh_pb')}` : '';
+    this.modalHeadingEl.textContent = t('courier_finish_title');
+    this.modalSubEl.textContent = t('courier_finish_sub', {
+      deliveries: courier.deliveries,
+      score: courier.score,
+      coins: coinsEarned,
+      pb: pbStr,
+    });
+    this.btnResumeEl.hidden = true;
+    this.btnFinishRoamEl.hidden = true;
+    if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = true;
+    this.btnRestartEl.hidden = false;
+    this.btnRestartEl.textContent = t('courier_again');
+    this.btnModeEl.hidden = true;
+
+    const bikeLabel = localizeBikeLabel(stats.bikeType).toUpperCase();
+    this.stravaCardEl.innerHTML = `
+      <div class="strava-head">
+        <span>${t('courier_card_head', { bike: bikeLabel })}</span>
+        <span class="strava-badge">${medalBadge}</span>
+      </div>
+      <div class="strava-grid">
+        <div class="strava-stat"><small>${t('courier_stat_deliveries')}</small><strong>${courier.deliveries}</strong></div>
+        <div class="strava-stat"><small>${t('courier_stat_score')}</small><strong>${courier.score}</strong></div>
+        <div class="strava-stat"><small>${t('courier_stat_streak')}</small><strong>${courier.bestStreak}×</strong></div>
+        <div class="strava-stat"><small>${t('courier_stat_perfect')}</small><strong>${courier.perfectDeliveries}</strong></div>
+        <div class="strava-stat"><small>${t('courier_stat_shortcuts')}</small><strong>${courier.shortcutsUsed}</strong></div>
+        <div class="strava-stat"><small>${t('courier_stat_rivals')}</small><strong>${courier.rivalsPassed}</strong></div>
+      </div>`;
+    this.stravaCardEl.hidden = false;
+    this.leaderboardEl.hidden = true;
+    this.modalEl.hidden = false;
   }
 
   showFreeRoamFinishModal(sim: FreeRoamSimulation): void {
@@ -937,6 +1337,160 @@ export class HudController {
     }
   }
 
+  updateCourier(sim: FreeRoamSimulation, courier: CourierRushController, dt: number): void {
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0) this.toastEl.classList.remove('visible');
+    }
+    if (this.helpFadeTimer > 0) {
+      this.helpFadeTimer -= dt;
+      if (this.helpFadeTimer <= 0) this.helpEl.classList.add('fade');
+    }
+
+    const r = sim.player;
+    const kmh = Math.round(Math.abs(r.speed) * 3.6);
+    const speedStr = String(kmh).padStart(2, '0');
+    if (speedStr !== this.lastSpeed) {
+      this.lastSpeed = speedStr;
+      this.speedEl.textContent = speedStr;
+    }
+    const rpm =
+      (r.coasting && r.bikeType !== 'fixie') || Math.abs(r.speed) < 0.3
+        ? 0
+        : Math.round(
+            THREE.MathUtils.clamp(
+              (44 + Math.abs(r.speed) * 3.2 + (r.sprinting ? 18 : 0)) *
+                (1 - THREE.MathUtils.clamp(sim.pitchSlope, 0, 0.16) * 2.2),
+              0,
+              130
+            )
+          );
+    const rpmStr = String(rpm).padStart(2, '0');
+    if (rpmStr !== this.lastRpm) {
+      this.lastRpm = rpmStr;
+      this.cadenceEl.textContent = rpmStr;
+    }
+    this.staminaFillEl.style.transform = `scaleX(${r.stamina.toFixed(3)})`;
+
+    const secLeft = Math.max(0, courier.timeLeft);
+    const timeMain = `${Math.floor(secLeft / 60)}:${String(Math.floor(secLeft % 60)).padStart(2, '0')}`;
+    if (timeMain !== this.lastRank) {
+      this.lastRank = timeMain;
+      this.posRankEl.textContent = timeMain;
+    }
+    this.posRankEl.classList.toggle('is-urgent', secLeft <= 15);
+    this.posDenomEl.textContent = `· ${courier.deliveries} DEL`;
+
+    const lapStr = t('courier_shift_label', { deliveries: courier.deliveries });
+    if (lapStr !== this.lastLap) {
+      this.lastLap = lapStr;
+      this.lapEl.textContent = lapStr;
+    }
+
+    const zoneLabel = localizeFreeRoamZone(sim.currentZone);
+    if (zoneLabel !== this.lastDistrict) {
+      this.lastDistrict = zoneLabel;
+      this.districtEl.textContent = zoneLabel;
+    }
+
+    this.progressFillEl.style.width = `${Math.min(100, (secLeft / 90) * 100).toFixed(1)}%`;
+
+    const scoreStr = `${courier.score} PTS`;
+    if (scoreStr !== this.lastTimer) {
+      this.lastTimer = scoreStr;
+      this.timerEl.textContent = scoreStr;
+    }
+    const gapStr = t('courier_streak', { n: courier.streak });
+    if (gapStr !== this.lastGap) {
+      this.lastGap = gapStr;
+      this.gapEl.textContent = gapStr;
+    }
+
+    if (this.courierHudBarEl) {
+      this.courierHudBarEl.hidden = false;
+      if (this.courierStreakBadgeEl) {
+        this.courierStreakBadgeEl.textContent = t('courier_streak', { n: courier.streak });
+      }
+      if (courier.activeOrder) {
+        const o = courier.activeOrder;
+        if (this.courierOrderTierEl) {
+          this.courierOrderTierEl.textContent = t(`courier_tier_${o.tier}` as Parameters<typeof t>[0]);
+        }
+        if (this.courierOrderTitleEl) {
+          this.courierOrderTitleEl.textContent = t('courier_dropoff_prompt', {
+            target: t(o.dropoffKey as Parameters<typeof t>[0]),
+          });
+        }
+        if (this.courierCondWrapEl && this.courierCondFillEl) {
+          this.courierCondWrapEl.hidden = false;
+          const pct = Math.round(o.condition * 100);
+          this.courierCondFillEl.style.width = `${pct}%`;
+          this.courierCondFillEl.style.backgroundColor =
+            pct >= 70 ? '#22c55e' : pct >= 40 ? '#f59e0b' : '#f43f5e';
+        }
+      } else {
+        if (this.courierOrderTierEl) {
+          this.courierOrderTierEl.textContent = 'PICKUP';
+        }
+        if (this.courierOrderTitleEl) {
+          this.courierOrderTitleEl.textContent = t('courier_seeking_sub');
+        }
+        if (this.courierCondWrapEl) {
+          this.courierCondWrapEl.hidden = true;
+        }
+      }
+    }
+
+    const pins = courier.getMinimapPins();
+    while (this.courierPinDots.length < pins.length) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('stroke', '#0c0e12');
+      c.setAttribute('stroke-width', '0.8');
+      this.minimapFreeroamEl.appendChild(c);
+      this.courierPinDots.push(c);
+    }
+    for (let i = 0; i < this.courierPinDots.length; i++) {
+      const dot = this.courierPinDots[i];
+      if (i < pins.length) {
+        const [mx, my] = worldToMinimapFreeRoam(pins[i].x, pins[i].z);
+        dot.style.display = '';
+        dot.setAttribute('cx', mx.toFixed(1));
+        dot.setAttribute('cy', my.toFixed(1));
+        dot.setAttribute('r', pins[i].kind === 'rival' ? '2.1' : '3.0');
+        dot.setAttribute('fill', pins[i].color);
+      } else {
+        dot.style.display = 'none';
+      }
+    }
+
+    if (this.freeRoamBikeMarker) {
+      this.freeRoamBikeMarker.setAttribute('hidden', '');
+    }
+    if (this.freeRoamPlayerMarker) {
+      const [mx, my] = worldToMinimapFreeRoam(sim.x, sim.z);
+      const deg = ((-sim.yaw + Math.PI) * 180) / Math.PI;
+      this.freeRoamPlayerMarker.setAttribute(
+        'transform',
+        `translate(${mx.toFixed(1)}, ${my.toFixed(1)}) rotate(${deg.toFixed(1)})`
+      );
+    }
+
+    const compass = courier.getCompassTarget(sim.x, sim.z, sim.yaw);
+    if (compass) {
+      this.roamCompassEl.hidden = false;
+      this.compassArrowEl.style.transform = `rotate(${compass.deg.toFixed(1)}deg)`;
+      this.compassLabelEl.textContent = compass.label;
+      this.compassDistEl.textContent = `${compass.dist}M`;
+      this.roamCompassEl.className = compass.isDropoff ? 'mission' : 'spot';
+    } else {
+      this.roamCompassEl.hidden = true;
+    }
+
+    if (this.roamPromptEl) {
+      this.roamPromptEl.hidden = true;
+    }
+  }
+
   updateFreeRoam(
     sim: FreeRoamSimulation,
     world: FreeRoamWorld,
@@ -979,7 +1533,7 @@ export class HudController {
 
     const found = sim.stats.spotsFound ?? 0;
     const total = world.spots.length;
-    const spotStr = `SPOT ${found}`;
+    const spotStr = `${t('hud_spot_label')} ${found}`;
     if (spotStr !== this.lastRank) {
       this.lastRank = spotStr;
       this.posRankEl.textContent = spotStr;
@@ -1225,6 +1779,10 @@ export class HudController {
     }
 
     // Mobile Dismount / Mount Button: show TURUN on bike or boat, NAIK only when near parked bike
+    const nextCtrl: 'bike' | 'foot' | 'boat' = sim.activeBoat ? 'boat' : sim.onFoot ? 'foot' : 'bike';
+    if (nextCtrl !== this.currentControlState) {
+      this.setControlState(nextCtrl);
+    }
     const showDismount = Boolean(sim.activeBoat) || !sim.onFoot || canMountBike;
     const dismountHidden = !showDismount;
     if (dismountHidden !== this.lastDismountHidden) {

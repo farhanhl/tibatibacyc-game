@@ -33,6 +33,12 @@ export interface DownhillCallbacks {
   onMudSplatter?: (intensity: number) => void;
 }
 
+// Medium (relaxed) randomized Downhill NPC base pace range: 15.20 - 17.50 m/s
+export const DOWNHILL_NPC_PACE_MIN = 15.2;
+export const DOWNHILL_NPC_PACE_MAX = 17.5;
+const DOWNHILL_NPC_SKILL_MIN = 0.72;
+const DOWNHILL_NPC_SKILL_MAX = 0.96;
+
 const DOWNHILL_AI_ROSTER: Array<{
   name: string;
   jersey: string;
@@ -52,6 +58,16 @@ export function createDownhillRacers(
   playerCyclist: CyclistId = 'cyclist-1'
 ): RacerState[] {
   const racers: RacerState[] = [];
+  const aiCount = DOWNHILL_AI_ROSTER.length;
+  const paceStep = (DOWNHILL_NPC_PACE_MAX - DOWNHILL_NPC_PACE_MIN) / aiCount;
+  const shuffledPaces = Array.from({ length: aiCount }, (_, i) => {
+    const lo = DOWNHILL_NPC_PACE_MIN + i * paceStep;
+    return lo + Math.random() * paceStep;
+  });
+  for (let i = shuffledPaces.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffledPaces[i], shuffledPaces[j]] = [shuffledPaces[j], shuffledPaces[i]];
+  }
   // 2x3 staggered start gate behind s = 2; player starts P4
   const slots: Array<{ isPlayer: boolean; aiIdx: number }> = [
     { isPlayer: false, aiIdx: 0 },
@@ -116,8 +132,13 @@ export function createDownhillRacers(
     } else {
       const ai = DOWNHILL_AI_ROSTER[slot.aiIdx];
       const aiCyclist = ALL_CYCLIST_IDS[(slot.aiIdx + 2) % ALL_CYCLIST_IDS.length];
-      const pace = 15.8 + Math.random() * 2.4;
-      const skill = 0.72 + Math.random() * 0.22;
+      const pace = shuffledPaces[slot.aiIdx];
+      const paceNorm = (pace - DOWNHILL_NPC_PACE_MIN) / (DOWNHILL_NPC_PACE_MAX - DOWNHILL_NPC_PACE_MIN);
+      const skill = THREE.MathUtils.clamp(
+        THREE.MathUtils.lerp(DOWNHILL_NPC_SKILL_MIN, DOWNHILL_NPC_SKILL_MAX, paceNorm) + (Math.random() - 0.5) * 0.06,
+        DOWNHILL_NPC_SKILL_MIN,
+        DOWNHILL_NPC_SKILL_MAX
+      );
       racers.push({
         id: idx,
         name: ai.name,
@@ -786,6 +807,7 @@ export class DownhillSimulation {
             if (Math.abs(r.totalS - ramp.s) < 1.0 && Math.abs(r.lat - ramp.lat) <= ramp.halfWidth) {
               r.hopVel = ramp.launchVel * 0.9;
               r.hopY = 0.06;
+              r.boostTimer = Math.max(r.boostTimer, 0.65);
               break;
             }
           }
@@ -801,22 +823,63 @@ export class DownhillSimulation {
           }
         }
 
+        if (!r.finished) {
+          r.aiPaceTimer = (r.aiPaceTimer ?? 0) - dt;
+          if (r.aiPaceTimer <= 0) {
+            r.aiPaceTimer = 3.5 + Math.random() * 4.5;
+            r.aiPaceTarget = THREE.MathUtils.clamp(
+              r.aiBasePace + (Math.random() - 0.5) * 2.2,
+              DOWNHILL_NPC_PACE_MIN,
+              DOWNHILL_NPC_PACE_MAX
+            );
+          }
+          const paceTarget = r.aiPaceTarget ?? r.aiBasePace;
+          r.aiBasePace = THREE.MathUtils.clamp(
+            r.aiBasePace + (paceTarget - r.aiBasePace) * Math.min(1, 0.7 * dt),
+            DOWNHILL_NPC_PACE_MIN,
+            DOWNHILL_NPC_PACE_MAX
+          );
+        }
+
         const gapToPlayer = r.totalS - player.totalS;
+        const distRemaining = track.length - r.totalS;
+        const tacticalSprintTrigger =
+          Math.abs(this.tmpSample.curvature) < 0.012 ||
+          this.tmpSample.slope < -0.11 ||
+          Math.abs(gapToPlayer) < 25 ||
+          distRemaining < 450;
+        const sprintStartThresh = 0.50 + (r.id % 3) * 0.10;
+        let wantsSprint = r.sprinting;
+        if (r.finished) {
+          wantsSprint = false;
+        } else if (!wantsSprint && r.stamina > sprintStartThresh && tacticalSprintTrigger) {
+          wantsSprint = true;
+        } else if (wantsSprint && r.stamina < 0.15) {
+          wantsSprint = false;
+        }
+        r.sprinting = wantsSprint;
+        if (wantsSprint) {
+          r.stamina = Math.max(0, r.stamina - 0.24 * dt);
+        } else {
+          r.stamina = Math.min(1, r.stamina + 0.15 * dt);
+        }
+        const sprintBonus = wantsSprint ? 1.1 + r.aiSkill * 0.95 : 0;
+
         const elasticity = !r.finished && !player.finished
-          ? gapToPlayer > 70
-            ? -1.6
-            : gapToPlayer < -85
-              ? 1.8 * r.aiSkill
+          ? gapToPlayer > 50
+            ? -1.5
+            : gapToPlayer < -65
+              ? 1.4 * r.aiSkill
               : 0
           : 0;
-        const slopeBoost = -this.tmpSample.slope * 32;
-        const hairpinSlow = Math.abs(this.tmpSample.curvature) > 0.022 ? -3.5 : 0;
+        const slopeBoost = -this.tmpSample.slope * 33;
+        const hairpinSlow = Math.abs(this.tmpSample.curvature) > 0.022 ? -2.8 : 0;
         const targetSpd = r.finished
           ? 7.5
           : THREE.MathUtils.clamp(
-              r.aiBasePace + elasticity + slopeBoost + hairpinSlow + (r.boostTimer > 0 ? 3.0 : 0),
-              9.0,
-              25.5
+              r.aiBasePace + elasticity + slopeBoost + hairpinSlow + sprintBonus + (r.boostTimer > 0 ? 2.4 : 0),
+              9.5,
+              26.8
             );
         r.speed += (targetSpd - r.speed) * 2.5 * dt;
       }

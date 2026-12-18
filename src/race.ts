@@ -43,11 +43,11 @@ export interface RaceCallbacks {
   onFinalLap?: () => void;
 }
 
-// Clear randomized NPC base pace range: 14.50 - 17.50 m/s (52.2 - 63.0 km/h)
-export const NPC_PACE_MIN = 14.5;
-export const NPC_PACE_MAX = 17.5;
-const NPC_SKILL_MIN = 0.68;
-const NPC_SKILL_MAX = 0.94;
+// Medium difficulty randomized NPC base pace range: 14.80 - 17.80 m/s (53.3 - 64.1 km/h)
+export const NPC_PACE_MIN = 14.8;
+export const NPC_PACE_MAX = 17.8;
+const NPC_SKILL_MIN = 0.70;
+const NPC_SKILL_MAX = 0.95;
 
 const NPC_ROSTER: Array<{
   name: string;
@@ -842,8 +842,8 @@ export class RaceSimulation {
         const gapToPlayer = r.totalS - player.totalS;
         let elasticity = 0;
         if (!r.finished && !player.finished) {
-          if (gapToPlayer > 65) elasticity = -1.2;
-          else if (gapToPlayer < -75) elasticity = 1.4 * r.aiSkill;
+          if (gapToPlayer > 60) elasticity = -1.2;
+          else if (gapToPlayer < -65) elasticity = 1.65 * r.aiSkill;
         }
 
         // Smart Sprint Hysteresis (climbs, overtakes, duels, and final 450m kick)

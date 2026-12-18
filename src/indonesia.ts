@@ -431,16 +431,18 @@ export class WeatherController {
     this.timeOfDay = timeOfDay;
     const isRain = mode === 'gerimis';
     this.rainLines.visible = isRain;
-    roadMat.uniforms.uWetness.value = isRain ? 1.0 : 0.0;
+    if (roadMat?.uniforms?.uWetness) roadMat.uniforms.uWetness.value = isRain ? 1.0 : 0.0;
+    const u = skyMat?.uniforms;
+    const ru = roadMat?.uniforms;
 
     if (timeOfDay === 'malam') {
-      skyMat.uniforms.uZenith.value.set('#091226');
-      skyMat.uniforms.uMid.value.set('#14223d');
-      skyMat.uniforms.uHorizon.value.set('#253b61');
-      skyMat.uniforms.uSunColor.value.set('#9dc4ff');
-      skyMat.uniforms.uCloudCover.value = isRain ? 0.65 : 0.28;
-      skyMat.uniforms.uNight.value = 1.0;
-      roadMat.uniforms.uSunColor.value.set('#9dc4ff');
+      if (u?.uZenith) u.uZenith.value.set('#091226');
+      if (u?.uMid) u.uMid.value.set('#14223d');
+      if (u?.uHorizon) u.uHorizon.value.set('#253b61');
+      if (u?.uSunColor) u.uSunColor.value.set('#9dc4ff');
+      if (u?.uCloudCover) u.uCloudCover.value = isRain ? 0.65 : 0.28;
+      if (u?.uNight) u.uNight.value = 1.0;
+      if (ru?.uSunColor) ru.uSunColor.value.set('#9dc4ff');
       hemi.color.set('#637fb0');
       hemi.groundColor.set('#2a3750');
       hemi.intensity = isRain ? 0.62 : 0.78;
@@ -455,13 +457,13 @@ export class WeatherController {
     }
 
     if (timeOfDay === 'sore') {
-      skyMat.uniforms.uZenith.value.set(isRain ? '#39465c' : '#2b3564');
-      skyMat.uniforms.uMid.value.set(isRain ? '#787e91' : '#d97757');
-      skyMat.uniforms.uHorizon.value.set(isRain ? '#a99d99' : '#ffb36b');
-      skyMat.uniforms.uSunColor.value.set(isRain ? '#d6c7b8' : '#ffba66');
-      skyMat.uniforms.uCloudCover.value = isRain ? 0.78 : 0.48;
-      skyMat.uniforms.uNight.value = 0.15;
-      roadMat.uniforms.uSunColor.value.set('#ffba66');
+      if (u?.uZenith) u.uZenith.value.set(isRain ? '#39465c' : '#2b3564');
+      if (u?.uMid) u.uMid.value.set(isRain ? '#787e91' : '#d97757');
+      if (u?.uHorizon) u.uHorizon.value.set(isRain ? '#a99d99' : '#ffb36b');
+      if (u?.uSunColor) u.uSunColor.value.set(isRain ? '#d6c7b8' : '#ffba66');
+      if (u?.uCloudCover) u.uCloudCover.value = isRain ? 0.78 : 0.48;
+      if (u?.uNight) u.uNight.value = 0.15;
+      if (ru?.uSunColor) ru.uSunColor.value.set('#ffba66');
       hemi.color.set(isRain ? '#a8b0bf' : '#ffd0a8');
       hemi.groundColor.set('#5a5e5c');
       hemi.intensity = isRain ? 0.82 : 0.95;
@@ -476,15 +478,15 @@ export class WeatherController {
     }
 
     // Pagi (06:45 WIB)
-    skyMat.uniforms.uNight.value = 0.0;
+    if (u?.uNight) u.uNight.value = 0.0;
     hemi.groundColor.set('#6c7a6e');
     if (isRain) {
-      skyMat.uniforms.uZenith.value.set('#4e6278');
-      skyMat.uniforms.uMid.value.set('#8ba0b5');
-      skyMat.uniforms.uHorizon.value.set('#cbd5df');
-      skyMat.uniforms.uSunColor.value.set('#e2ecf5');
-      skyMat.uniforms.uCloudCover.value = 0.82;
-      roadMat.uniforms.uSunColor.value.set('#dbeafe');
+      if (u?.uZenith) u.uZenith.value.set('#4e6278');
+      if (u?.uMid) u.uMid.value.set('#8ba0b5');
+      if (u?.uHorizon) u.uHorizon.value.set('#cbd5df');
+      if (u?.uSunColor) u.uSunColor.value.set('#e2ecf5');
+      if (u?.uCloudCover) u.uCloudCover.value = 0.82;
+      if (ru?.uSunColor) ru.uSunColor.value.set('#dbeafe');
       hemi.color.set('#b8cde0');
       hemi.intensity = 1.05;
       sun.color.set('#e2ecf5');
@@ -494,12 +496,12 @@ export class WeatherController {
         scene.fog.density = 0.00105;
       }
     } else {
-      skyMat.uniforms.uZenith.value.set('#2c74c2');
-      skyMat.uniforms.uMid.value.set('#7ec4ea');
-      skyMat.uniforms.uHorizon.value.set('#ffe1ad');
-      skyMat.uniforms.uSunColor.value.set('#fff6d6');
-      skyMat.uniforms.uCloudCover.value = 0.45;
-      roadMat.uniforms.uSunColor.value.set('#fff4d6');
+      if (u?.uZenith) u.uZenith.value.set('#2c74c2');
+      if (u?.uMid) u.uMid.value.set('#7ec4ea');
+      if (u?.uHorizon) u.uHorizon.value.set('#ffe1ad');
+      if (u?.uSunColor) u.uSunColor.value.set('#fff6d6');
+      if (u?.uCloudCover) u.uCloudCover.value = 0.45;
+      if (ru?.uSunColor) ru.uSunColor.value.set('#fff4d6');
       hemi.color.set('#bfe6ff');
       hemi.intensity = 1.25;
       sun.color.set('#fff2cc');

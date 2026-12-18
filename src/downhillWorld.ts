@@ -632,43 +632,97 @@ export class DownhillWorld {
       this.group.add(gGrp);
     }
 
-    // Outer Cliff Red-White Tape Posts along Sector 02–04 curves
-    const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.15, 5);
-    const tapeGeo = new THREE.BoxGeometry(0.05, 0.14, 10.5);
-    const postInst = new THREE.InstancedMesh(postGeo, postMat, 90);
-    const tapeInst = new THREE.InstancedMesh(tapeGeo, tapeRedMat, 90);
+    // Outer Cliff Red-White Tape Posts along Sector 02–04 curves (post-to-post 3D connected)
+    const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.20, 5);
+    const tapeGeo = new THREE.BoxGeometry(0.05, 0.14, 1);
+    const postMats: THREE.Matrix4[] = [];
+    const tapeMats: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
-    let pIdx = 0;
-    for (let i = 10; i < 100 && pIdx < 90; i++) {
-      const s = (i / 110) * this.track.length;
+    const stepS = 6.5;
+    let prevSide = 0;
+    let prevAnchor: THREE.Vector3 | null = null;
+
+    for (let s = 120; s <= this.track.length - 120; s += stepS) {
       this.track.samplePose(s, 0, this.tmpSample);
+      if (Math.abs(this.tmpSample.curvature) < 0.005) {
+        prevSide = 0;
+        prevAnchor = null;
+        continue;
+      }
       const side = this.tmpSample.curvature >= 0 ? 1 : -1;
-      this.track.samplePose(s, side * (this.tmpSample.halfWidth + 0.4), this.tmpSampleB);
-      dummy.position.set(this.tmpSampleB.pos.x, this.tmpSampleB.pos.y + 0.55, this.tmpSampleB.pos.z);
+      this.sampleTerrainPos(s, side * (this.tmpSample.halfWidth + 0.55), this.tmpSampleB);
+      const groundY = this.tmpSampleB.pos.y;
+      dummy.position.set(this.tmpSampleB.pos.x, groundY + 0.45, this.tmpSampleB.pos.z);
       dummy.rotation.set(0, Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z), 0);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      postInst.setMatrixAt(pIdx, dummy.matrix);
-      dummy.position.y += 0.35;
-      tapeInst.setMatrixAt(pIdx, dummy.matrix);
-      pIdx++;
+      postMats.push(dummy.matrix.clone());
+
+      const anchor = new THREE.Vector3(this.tmpSampleB.pos.x, groundY + 0.92, this.tmpSampleB.pos.z);
+      if (prevAnchor && prevSide === side) {
+        const dist = prevAnchor.distanceTo(anchor);
+        if (dist > 0.5 && dist <= 10.5) {
+          dummy.position.copy(prevAnchor).add(anchor).multiplyScalar(0.5);
+          dummy.scale.set(1, 1, dist);
+          dummy.lookAt(anchor);
+          dummy.updateMatrix();
+          tapeMats.push(dummy.matrix.clone());
+        }
+      }
+      prevSide = side;
+      prevAnchor = anchor;
     }
-    postInst.count = pIdx;
-    tapeInst.count = pIdx;
-    postInst.instanceMatrix.needsUpdate = true;
-    tapeInst.instanceMatrix.needsUpdate = true;
-    this.group.add(postInst, tapeInst);
+
+    if (postMats.length > 0) {
+      const postInst = new THREE.InstancedMesh(postGeo, postMat, postMats.length);
+      postMats.forEach((m, idx) => postInst.setMatrixAt(idx, m));
+      postInst.instanceMatrix.needsUpdate = true;
+      this.group.add(postInst);
+    }
+    if (tapeMats.length > 0) {
+      const tapeInst = new THREE.InstancedMesh(tapeGeo, tapeRedMat, tapeMats.length);
+      tapeMats.forEach((m, idx) => tapeInst.setMatrixAt(idx, m));
+      tapeInst.instanceMatrix.needsUpdate = true;
+      this.group.add(tapeInst);
+    }
   }
 
   private buildBuildingsAndLandmarks(): void {
+    const plinthMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92 });
     const placeBuilding = (relPath: string, s: number, lat: number, scale: number, radius: number): void => {
       this.sampleTerrainPos(s, lat, this.tmpSample);
       const bx = this.tmpSample.pos.x;
-      const by = this.tmpSample.pos.y - 0.05;
+      const centerY = this.tmpSample.pos.y;
       const bz = this.tmpSample.pos.z;
+      let minCornerY = centerY;
+      for (const [ds, dl] of [
+        [-4, 0],
+        [4, 0],
+        [0, -4],
+        [0, 4],
+      ] as const) {
+        this.sampleTerrainPos(s + ds, lat + dl, this.tmpSampleB);
+        minCornerY = Math.min(minCornerY, this.tmpSampleB.pos.y);
+      }
+      const by = Math.min(centerY, minCornerY + 0.4) - 0.15;
       this.placedBounds.push({ x: bx, z: bz, r: radius });
 
       this.track.samplePose(THREE.MathUtils.clamp(s, 0, this.track.length), 0, this.tmpSampleB, false);
       const yaw = Math.atan2(this.tmpSampleB.pos.x - bx, this.tmpSampleB.pos.z - bz);
+
+      if (centerY - minCornerY > 0.35) {
+        const plinthTop = by + 0.3;
+        const plinthBot = minCornerY - 1.8;
+        const plinthH = Math.max(1.2, plinthTop - plinthBot);
+        const plinth = new THREE.Mesh(
+          new THREE.BoxGeometry(radius * 1.15, plinthH, radius * 0.95),
+          plinthMat
+        );
+        plinth.position.set(bx, (plinthTop + plinthBot) * 0.5, bz);
+        plinth.rotation.y = yaw;
+        plinth.receiveShadow = true;
+        this.group.add(plinth);
+      }
 
       void loadPolyAsset(relPath)
         .then((tpl) => {
@@ -710,16 +764,25 @@ export class DownhillWorld {
         .catch(() => {});
     }
 
-    // Landmark Rock Arch straddling the trail in Sector 03 (s = 0.43 * length)
+    // Landmark Rock Arch straddling the trail in Sector 03 (s = 0.43 * length, grounded across slope)
     const archS = this.track.length * 0.43;
     this.sampleTerrainPos(archS, 0, this.tmpSample);
     const archPos = this.tmpSample.pos.clone();
     const archYaw = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
+    let minLegY = archPos.y;
+    for (const [ds, dl] of [
+      [0, -5.0],
+      [0, 5.0],
+      [2.5, 0],
+    ] as const) {
+      this.sampleTerrainPos(archS + ds, dl, this.tmpSampleB);
+      minLegY = Math.min(minLegY, this.tmpSampleB.pos.y);
+    }
     this.placedBounds.push({ x: archPos.x, z: archPos.z, r: 8 });
     void loadPolyAsset(POLY_UTILITIES.rockArch)
       .then((tpl) => {
-        const inst = instantiatePolyStatic(tpl, 1.15);
-        inst.group.position.set(archPos.x, archPos.y - 0.15, archPos.z);
+        const inst = instantiatePolyStatic(tpl, 1.25);
+        inst.group.position.set(archPos.x, minLegY - 0.75, archPos.z);
         inst.group.rotation.y = archYaw;
         this.group.add(inst.group);
       })
@@ -836,7 +899,17 @@ export class DownhillWorld {
     for (const [s, lat] of sockSpots) {
       this.sampleTerrainPos(s, lat, this.tmpSample);
       const sx = this.tmpSample.pos.x;
-      const sy = this.tmpSample.pos.y - 0.04;
+      let sy = this.tmpSample.pos.y;
+      for (const [ds, dl] of [
+        [-0.8, 0],
+        [0.8, 0],
+        [0, -0.8],
+        [0, 0.8],
+      ] as const) {
+        this.sampleTerrainPos(s + ds, lat + dl, this.tmpSampleB);
+        sy = Math.min(sy, this.tmpSampleB.pos.y);
+      }
+      sy -= 0.12;
       const sz = this.tmpSample.pos.z;
       void loadPolyAsset(POLY_UTILITIES.windSock)
         .then((tpl) => {

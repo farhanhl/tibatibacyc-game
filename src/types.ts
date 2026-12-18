@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-export type GameMode = 'race' | 'freeroam' | 'downhill';
+export type GameMode = 'race' | 'freeroam' | 'downhill' | 'courier' | 'coastal_gravel';
+export type CoastalSurface = 'asphalt' | 'wood_pier' | 'gravel' | 'sand' | 'mud_water';
 export type DownhillSurface =
   | 'hardpack'
   | 'loose_dirt'
@@ -10,7 +11,7 @@ export type DownhillSurface =
   | 'wood_ramp'
   | 'wood_bridge';
 export type DownhillMedal = 'gold' | 'silver' | 'bronze' | null;
-export type GamePhase = 'title' | 'garage' | 'countdown' | 'racing' | 'paused' | 'finished';
+export type GamePhase = 'title' | 'garage' | 'shop_garage' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type CameraMode = 'chase' | 'low' | 'helmet';
 export type WeatherMode = 'cerah' | 'gerimis';
 export type TimeOfDay = 'pagi' | 'sore' | 'malam';
@@ -78,6 +79,14 @@ export interface DownhillSample extends TrackSample {
   halfWidth: number;
   surface: DownhillSurface;
   curvature: number;
+  sectorId: number;
+  elevation: number;
+}
+
+export interface CoastalSample extends TrackSample {
+  bankAngle: number;
+  halfWidth: number;
+  surface: CoastalSurface;
   sectorId: number;
   elevation: number;
 }
@@ -198,4 +207,10 @@ export interface SaveData {
   downhillBestTime?: number | null;
   downhillBestSplits?: number[];
   downhillMedal?: DownhillMedal;
+  courierBestDeliveries?: number;
+  courierBestScore?: number;
+  courierMedal?: DownhillMedal;
+  gravelBestTime?: number | null;
+  gravelBestRank?: number | null;
+  gravelWins?: number;
 }

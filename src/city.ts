@@ -896,7 +896,7 @@ function buildHalteShelters(
     if (!isClearOfShops(bx, bz, 2.5) || !track.isClearOfShortcuts(bx, bz, 3.5)) continue;
     raceBenches.push({
       x: bx,
-      y: 0.02,
+      y: 0.28,
       z: bz,
       rotY: Math.atan2(sample.pos.x - bx, sample.pos.z - bz),
       scale: 1.15,
@@ -1032,10 +1032,11 @@ function buildCafeAndHalteCrowds(
       const clip = clips[idx % clips.length];
       idx++;
 
+      const npcY = isClearOfRoad(cx, cz, ROAD_HALF_WIDTH + 4.0) ? -0.34 : 0.28;
       void loadPolyAsset(charPath)
         .then((tpl) => {
           const ch = instantiatePolyCharacter(tpl, clip, 0.96, 1.0);
-          ch.group.position.set(cx, 0.04, cz);
+          ch.group.position.set(cx, npcY, cz);
           ch.group.rotation.y = yaw;
           scene.add(ch.group);
           polyActors.push({

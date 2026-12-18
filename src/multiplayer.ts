@@ -72,6 +72,10 @@ const PEER_CONFIG = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun3.l.google.com:19302' },
+      { urls: 'stun:stun4.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
     ],
   },
 };
@@ -90,6 +94,7 @@ const PEER_PALETTES: Array<{ jersey: string; accent: string }> = [
 ];
 
 type WireMessage =
+  | { type: 'probe' }
   | { type: 'room_info'; code: string; roomName: string; hostName: string; players: number; maxPlayers: number }
   | { type: 'room_full' }
   | { type: 'hello'; name: string; state: LocalPlayerPacket }
@@ -159,6 +164,7 @@ export class FreeRoamMultiplayer {
   // Host state
   private readonly clients = new Map<string, ClientSlot>();
   private broadcastTimer: number | null = null;
+  private hostKeepaliveTimer: number | null = null;
   private paletteCounter = 0;
 
   // Client state
@@ -186,12 +192,25 @@ export class FreeRoamMultiplayer {
   }
 
   /** Probes well-known public slots BEKASI-1..BEKASI-6 concurrently via PeerJS. */
-  async scanPublicRooms(timeoutMs = 2400): Promise<PublicRoomInfo[]> {
+  async scanPublicRooms(
+    timeoutMs = 5500,
+    onRoomFound?: (rooms: PublicRoomInfo[]) => void
+  ): Promise<PublicRoomInfo[]> {
     return new Promise((resolve) => {
       let settled = false;
       const results = new Map<string, PublicRoomInfo | null>();
       const probePeer = new Peer(PEER_CONFIG);
       const activeConns: DataConnection[] = [];
+
+      const collectRooms = (): PublicRoomInfo[] => {
+        const rooms: PublicRoomInfo[] = [];
+        for (let i = 1; i <= PUBLIC_SLOT_COUNT; i++) {
+          const info = results.get(`${PUB_PREFIX}${i}`);
+          if (info) rooms.push(info);
+        }
+        rooms.sort((a, b) => a.code.localeCompare(b.code));
+        return rooms;
+      };
 
       const finish = (): void => {
         if (settled) return;
@@ -209,20 +228,14 @@ export class FreeRoamMultiplayer {
         } catch {
           // ignore
         }
-        const rooms: PublicRoomInfo[] = [];
-        for (let i = 1; i <= PUBLIC_SLOT_COUNT; i++) {
-          const info = results.get(`${PUB_PREFIX}${i}`);
-          if (info) rooms.push(info);
-        }
-        rooms.sort((a, b) => a.code.localeCompare(b.code));
-        resolve(rooms);
+        resolve(collectRooms());
       };
 
       const maybeDone = (): void => {
         if (results.size >= PUBLIC_SLOT_COUNT) finish();
       };
 
-      const timer = window.setTimeout(finish, timeoutMs);
+      let timer = window.setTimeout(finish, timeoutMs + 2500);
 
       probePeer.on('error', (err) => {
         if (err.type === 'peer-unavailable') {
@@ -239,13 +252,25 @@ export class FreeRoamMultiplayer {
       });
 
       probePeer.on('open', () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(finish, timeoutMs);
+
         for (let i = 1; i <= PUBLIC_SLOT_COUNT; i++) {
           const targetId = `${PUB_PREFIX}${i}`;
           const conn = probePeer.connect(targetId, {
             metadata: { probe: true },
             reliable: true,
+            serialization: 'json',
           });
           activeConns.push(conn);
+
+          conn.on('open', () => {
+            try {
+              conn.send({ type: 'probe' } satisfies WireMessage);
+            } catch {
+              // ignore
+            }
+          });
 
           conn.on('data', (raw) => {
             const msg = raw as WireMessage;
@@ -257,6 +282,7 @@ export class FreeRoamMultiplayer {
                 players: msg.players,
                 maxPlayers: msg.maxPlayers,
               });
+              onRoomFound?.(collectRooms());
               try {
                 conn.close();
               } catch {
@@ -399,6 +425,16 @@ export class FreeRoamMultiplayer {
       this.broadcastWorldSnapshot();
     }, 70);
 
+    this.hostKeepaliveTimer = window.setInterval(() => {
+      if (this.role === 'host' && this.peer && !this.peer.destroyed && this.peer.disconnected) {
+        try {
+          this.peer.reconnect();
+        } catch {
+          // ignore
+        }
+      }
+    }, 15000);
+
     this.callbacks.onPlayersChange([]);
     return { code: finalCode, isPublic: finalPublic, fallbackPrivate };
   }
@@ -406,7 +442,10 @@ export class FreeRoamMultiplayer {
   private handleIncomingConnection(conn: DataConnection): void {
     const meta = conn.metadata as { probe?: boolean } | undefined;
     if (meta?.probe) {
-      conn.on('open', () => {
+      let sent = false;
+      const sendRoomInfo = (): void => {
+        if (sent) return;
+        sent = true;
         const info: WireMessage = {
           type: 'room_info',
           code: this.roomCode ?? 'BEKASI-1',
@@ -426,7 +465,16 @@ export class FreeRoamMultiplayer {
           } catch {
             // ignore
           }
-        }, 350);
+        }, 700);
+      };
+      if (conn.open) {
+        sendRoomInfo();
+      }
+      conn.on('open', sendRoomInfo);
+      conn.on('data', (raw) => {
+        if ((raw as WireMessage)?.type === 'probe') {
+          sendRoomInfo();
+        }
       });
       return;
     }
@@ -658,7 +706,7 @@ export class FreeRoamMultiplayer {
 
       const timer = window.setTimeout(() => {
         fail(t('mp_err_timeout'));
-      }, 6500);
+      }, 10000);
 
       peer.on('error', (err) => {
         if (!settled) {
@@ -865,6 +913,10 @@ export class FreeRoamMultiplayer {
     if (this.broadcastTimer !== null) {
       window.clearInterval(this.broadcastTimer);
       this.broadcastTimer = null;
+    }
+    if (this.hostKeepaliveTimer !== null) {
+      window.clearInterval(this.hostKeepaliveTimer);
+      this.hostKeepaliveTimer = null;
     }
     for (const slot of this.clients.values()) {
       try {
