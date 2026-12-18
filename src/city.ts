@@ -114,17 +114,63 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   skyDome.frustumCulled = false;
   scene.add(skyDome);
 
-  // 2. Sunlit Urban Ground Plane
-  const groundGeo = new THREE.PlaneGeometry(3400, 3400);
-  groundGeo.rotateX(-Math.PI / 2);
-  const groundMat = new THREE.MeshStandardMaterial({
-    color: 0x5d7357,
-    roughness: 0.95,
-    metalness: 0.02,
-  });
-  const ground = new THREE.Mesh(groundGeo, groundMat);
-  ground.position.y = -0.35;
-  scene.add(ground);
+  // 2. Sunlit Urban Ground Plane (10x10 tiled ground-tile-grass.glb)
+  const grassTransforms: PolyInstanceTransform[] = [];
+  for (let gx = 0; gx < 10; gx++) {
+    for (let gz = 0; gz < 10; gz++) {
+      grassTransforms.push({
+        x: -1530 + gx * 340,
+        y: -0.35,
+        z: -1530 + gz * 340,
+        rotY: 0,
+        scale: 1,
+        scaleX: 170,
+        scaleY: 1,
+        scaleZ: 170,
+      });
+    }
+  }
+  buildInstancedPolyModel(POLY_UTILITIES.groundTileGrass, grassTransforms, scene);
+
+  // Dirt & gravel shoulder tiles at Jalan Tikus shortcut mouths
+  const dirtShoulders: PolyInstanceTransform[] = [];
+  const gravelShoulders: PolyInstanceTransform[] = [];
+  const scSample: TrackSample = {
+    pos: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    slope: 0,
+  };
+  for (const sc of track.shortcuts) {
+    for (const endS of [sc.entryS, sc.exitS]) {
+      track.sampleTrack(endS, scSample);
+      if (scSample.pos.y >= 1.2) continue;
+      const yaw = Math.atan2(scSample.tangent.x, scSample.tangent.z);
+      dirtShoulders.push({
+        x: scSample.pos.x + scSample.right.x * 13.5,
+        y: scSample.pos.y + 0.04,
+        z: scSample.pos.z + scSample.right.z * 13.5,
+        rotY: yaw,
+        scale: 1,
+        scaleX: 2.8,
+        scaleY: 4,
+        scaleZ: 3.4,
+      });
+      gravelShoulders.push({
+        x: scSample.pos.x + scSample.right.x * 11.2,
+        y: scSample.pos.y + 0.05,
+        z: scSample.pos.z + scSample.right.z * 11.2,
+        rotY: yaw,
+        scale: 1,
+        scaleX: 2.2,
+        scaleY: 4,
+        scaleZ: 3.0,
+      });
+    }
+  }
+  buildInstancedPolyModel(POLY_UTILITIES.groundTileDirt, dirtShoulders, scene);
+  buildInstancedPolyModel(POLY_UTILITIES.groundTileGravel, gravelShoulders, scene);
 
   const centerCheckPts: THREE.Vector3[] = [];
   for (let i = 0; i < 160; i++) {

@@ -112,16 +112,23 @@ export class DownhillWorld {
     this.skyDome.frustumCulled = false;
     this.group.add(this.skyDome);
 
-    const valleyGeo = new THREE.PlaneGeometry(5200, 5200);
-    valleyGeo.rotateX(-Math.PI / 2);
-    const valleyMat = new THREE.MeshStandardMaterial({
-      color: 0x456040,
-      roughness: 0.96,
-      metalness: 0.0,
-    });
-    const valleyFloor = new THREE.Mesh(valleyGeo, valleyMat);
-    valleyFloor.position.set(0, -1.5, -1050);
-    this.group.add(valleyFloor);
+    // 8x8 tiled ground-tile-grass.glb valley floor centered at (0, -1.5, -1050)
+    const valleyTransforms: PolyInstanceTransform[] = [];
+    for (let vx = 0; vx < 8; vx++) {
+      for (let vz = 0; vz < 8; vz++) {
+        valleyTransforms.push({
+          x: -2275 + vx * 650,
+          y: -1.5,
+          z: -3325 + vz * 650,
+          rotY: 0,
+          scale: 1,
+          scaleX: 325,
+          scaleY: 1,
+          scaleZ: 325,
+        });
+      }
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.groundTileGrass, valleyTransforms, this.group);
 
     buildHorizonHillsRing(this.group, 0, -1050, 1550, 2100);
 
@@ -828,6 +835,16 @@ export class DownhillWorld {
     const py = this.tmpSample.pos.y - 0.02;
     const pz = this.tmpSample.pos.z;
     this.placedBounds.push({ x: px, z: pz, r: 16 });
+    buildInstancedPolyModel(
+      POLY_UTILITIES.groundTileDirt,
+      [{ x: px, y: py + 0.03, z: pz, rotY: -Math.PI * 0.35, scale: 1, scaleX: 5.5, scaleY: 6, scaleZ: 14 }],
+      this.group
+    );
+    buildInstancedPolyModel(
+      POLY_UTILITIES.groundTileGravel,
+      [{ x: px, y: py + 0.036, z: pz, rotY: -Math.PI * 0.35, scale: 1, scaleX: 3.6, scaleY: 6, scaleZ: 12 }],
+      this.group
+    );
     void loadPolyAsset(POLY_VEHICLES.plane)
       .then((tpl) => {
         const inst = instantiatePolyStatic(tpl, 0.95);

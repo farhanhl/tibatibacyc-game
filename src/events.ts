@@ -211,7 +211,7 @@ export class StreetEvents {
       const puddleMat = new THREE.MeshBasicMaterial({
         color: 0x60a5fa,
         transparent: true,
-        opacity: 0.26,
+        opacity: 0.48,
         side: THREE.DoubleSide,
       });
 
@@ -235,7 +235,7 @@ export class StreetEvents {
 
   setWeather(mode: WeatherMode): void {
     this.isWet = mode === 'gerimis';
-    const op = this.isWet ? 0.68 : 0.26;
+    const op = this.isWet ? 0.78 : 0.48;
     for (const p of this.potholes) {
       p.puddleMat.opacity = op;
     }
@@ -419,10 +419,12 @@ export class StreetEvents {
             player.boostTimer = Math.max(player.boostTimer, 0.55);
             callbacks.onPotholeClear();
           } else {
-            player.speed *= 0.89;
-            player.hopVel = Math.max(player.hopVel, 1.7);
-            player.hopY = Math.max(player.hopY, 0.03);
-            player.wobbleTimer = 0.28;
+            player.speed *= this.isWet ? 0.84 : 0.90;
+            const slipDir: 1 | -1 = player.lat >= p.lat ? 1 : -1;
+            player.slipDir = slipDir;
+            player.slipTimer = this.isWet ? 1.05 : 0.85;
+            player.latVel += slipDir * 2.4;
+            player.wobbleTimer = 0.25;
             track.sampleTrack(player.totalS, this.tmpSample);
             const splashPos = this.tmpSample.pos.clone().addScaledVector(this.tmpSample.right, player.lat);
             this.spawnSplash(splashPos);

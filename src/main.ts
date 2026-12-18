@@ -676,7 +676,7 @@ function main(): void {
         remoteBikePosTmp.set(v.bikeX, v.bikeY, v.bikeZ);
         v.cyclist.updateWorld(v.racerState, remoteBikePosTmp, v.bikeYaw, 0);
         v.walker.root.visible = true;
-        v.walker.update(remotePosTmp, v.yaw, v.walkPhase, v.speed, v.hopY, t.celebrating);
+        v.walker.update(remotePosTmp, v.yaw, v.walkPhase, v.speed, v.hopY, t.celebrating, t.sprinting);
       } else {
         v.cyclist.setRiderVisible(true);
         v.walker.root.visible = false;
@@ -2548,8 +2548,14 @@ function main(): void {
         .forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.bike === newBike));
       hud.showToast(t('toast_bike_swap', { bike: localizeBikeLabel(newBike) }), 1.8);
     },
-    onShopOrder: (shopName, item) => {
+    onShopOrder: (shopName, item, kind) => {
       audio.playInteract();
+      const anim: 'eat' | 'drink' = kind === 'food' ? 'eat' : 'drink';
+      if (freeRoamSim?.onFoot) {
+        freeRoamWalkerMesh?.triggerEmote(anim, 2.8);
+      } else {
+        freeRoamPlayerMesh?.triggerShopAction(anim, 2.8);
+      }
       hud.showToast(t('toast_shop_order', { item, shop: shopName }), 2.4);
     },
     onLogHit: () => {
@@ -2595,6 +2601,15 @@ function main(): void {
       audio.playInteract();
       hud.setDismounted(true);
       hud.showToast(t('toast_leave_boat'), 2.2);
+    },
+    onCrash: () => {
+      audio.playHazardBump();
+      audio.playSkid();
+      hud.setDismounted(true);
+      hud.showToast(t('toast_crash_fall'), 2.8);
+    },
+    onBikeLifted: () => {
+      audio.playInteract();
     },
     onEasterEggSpot: (kind, _label, foundCount, total, firstTime) => {
       audio.playEasterEggSound(kind);
@@ -2904,10 +2919,15 @@ function main(): void {
       roamFwdTmp.set(Math.sin(freeRoamSim.yaw), 0, Math.cos(freeRoamSim.yaw));
       roamRightTmp.crossVectors(roamFwdTmp, worldUpVec).normalize();
 
+      freeRoamPlayerMesh.setBikeFallAngle(freeRoamSim.bikeFallAngle);
       if (phase === 'garage') {
         roamFwdTmp.set(0, 0, -1);
         roamRightTmp.set(1, 0, 0);
         freeRoamWorld.hidePlayerBoat();
+        freeRoamPlayerMesh.setBikeFallAngle(0);
+        freeRoamPlayerMesh.setCrashProgress(0);
+        freeRoamPlayerMesh.setLiftProgress(0);
+        freeRoamPlayerMesh.setMountBlend(0);
         freeRoamPlayerMesh.setRiderVisible(false);
         freeRoamPlayerMesh.updateWorld(freeRoamSim.player, garageBikePosTmp, Math.PI, 0);
         if (freeRoamWalkerMesh) {
@@ -2922,7 +2942,59 @@ function main(): void {
           freeRoamWalkerMesh.root.visible = true;
           freeRoamWalkerMesh.update(garageWalkerPosTmp, standYaw, 0, 0, 0, false);
         }
+      } else if (freeRoamSim.mountState === 'crashing') {
+        freeRoamWorld.hidePlayerBoat();
+        freeRoamPlayerMesh.setCrashProgress(freeRoamSim.crashProgress);
+        freeRoamPlayerMesh.setLiftProgress(0);
+        freeRoamPlayerMesh.setMountBlend(0);
+        freeRoamPlayerMesh.setRiderVisible(true);
+        if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
+        bikePosTmp.set(freeRoamSim.bikeX, freeRoamSim.bikeY, freeRoamSim.bikeZ);
+        freeRoamPlayerMesh.updateWorld(
+          freeRoamSim.player,
+          bikePosTmp,
+          freeRoamSim.bikeYaw,
+          0
+        );
+      } else if (freeRoamSim.mountState === 'lifting') {
+        freeRoamWorld.hidePlayerBoat();
+        freeRoamPlayerMesh.setCrashProgress(0);
+        freeRoamPlayerMesh.setLiftProgress(freeRoamSim.liftProgress);
+        freeRoamPlayerMesh.setMountBlend(0);
+        freeRoamPlayerMesh.setRiderVisible(true);
+        if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
+        bikePosTmp.set(freeRoamSim.bikeX, freeRoamSim.bikeY, freeRoamSim.bikeZ);
+        freeRoamPlayerMesh.updateWorld(
+          freeRoamSim.player,
+          bikePosTmp,
+          freeRoamSim.bikeYaw,
+          0
+        );
+      } else if (
+        freeRoamSim.mountState === 'dismounting' ||
+        freeRoamSim.mountState === 'mounting'
+      ) {
+        freeRoamWorld.hidePlayerBoat();
+        freeRoamPlayerMesh.setCrashProgress(0);
+        freeRoamPlayerMesh.setLiftProgress(0);
+        const blend =
+          freeRoamSim.mountState === 'dismounting'
+            ? freeRoamSim.mountProgress
+            : 1 - freeRoamSim.mountProgress;
+        freeRoamPlayerMesh.setMountBlend(blend);
+        freeRoamPlayerMesh.setRiderVisible(true);
+        if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
+        bikePosTmp.set(freeRoamSim.bikeX, freeRoamSim.bikeY, freeRoamSim.bikeZ);
+        freeRoamPlayerMesh.updateWorld(
+          freeRoamSim.player,
+          bikePosTmp,
+          freeRoamSim.bikeYaw,
+          freeRoamSim.pitchSlope
+        );
       } else if (freeRoamSim.activeBoat) {
+        freeRoamPlayerMesh.setCrashProgress(0);
+        freeRoamPlayerMesh.setLiftProgress(0);
+        freeRoamPlayerMesh.setMountBlend(0);
         freeRoamPlayerMesh.setRiderVisible(false);
         bikePosTmp.set(freeRoamSim.bikeX, freeRoamSim.bikeY, freeRoamSim.bikeZ);
         freeRoamPlayerMesh.updateWorld(freeRoamSim.player, bikePosTmp, freeRoamSim.bikeYaw, 0);
@@ -2940,6 +3012,9 @@ function main(): void {
         );
       } else if (freeRoamSim.onFoot && freeRoamWalkerMesh) {
         freeRoamWorld.hidePlayerBoat();
+        freeRoamPlayerMesh.setCrashProgress(0);
+        freeRoamPlayerMesh.setLiftProgress(0);
+        freeRoamPlayerMesh.setMountBlend(0);
         freeRoamPlayerMesh.setRiderVisible(false);
         bikePosTmp.set(freeRoamSim.bikeX, freeRoamSim.bikeY, freeRoamSim.bikeZ);
         freeRoamPlayerMesh.updateWorld(freeRoamSim.player, bikePosTmp, freeRoamSim.bikeYaw, 0);
@@ -2950,10 +3025,14 @@ function main(): void {
           freeRoamSim.walkPhase,
           freeRoamSim.player.speed,
           freeRoamSim.player.hopY,
-          freeRoamSim.poseTimer > 0
+          freeRoamSim.poseTimer > 0,
+          freeRoamSim.player.sprinting
         );
       } else {
         freeRoamWorld.hidePlayerBoat();
+        freeRoamPlayerMesh.setCrashProgress(0);
+        freeRoamPlayerMesh.setLiftProgress(0);
+        freeRoamPlayerMesh.setMountBlend(0);
         freeRoamPlayerMesh.setRiderVisible(true);
         if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
         freeRoamPlayerMesh.updateWorld(
@@ -3303,10 +3382,10 @@ function main(): void {
         onCatNearby: (distRatio) => {
           audio.playAnimalSound('cat', distRatio);
         },
-        onPotholeHit: (isWet) => {
-          if (isWet) audio.playSplash();
-          else audio.playSpeedBump();
-          hud.showToast(t(isWet ? 'toast_pothole_wet' : 'toast_pothole'), 1.2);
+        onPotholeHit: () => {
+          audio.playSplash();
+          audio.playSkid();
+          hud.showToast(t('toast_race_slip'), 1.5);
         },
         onPotholeClear: () => {
           audio.playCloseCall();

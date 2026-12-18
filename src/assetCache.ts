@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'tibatiba-glb-';
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 
 let cachePromise: Promise<Cache | null> | null = null;
 

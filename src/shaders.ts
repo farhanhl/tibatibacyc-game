@@ -143,35 +143,6 @@ export function createRoadMaterial(trackLength: number): THREE.ShaderMaterial {
         float bikeBorder = smoothstep(0.014, 0.005, abs(x - 0.24));
         col = mix(col, vec3(0.95, 0.97, 0.99), clamp(leftEdge + rightEdge + bikeBorder, 0.0, 1.0));
 
-        // Painted bike-lane forward chevrons every 28m
-        float chevM = mod(distMeters, 28.0);
-        if (chevM < 2.4 && x > 0.09 && x < 0.18) {
-          float cx = abs(x - 0.135) * 18.0;
-          float chev = smoothstep(0.28, 0.05, abs((chevM * 0.7) - cx));
-          col = mix(col, vec3(0.95, 0.98, 0.96), chev * 0.85);
-        }
-
-        // Dashed white motor-vehicle lane dividers (0.50 & 0.74)
-        float dash = step(0.42, fract(distMeters * 0.09));
-        float laneA = smoothstep(0.012, 0.004, abs(x - 0.50)) * dash;
-        float laneB = smoothstep(0.011, 0.004, abs(x - 0.74)) * dash;
-        col = mix(col, vec3(0.94, 0.96, 0.98), clamp(laneA * 0.9 + laneB * 0.78, 0.0, 1.0));
-
-        // Crisp white lane direction dashes/markers every 75m in motor lanes
-        float arrowM = mod(distMeters + 10.0, 75.0);
-        if (arrowM < 3.0) {
-          float a1 = smoothstep(0.012, 0.004, abs(x - 0.37));
-          float a2 = smoothstep(0.012, 0.004, abs(x - 0.62));
-          col = mix(col, vec3(0.94, 0.96, 0.98), clamp(a1 + a2, 0.0, 1.0) * 0.75);
-        }
-
-        // Zebra crosswalks every 360m
-        float crossMod = mod(distMeters + 16.0, 360.0);
-        if (crossMod < 3.8) {
-          float zebra = step(0.48, fract(x * 14.0));
-          col = mix(col, vec3(0.96, 0.97, 0.99), zebra * 0.88);
-        }
-
         // Checkered Start/Finish line near s = 0
         float sWrap = min(distMeters, uTrackLength - distMeters);
         if (sWrap < 3.6) {
@@ -221,11 +192,8 @@ export function createSidewalkMaterial(): THREE.ShaderMaterial {
         float x = vUv.x; // 0 = inner road curb, 1 = outer edge (4m wide)
         float s = vUv.y; // meters along track
 
-        // Paving block tile grid (0.55m x 0.55m)
-        float gx = abs(fract(x * 7.2) - 0.5);
-        float gs = abs(fract(s * 1.8) - 0.5);
-        float mortar = smoothstep(0.45, 0.49, max(gx, gs));
-        vec3 paving = mix(vec3(0.76, 0.74, 0.69), vec3(0.64, 0.62, 0.58), mortar * 0.65);
+        // Solid stone mortar base (topped with 3D paving-tile.glb)
+        vec3 paving = vec3(0.70, 0.67, 0.62);
 
         // Guiding Block Kuning (Yellow tactile strip at x: 0.24..0.34)
         float inGuide = step(0.24, x) * step(x, 0.34);

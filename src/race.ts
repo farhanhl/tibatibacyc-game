@@ -302,6 +302,7 @@ export class RaceSimulation {
     for (const r of racers) {
       if (r.boostTimer > 0) r.boostTimer = Math.max(0, r.boostTimer - dt);
       if (r.wobbleTimer > 0) r.wobbleTimer = Math.max(0, r.wobbleTimer - dt);
+      if (r.slipTimer && r.slipTimer > 0) r.slipTimer = Math.max(0, r.slipTimer - dt);
       if (r.hopCooldown > 0) r.hopCooldown = Math.max(0, r.hopCooldown - dt);
       if (r.bellCooldown > 0) r.bellCooldown = Math.max(0, r.bellCooldown - dt);
 
@@ -552,6 +553,16 @@ export class RaceSimulation {
           r.latVel += (targetLatVel - r.latVel) * 7.0 * dt;
         } else {
           r.latVel *= Math.exp(-6.0 * dt);
+        }
+
+        if (r.slipTimer && r.slipTimer > 0) {
+          const sNorm = THREE.MathUtils.clamp(r.slipTimer / 0.95, 0, 1);
+          const slipEnv = Math.sin(sNorm * Math.PI);
+          const dir = r.slipDir ?? 1;
+          r.skidAngle = dir * Math.sin(sNorm * Math.PI * 2.1) * 0.34 * slipEnv;
+          r.steerAngle = THREE.MathUtils.clamp(r.steerAngle + dir * 0.28 * slipEnv, -0.55, 0.55);
+          r.latVel += dir * Math.sin(sNorm * Math.PI * 2.0) * 6.5 * dt;
+          if (r.slipTimer > 0.25) callbacks.onSkid();
         }
 
         if (r.shortcutId >= 0) {
@@ -1025,6 +1036,7 @@ export class RaceSimulation {
     }
 
     if (player.finished) {
+      player.slipTimer = 0;
       player.wheelieAngle += (0 - player.wheelieAngle) * 8 * dt;
       player.skidAngle += (0 - player.skidAngle) * 8 * dt;
       player.skidding = false;

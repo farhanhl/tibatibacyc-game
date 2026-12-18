@@ -80,13 +80,28 @@ export const POLY_UTILITIES = {
   bikeRack: 'utilities/bike-rack.glb',
   busShelter: 'utilities/bus-shelter.glb',
   carriage: 'utilities/carriage.glb',
+  crosswalk: 'utilities/crosswalk.glb',
+  curbCorner: 'utilities/curb-corner.glb',
+  drainCover: 'utilities/drain-cover.glb',
+  groundMarkingArrow: 'utilities/ground-marking-arrow.glb',
+  groundMarkingLine: 'utilities/ground-marking-line.glb',
+  groundTileDirt: 'utilities/ground-tile-dirt.glb',
+  groundTileGrass: 'utilities/ground-tile-grass.glb',
+  groundTileGravel: 'utilities/ground-tile-gravel.glb',
+  groundTileSand: 'utilities/ground-tile-sand.glb',
+  groundTileWater: 'utilities/ground-tile-water.glb',
+  hamburger: 'utilities/hamburger.glb',
   helmet: 'utilities/helmet.glb',
+  pavingTile: 'utilities/paving-tile.glb',
   rock: 'utilities/rock.glb',
   rockArch: 'utilities/rock-arch.glb',
   sodaBottle: 'utilities/soda-bottle.glb',
   sodaCup: 'utilities/soda-cup.glb',
+  speedBump: 'utilities/speed-bump.glb',
   streetBench: 'utilities/street-bench.glb',
+  trafficCone: 'utilities/traffic-cone.glb',
   trafficLight: 'utilities/traffic-light.glb',
+  triangleSignBoardWarning: 'utilities/triangle-sign-board-warning.glb',
   windSock: 'utilities/wind-sock.glb',
 } as const;
 
@@ -155,6 +170,7 @@ export const POLY_WATERCRAFT = {
 const POLY_FRONT_YAW_OFFSET: Partial<Record<string, number>> = {
   [POLY_BUILDINGS.largeBuilding]: Math.PI,
   [POLY_BUILDINGS.house]: Math.PI,
+  [POLY_UTILITIES.speedBump]: Math.PI * 0.5,
 };
 
 const loader = new GLTFLoader();
@@ -295,6 +311,9 @@ export const DOWNHILL_POLY_ASSET_PATHS: readonly string[] = Array.from(
     POLY_TREES.deadTree,
     POLY_TREES.bush,
     POLY_UTILITIES.amberRock,
+    POLY_UTILITIES.groundTileDirt,
+    POLY_UTILITIES.groundTileGrass,
+    POLY_UTILITIES.groundTileGravel,
     POLY_UTILITIES.rock,
     POLY_UTILITIES.rockArch,
     POLY_UTILITIES.windSock,
@@ -375,7 +394,7 @@ export function loadSharedCyclistExtraClips(): Promise<THREE.AnimationClip[]> {
   if (sharedCyclistExtraClipsPromise) return sharedCyclistExtraClipsPromise;
   sharedCyclistExtraClipsPromise = loadPolyAsset(POLY_CHARACTERS.deliveryMan)
     .then((tpl) => {
-      const wanted = new Set(['relaxed', 'drink']);
+      const wanted = new Set(['relaxed', 'drink', 'eat', 'jog']);
       return tpl.animations
         .filter((c) => wanted.has(c.name.toLowerCase()))
         .map((clip) => {
@@ -439,6 +458,8 @@ export interface PolyInstanceTransform {
   y: number;
   z: number;
   rotY: number;
+  rotX?: number;
+  rotZ?: number;
   scale: number;
   scaleX?: number;
   scaleY?: number;
@@ -457,7 +478,8 @@ function buildStaticInstancedMesh(
   for (let i = 0; i < transforms.length; i++) {
     const t = transforms[i];
     dummy.position.set(t.x, t.y, t.z);
-    dummy.rotation.set(0, t.rotY, 0);
+    dummy.rotation.order = 'YXZ';
+    dummy.rotation.set(t.rotX ?? 0, t.rotY, t.rotZ ?? 0);
     dummy.scale.set(t.scaleX ?? t.scale, t.scaleY ?? t.scale, t.scaleZ ?? t.scale);
     dummy.updateMatrix();
     inst.setMatrixAt(i, dummy.matrix);
@@ -702,6 +724,9 @@ export interface TwoWheelerPoseInput {
   headRoll?: number;
   legStretch?: number;
   armStretch?: number;
+  hipsYaw?: number;
+  uprightBlend?: number;
+  rightLegPole?: THREE.Vector3;
 }
 
 const _ikRoot = new THREE.Vector3();
@@ -820,15 +845,16 @@ export function posePolyRiderOnTwoWheeler(
 
   const steerYaw = pose.steerYaw ?? 0;
   const headYaw = pose.headYaw ?? 0;
-  const hipsPitch = 0.18 + pose.torsoLean * 0.35;
-  const totalPitch = 0.18 + pose.torsoLean;
+  const upright = pose.uprightBlend ?? 0;
+  const hipsPitch = 0.18 * (1 - upright) + pose.torsoLean * 0.35;
+  const totalPitch = 0.18 * (1 - upright) + pose.torsoLean;
   const protract = THREE.MathUtils.clamp(0.18 + pose.torsoLean * 0.16, 0.18, 0.36);
   const legS = pose.legStretch ?? 1;
   const armS = pose.armStretch ?? 1;
 
   if (rig.hips) {
     rig.hips.position.copy(rig.restHipsPos);
-    rig.hips.rotation.set(hipsPitch, -steerYaw * 0.2, pose.hipsRoll ?? 0);
+    rig.hips.rotation.set(hipsPitch, -steerYaw * 0.2 + (pose.hipsYaw ?? 0), pose.hipsRoll ?? 0);
   }
   if (rig.spine) rig.spine.rotation.set(pose.torsoLean * 0.26, -steerYaw * 0.2, 0);
   if (rig.spine1) rig.spine1.rotation.set(pose.torsoLean * 0.24, 0, 0);
@@ -885,7 +911,7 @@ export function posePolyRiderOnTwoWheeler(
     REST_LEG,
     rig.thighLen * scale * legS,
     rig.shinLen * scale * legS,
-    POLE_LEG_R,
+    pose.rightLegPole ?? POLE_LEG_R,
     true
   );
 }

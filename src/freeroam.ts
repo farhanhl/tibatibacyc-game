@@ -65,7 +65,7 @@ export const BOAT_LABELS: Record<BoatKind, string> = {
 };
 
 export interface InteractPrompt {
-  kind: 'rack' | 'shop' | 'mission' | 'photo' | 'ticket' | 'board';
+  kind: 'rack' | 'shop' | 'mission' | 'photo' | 'ticket' | 'board' | 'lift_bike';
   text: string;
   targetName: string;
 }
@@ -124,7 +124,7 @@ export interface FreeRoamCallbacks {
   onSpeedBumpHit: () => void;
   onSpeedBumpClear: () => void;
   onBikeSwap: (newBike: BikeType) => void;
-  onShopOrder: (shopName: string, item: string) => void;
+  onShopOrder: (shopName: string, item: string, kind: 'food' | 'drink') => void;
   onLogHit: () => void;
   onLogClear: () => void;
   onWildlifeHit: (animalName: string) => void;
@@ -143,6 +143,8 @@ export interface FreeRoamCallbacks {
   onNeedBoatTicket?: () => void;
   onBoardBoat?: (kind: BoatKind) => void;
   onLeaveBoat?: () => void;
+  onCrash?: () => void;
+  onBikeLifted?: () => void;
 }
 
 interface AABBCollider {
@@ -439,12 +441,6 @@ function makeAsphaltRoadTexture(): THREE.CanvasTexture {
   ctx.fillRect(124, 0, 3, 256);
   ctx.fillRect(129, 0, 3, 256);
 
-  ctx.fillStyle = '#f1f5f9';
-  for (let y = 12; y < 256; y += 64) {
-    ctx.fillRect(81, y, 3, 34);
-    ctx.fillRect(172, y, 3, 34);
-  }
-
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -460,14 +456,45 @@ function makePlazaIntersectionTexture(): THREE.CanvasTexture {
   const ctx = cv.getContext('2d')!;
   ctx.fillStyle = '#282c34';
   ctx.fillRect(0, 0, 256, 256);
-  ctx.fillStyle = '#e2e8f0';
-  for (let i = 28; i < 228; i += 24) {
-    ctx.fillRect(i, 8, 12, 20);
-    ctx.fillRect(i, 228, 12, 20);
-    ctx.fillRect(8, i, 20, 12);
-    ctx.fillRect(228, i, 20, 12);
+  for (let i = 0; i < 420; i++) {
+    const gx = (i * 73) % 256;
+    const gy = (i * 137) % 256;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
+    ctx.fillRect(gx, gy, 2, 2);
   }
+
+  // Continuous green bike lanes along all 4 sides (6..38 and 218..250)
+  ctx.fillStyle = '#198448';
+  ctx.fillRect(6, 0, 32, 256);
+  ctx.fillRect(218, 0, 32, 256);
+  ctx.fillRect(0, 6, 256, 32);
+  ctx.fillRect(0, 218, 256, 32);
+
+  // Outer solid white edge lines at corners
+  ctx.fillStyle = '#e2e8f0';
+  for (const [x, y, w, h] of [
+    [4, 0, 2, 6],
+    [250, 0, 2, 6],
+    [4, 250, 2, 6],
+    [250, 250, 2, 6],
+    [0, 4, 6, 2],
+    [250, 4, 6, 2],
+    [0, 250, 6, 2],
+    [250, 250, 6, 2],
+  ]) {
+    ctx.fillRect(x, y, w, h);
+  }
+
+  // Dashed white inner crossing borders across motor lanes (41..215)
+  for (let p = 44; p < 212; p += 24) {
+    ctx.fillRect(38, p, 3, 14);
+    ctx.fillRect(215, p, 3, 14);
+    ctx.fillRect(p, 38, 14, 3);
+    ctx.fillRect(p, 215, 14, 3);
+  }
+
   const tex = new THREE.CanvasTexture(cv);
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -480,7 +507,7 @@ function makeTJunctionTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#282c34';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Continuous straight green bike lane along the top (-Z) edge
+  // Continuous straight green bike lane along top (-Z) edge
   ctx.fillStyle = '#e2e8f0';
   ctx.fillRect(0, 4, 256, 2);
   ctx.fillStyle = '#198448';
@@ -488,69 +515,21 @@ function makeTJunctionTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#e2e8f0';
   ctx.fillRect(0, 38, 256, 3);
 
-  // Zebra crosswalks on West, East, and South Flyover mouth
-  for (let i = 48; i < 240; i += 24) {
-    ctx.fillRect(8, i, 20, 12);
-    ctx.fillRect(228, i, 20, 12);
-  }
-  for (let i = 36; i < 220; i += 24) {
-    ctx.fillRect(i, 228, 12, 20);
+  // Bottom (+Z) green bike lane connecting smoothly into Flyover mouth bike lanes
+  ctx.fillStyle = '#198448';
+  ctx.fillRect(0, 218, 256, 32);
+  ctx.fillRect(16, 218, 28, 38);
+  ctx.fillRect(212, 218, 28, 38);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, 250, 16, 2);
+  ctx.fillRect(240, 250, 16, 2);
+  ctx.fillRect(14, 218, 2, 38);
+  ctx.fillRect(240, 218, 2, 38);
+  for (let p = 48; p < 208; p += 24) {
+    ctx.fillRect(p, 215, 14, 3);
   }
 
   const tex = new THREE.CanvasTexture(cv);
-  tex.anisotropy = 4;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function makeConblockTexture(): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = 128;
-  cv.height = 128;
-  const ctx = cv.getContext('2d')!;
-  ctx.fillStyle = '#635b52';
-  ctx.fillRect(0, 0, 128, 128);
-  const shades = ['#8c8277', '#7d746a', '#998e82', '#857b70'];
-  const rows = 8;
-  const cols = 4;
-  const bw = 128 / cols;
-  const bh = 128 / rows;
-  for (let r = 0; r < rows; r++) {
-    const shift = (r % 2) * (bw * 0.5);
-    for (let c = -1; c <= cols; c++) {
-      ctx.fillStyle = shades[(r * 3 + c + 8) % shades.length];
-      ctx.fillRect(c * bw + shift + 1.5, r * bh + 1.5, bw - 3, bh - 3);
-    }
-  }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function makeGravelTrailTexture(): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = 128;
-  cv.height = 128;
-  const ctx = cv.getContext('2d')!;
-  ctx.fillStyle = '#8b6844';
-  ctx.fillRect(0, 0, 128, 128);
-  const tones = ['#735334', '#a17c55', '#684c30', '#b38e66', '#5e462e'];
-  for (let i = 0; i < 420; i++) {
-    const x = (i * 53) % 128;
-    const y = (i * 97) % 128;
-    const sz = 1.5 + (i % 3);
-    ctx.fillStyle = tones[i % tones.length];
-    ctx.fillRect(x, y, sz, sz);
-  }
-  // Dual tire track ruts
-  ctx.fillStyle = 'rgba(65, 45, 25, 0.28)';
-  ctx.fillRect(32, 0, 14, 128);
-  ctx.fillRect(82, 0, 14, 128);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -592,13 +571,7 @@ function makeWorldSidewalkMaterial(): THREE.ShaderMaterial {
           : (vWorldPos.x + vWorldPos.z);
 
         if (n.y > 0.65) {
-          vec2 tile = abs(fract(vWorldPos.xz / 0.65) - 0.5);
-          float mortar = smoothstep(0.45, 0.49, max(tile.x, tile.y));
-          vec3 col = mix(vec3(0.76, 0.74, 0.69), vec3(0.64, 0.62, 0.58), mortar * 0.68);
-
-          float inGuide = step(9.45, dRoad) * step(dRoad, 10.05);
-          float guideDots = 0.88 + 0.12 * sin(coord * 18.0);
-          col = mix(col, vec3(0.88, 0.69, 0.18) * guideDots, inGuide);
+          vec3 col = vec3(0.66, 0.63, 0.58);
 
           if (dRoad < 8.45) {
             float kanstin = step(0.5, fract(coord * 0.45));
@@ -703,7 +676,7 @@ export class FreeRoamWorld {
   readonly group = new THREE.Group();
   readonly spots: FreeRoamSpot[] = [];
   readonly coffeeZones: Array<{ name: string; x: number; z: number; radius: number }> = [];
-  readonly interactShops: Array<{ name: string; item: string; x: number; z: number; radius: number }> = [];
+  readonly interactShops: Array<{ name: string; item: string; kind: 'food' | 'drink'; x: number; z: number; radius: number }> = [];
   readonly bikeRacks: Array<{ name: string; x: number; z: number; radius: number }> = [];
   readonly missionBoards: Array<{ name: string; x: number; z: number; radius: number }> = [];
   ticketBoothSpot: { x: number; z: number; radius: number } | null = null;
@@ -801,7 +774,12 @@ export class FreeRoamWorld {
 
   private readonly roadMat: THREE.MeshStandardMaterial;
   private readonly roadMats: THREE.MeshStandardMaterial[] = [];
-  private readonly waterMat: THREE.ShaderMaterial;
+  private readonly pavingTileTransforms: PolyInstanceTransform[] = [];
+  private readonly groundGrassTransforms: PolyInstanceTransform[] = [];
+  private readonly groundGravelTransforms: PolyInstanceTransform[] = [];
+  private readonly groundDirtTransforms: PolyInstanceTransform[] = [];
+  private readonly groundSandTransforms: PolyInstanceTransform[] = [];
+  private readonly groundWaterTransforms: PolyInstanceTransform[] = [];
   private readonly pyramidLedMats: THREE.MeshBasicMaterial[] = [];
   private readonly trafficLights: TrafficLightRig[] = [];
   private readonly lrtTrains: Array<{ group: THREE.Group; x: number; dir: 1 | -1; speed: number }> = [];
@@ -813,28 +791,37 @@ export class FreeRoamWorld {
   constructor() {
     this.dummy.rotation.order = 'YXZ';
 
-    const groundGeo = new THREE.PlaneGeometry(2800, 2800);
-    groundGeo.rotateX(-Math.PI / 2);
-    const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x5d7357,
-      roughness: 0.95,
-      metalness: 0.02,
-    });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
-    ground.position.y = -0.35;
-    this.group.add(ground);
+    // 10x10 tiled ground-tile-grass.glb base terrain
+    for (let gx = 0; gx < 10; gx++) {
+      for (let gz = 0; gz < 10; gz++) {
+        this.groundGrassTransforms.push({
+          x: -1260 + gx * 280,
+          y: -0.35,
+          z: -1260 + gz * 280,
+          rotY: 0,
+          scale: 1,
+          scaleX: 140,
+          scaleY: 1,
+          scaleZ: 140,
+        });
+      }
+    }
 
-    // Subtle urban ground apron beneath city blocks (east of Hutan Kota)
-    const urbanApronGeo = new THREE.PlaneGeometry(690, 765);
-    urbanApronGeo.rotateX(-Math.PI / 2);
-    const urbanApronMat = new THREE.MeshStandardMaterial({
-      color: 0x727870,
-      roughness: 0.94,
-      metalness: 0.02,
-    });
-    const urbanApron = new THREE.Mesh(urbanApronGeo, urbanApronMat);
-    urbanApron.position.set(50, -0.32, 22);
-    this.group.add(urbanApron);
+    // 5x5 tiled ground-tile-gravel.glb urban apron beneath city blocks (east of Hutan Kota)
+    for (let ax = 0; ax < 5; ax++) {
+      for (let az = 0; az < 5; az++) {
+        this.groundGravelTransforms.push({
+          x: -226 + ax * 138,
+          y: -0.32,
+          z: -284 + az * 153,
+          rotY: 0,
+          scale: 1,
+          scaleX: 69,
+          scaleY: 1,
+          scaleZ: 76.5,
+        });
+      }
+    }
 
     const baseRoadTex = makeAsphaltRoadTexture();
     this.roadMat = new THREE.MeshStandardMaterial({
@@ -851,54 +838,12 @@ export class FreeRoamWorld {
     });
     this.roadMats.push(this.roadMat, plazaMat);
 
-    const conblockTex = makeConblockTexture();
     const conblockMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: conblockTex,
+      color: 0x6b6359,
       roughness: 0.92,
     });
 
     const sidewalkMat = makeWorldSidewalkMaterial();
-
-    this.waterMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 } },
-      vertexShader: /* glsl */ `
-        varying vec3 vWorldPos;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        varying vec3 vWorldPos;
-        void main() {
-          float w1 = sin(vWorldPos.x * 0.28 - uTime * 2.1 + sin(vWorldPos.z * 0.35) * 1.4) * 0.5 + 0.5;
-          float w2 = cos(vWorldPos.z * 0.52 + uTime * 1.4 + vWorldPos.x * 0.11) * 0.5 + 0.5;
-          float ripple = sin(vWorldPos.x * 1.15 - uTime * 3.0 + vWorldPos.z * 0.9) * 0.5 + 0.5;
-
-          vec3 deep = vec3(0.06, 0.27, 0.36);
-          vec3 crest = vec3(0.16, 0.50, 0.64);
-          vec3 col = mix(deep, crest, w1 * w2 * 0.58 + ripple * 0.14);
-
-          vec3 V = normalize(cameraPosition - vWorldPos);
-          float fres = pow(1.0 - max(V.y, 0.0), 3.2);
-          col = mix(col, vec3(0.56, 0.78, 0.90), fres * 0.34);
-
-          float glint = pow(w1 * ripple, 5.0) * (0.28 + 0.45 * fres);
-          col += vec3(0.95, 0.96, 0.88) * glint;
-
-          if (vWorldPos.z > 283.0 && vWorldPos.z < 327.0) {
-            float wallDist = min(abs(vWorldPos.z - 285.2), abs(vWorldPos.z - 324.8));
-            float foam = smoothstep(0.95, 0.0, wallDist) * (0.45 + 0.55 * ripple);
-            col = mix(col, vec3(0.74, 0.86, 0.90), foam * 0.45);
-          }
-
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-    });
 
     // Core Infrastructure
     this.buildRoadGrid(baseRoadTex, plazaMat, sidewalkMat, conblockMat);
@@ -936,6 +881,12 @@ export class FreeRoamWorld {
     // Bustling Traffic, Pedestrians, Crowds & Morning Birds
     this.buildAmbientTraffic();
     this.buildStaticCrowds();
+    buildInstancedPolyModel(POLY_UTILITIES.pavingTile, this.pavingTileTransforms, this.group);
+    buildInstancedPolyModel(POLY_UTILITIES.groundTileGrass, this.groundGrassTransforms, this.group);
+    buildInstancedPolyModel(POLY_UTILITIES.groundTileGravel, this.groundGravelTransforms, this.group);
+    buildInstancedPolyModel(POLY_UTILITIES.groundTileDirt, this.groundDirtTransforms, this.group);
+    buildInstancedPolyModel(POLY_UTILITIES.groundTileSand, this.groundSandTransforms, this.group);
+    buildInstancedPolyModel(POLY_UTILITIES.groundTileWater, this.groundWaterTransforms, this.group);
     this.attachPolyMollyEnhancements();
     this.initPedestrians(28);
   }
@@ -1043,7 +994,7 @@ export class FreeRoamWorld {
     this.addRoadStrip(0, 0.045, 18, 16, 512, 'z', baseRoadTex);
     this.addRoadStrip(0, 0.045, -521, 16, 398, 'z', baseRoadTex);
 
-    const plazaGeo = new THREE.PlaneGeometry(20, 20);
+    const plazaGeo = new THREE.PlaneGeometry(16, 16);
     plazaGeo.rotateX(-Math.PI / 2);
     const crossings: Array<[number, number]> = [
       [-280, -280],
@@ -1095,14 +1046,14 @@ export class FreeRoamWorld {
           if (sSide === -1) {
             addSpan((bundSeam + 267.8) * 0.5, sz, 267.8 - bundSeam, 4.2);
           } else {
-            // Split around Bundaran & Flyover north connector (x = 140 +/- 8)
-            addSpan((bundSeam + 132.0) * 0.5, sz, 132.0 - bundSeam, 4.2);
-            addSpan(207.9, sz, 119.8, 4.2);
+            // Split around Bundaran & Flyover north connector (x = 140 +/- 12.2 for rounded corners)
+            addSpan((bundSeam + 127.8) * 0.5, sz, 127.8 - bundSeam, 4.2);
+            addSpan(210.0, sz, 115.6, 4.2);
           }
         } else if (zRoad === 260 && sSide === -1) {
-          // Split around Flyover south connector (x = 140 +/- 8)
-          addSpan(72.1, sz, 119.8, 4.2);
-          addSpan(207.9, sz, 119.8, 4.2);
+          // Split around Flyover south connector (x = 140 +/- 12.2 for rounded corners)
+          addSpan(70.0, sz, 115.6, 4.2);
+          addSpan(210.0, sz, 115.6, 4.2);
         } else {
           addSpan(140, sz, 255.6, 4.2);
         }
@@ -1162,14 +1113,88 @@ export class FreeRoamWorld {
       }
     }
 
-    // 32 Intersection Corner Pads (4.2m x 4.2m) so corners connect seamlessly
+    // 32 Intersection Corner Pads: register collision boxes, render rounded curb-corner.glb + quarter-circle pads
+    const cornerPadTransforms: Array<{ x: number; y: number; z: number; rotY: number }> = [];
+    const curbCornerTransforms: PolyInstanceTransform[] = [];
+    const pushCorner = (cx: number, cz: number, sx: -1 | 1, sz: -1 | 1): void => {
+      const px = cx + sx * 10.1;
+      const pz = cz + sz * 10.1;
+      this.sidewalkBoxes.push({
+        minX: px - 2.1,
+        maxX: px + 2.1,
+        minZ: pz - 2.1,
+        maxZ: pz + 2.1,
+      });
+      const padRotY =
+        sx === -1 && sz === 1
+          ? 0
+          : sx === -1 && sz === -1
+            ? -Math.PI * 0.5
+            : sx === 1 && sz === 1
+              ? Math.PI * 0.5
+              : Math.PI;
+      cornerPadTransforms.push({
+        x: cx + sx * 12.2,
+        y: -0.382,
+        z: cz + sz * 12.2,
+        rotY: padRotY,
+      });
+      const curbRotY =
+        sx === -1 && sz === -1
+          ? 0
+          : sx === -1 && sz === 1
+            ? Math.PI * 0.5
+            : sx === 1 && sz === 1
+              ? Math.PI
+              : -Math.PI * 0.5;
+      curbCornerTransforms.push({
+        x: px,
+        y: 0.056,
+        z: pz,
+        rotY: curbRotY,
+        scale: 4.2,
+        scaleY: 1.55,
+      });
+    };
+
     for (const [cx, cz] of crossings) {
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          addSpan(cx + sx * 10.1, cz + sz * 10.1, 4.2, 4.2);
+      for (const sx of [-1, 1] as const) {
+        for (const sz of [-1, 1] as const) {
+          pushCorner(cx, cz, sx, sz);
         }
       }
     }
+
+    // 4 curbCorner + pad pieces at Flyover T-junction mouths
+    pushCorner(FLYOVER_X, -280, -1, 1);
+    pushCorner(FLYOVER_X, -280, 1, 1);
+    pushCorner(FLYOVER_X, 260, -1, -1);
+    pushCorner(FLYOVER_X, 260, 1, -1);
+    buildInstancedPolyModel(POLY_UTILITIES.curbCorner, curbCornerTransforms, this.group);
+
+    const cornerShape = new THREE.Shape();
+    cornerShape.moveTo(0, 0);
+    cornerShape.lineTo(3.62, 0);
+    cornerShape.absarc(0, 0, 3.62, 0, Math.PI * 0.5, false);
+    cornerShape.closePath();
+    const cornerPadGeo = new THREE.ExtrudeGeometry(cornerShape, {
+      depth: 0.6,
+      bevelEnabled: false,
+      curveSegments: 16,
+    });
+    cornerPadGeo.rotateX(-Math.PI / 2);
+    const cornerPadMat = new THREE.MeshStandardMaterial({ color: 0xa29c92, roughness: 0.88 });
+    const cornerPadInst = new THREE.InstancedMesh(cornerPadGeo, cornerPadMat, cornerPadTransforms.length);
+    cornerPadInst.frustumCulled = false;
+    cornerPadTransforms.forEach((cp, idx) => {
+      this.dummy.position.set(cp.x, cp.y, cp.z);
+      this.dummy.rotation.set(0, cp.rotY, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      cornerPadInst.setMatrixAt(idx, this.dummy.matrix);
+    });
+    cornerPadInst.instanceMatrix.needsUpdate = true;
+    this.group.add(cornerPadInst);
 
     const swGeo = new THREE.BoxGeometry(1, 0.6, 1);
     const swInst = new THREE.InstancedMesh(swGeo, sidewalkMat, spans.length);
@@ -1186,6 +1211,52 @@ export class FreeRoamWorld {
       this.dummy.scale.set(w, 1, l);
       this.dummy.updateMatrix();
       swInst.setMatrixAt(idx, this.dummy.matrix);
+
+      if (w > l) {
+        const nearestZ = Math.abs(cz + 280) < Math.abs(cz) && Math.abs(cz + 280) < Math.abs(cz - 260)
+          ? -280
+          : Math.abs(cz) < Math.abs(cz - 260)
+            ? 0
+            : 260;
+        const sSide = cz > nearestZ ? 1 : -1;
+        const tz = cz + sSide * 0.22;
+        const n = Math.max(1, Math.round(w / 3.72));
+        const step = w / n;
+        for (let i = 0; i < n; i++) {
+          this.pavingTileTransforms.push({
+            x: cx - w * 0.5 + (i + 0.5) * step,
+            y: 0.221,
+            z: tz,
+            rotY: 0,
+            scale: 1,
+            scaleX: step * 0.5,
+            scaleY: 1,
+            scaleZ: 1.86,
+          });
+        }
+      } else {
+        const nearestX = Math.abs(cx + 280) < Math.abs(cx) && Math.abs(cx + 280) < Math.abs(cx - 280)
+          ? -280
+          : Math.abs(cx) < Math.abs(cx - 280)
+            ? 0
+            : 280;
+        const sSide = cx > nearestX ? 1 : -1;
+        const tx = cx + sSide * 0.22;
+        const n = Math.max(1, Math.round(l / 3.72));
+        const step = l / n;
+        for (let i = 0; i < n; i++) {
+          this.pavingTileTransforms.push({
+            x: tx,
+            y: 0.221,
+            z: cz - l * 0.5 + (i + 0.5) * step,
+            rotY: 0,
+            scale: 1,
+            scaleX: 1.86,
+            scaleY: 1,
+            scaleZ: step * 0.5,
+          });
+        }
+      }
     });
     swInst.instanceMatrix.needsUpdate = true;
     this.group.add(swInst);
@@ -1215,20 +1286,178 @@ export class FreeRoamWorld {
       bundMesh.position.set(0, -0.38, -280);
       bundMesh.rotation.y = k * Math.PI * 0.5;
       this.group.add(bundMesh);
+
+      const qStart = aOutStart + k * Math.PI * 0.5;
+      const qEnd = aOutEnd + k * Math.PI * 0.5;
+      for (let i = 0; i < 12; i++) {
+        const ang = THREE.MathUtils.lerp(qStart, qEnd, (i + 0.5) / 12);
+        this.pavingTileTransforms.push({
+          x: Math.cos(ang) * 46.3,
+          y: 0.221,
+          z: -280 - Math.sin(ang) * 46.3,
+          rotY: ang,
+          scale: 1,
+          scaleX: 1.75,
+          scaleY: 1,
+          scaleZ: 1.85,
+        });
+      }
     }
 
+    // 3D 1-stripe crosswalk.glb (0.5m x 3.0m) at all 8 crossings + 2 Flyover T-junctions
+    const crosswalkTransforms: PolyInstanceTransform[] = [];
+    for (const [cx, cz] of crossings) {
+      for (let i = 0; i < 14; i++) {
+        const off = -6.5 + i * 1.0;
+        crosswalkTransforms.push(
+          { x: cx + off, y: 0.055, z: cz - 9.6, rotY: 0, scale: 1, scaleZ: 0.85 },
+          { x: cx + off, y: 0.055, z: cz + 9.6, rotY: 0, scale: 1, scaleZ: 0.85 },
+          { x: cx - 9.6, y: 0.055, z: cz + off, rotY: Math.PI * 0.5, scale: 1, scaleZ: 0.85 },
+          { x: cx + 9.6, y: 0.055, z: cz + off, rotY: Math.PI * 0.5, scale: 1, scaleZ: 0.85 }
+        );
+      }
+    }
+    for (let i = 0; i < 14; i++) {
+      const off = -6.5 + i * 1.0;
+      crosswalkTransforms.push(
+        { x: FLYOVER_X - 9.6, y: 0.055, z: -280 + off, rotY: Math.PI * 0.5, scale: 1, scaleZ: 0.8 },
+        { x: FLYOVER_X + 9.6, y: 0.055, z: -280 + off, rotY: Math.PI * 0.5, scale: 1, scaleZ: 0.8 },
+        { x: FLYOVER_X - 9.6, y: 0.055, z: 260 + off, rotY: Math.PI * 0.5, scale: 1, scaleZ: 0.8 },
+        { x: FLYOVER_X + 9.6, y: 0.055, z: 260 + off, rotY: Math.PI * 0.5, scale: 1, scaleZ: 0.8 }
+      );
+    }
+    for (let i = 0; i < 12; i++) {
+      const off = -5.5 + i * 1.0;
+      crosswalkTransforms.push(
+        { x: FLYOVER_X + off, y: 0.055, z: -280 + 9.4, rotY: 0, scale: 1, scaleZ: 0.8 },
+        { x: FLYOVER_X + off, y: 0.055, z: 260 - 9.4, rotY: 0, scale: 1, scaleZ: 0.8 }
+      );
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.crosswalk, crosswalkTransforms, this.group);
+
+    // 3D ground-marking-line.glb along EW & NS roads (2 clean lane dividers)
+    const laneLineTransforms: PolyInstanceTransform[] = [];
+    for (const zRoad of [-280, 0, 260]) {
+      const startX = zRoad === 0 ? -266 : -352;
+      for (let x = startX; x <= 352; x += 8.0) {
+        if (crossings.some(([cx, cz]) => cz === zRoad && Math.abs(x - cx) < 13.2)) continue;
+        if (Math.hypot(x, zRoad + 280) < 48.5) continue;
+        if (zRoad !== 0 && Math.abs(x - FLYOVER_X) < 12.5) continue;
+        for (const laneOff of [-2.85, 2.85]) {
+          laneLineTransforms.push({
+            x,
+            y: 0.046,
+            z: zRoad + laneOff,
+            rotY: Math.PI * 0.5,
+            scale: 1,
+            scaleX: 0.6,
+            scaleY: 0.55,
+            scaleZ: 0.5,
+          });
+        }
+      }
+    }
+    for (const xRoad of [-280, 0, 280]) {
+      for (let z = -332; z <= 248; z += 8.0) {
+        if (crossings.some(([cx, cz]) => cx === xRoad && Math.abs(z - cz) < 13.2)) continue;
+        if (Math.hypot(xRoad, z + 280) < 48.5) continue;
+        for (const laneOff of [-2.85, 2.85]) {
+          laneLineTransforms.push({
+            x: xRoad + laneOff,
+            y: 0.051,
+            z,
+            rotY: 0,
+            scale: 1,
+            scaleX: 0.6,
+            scaleY: 0.55,
+            scaleZ: 0.5,
+          });
+        }
+      }
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.groundMarkingLine, laneLineTransforms, this.group);
+
+    // 3D ground-marking-arrow.glb along green left-hand bike lanes
+    const bikeArrowTransforms: PolyInstanceTransform[] = [];
+    for (const zRoad of [-280, 0, 260]) {
+      const startX = zRoad === 0 ? -256 : -344;
+      for (let x = startX; x <= 344; x += 36) {
+        if (crossings.some(([cx, cz]) => cz === zRoad && Math.abs(x - cx) < 18)) continue;
+        if (Math.hypot(x, zRoad + 280) < 54) continue;
+        if (zRoad !== 0 && Math.abs(x - FLYOVER_X) < 16) continue;
+        bikeArrowTransforms.push(
+          { x, y: 0.048, z: zRoad - 6.625, rotY: Math.PI * 0.5, scale: 1, scaleX: 0.78, scaleY: 1, scaleZ: 0.88 },
+          { x, y: 0.048, z: zRoad + 6.625, rotY: -Math.PI * 0.5, scale: 1, scaleX: 0.78, scaleY: 1, scaleZ: 0.88 }
+        );
+      }
+    }
+    for (const xRoad of [-280, 0, 280]) {
+      for (let z = -324; z <= 236; z += 36) {
+        if (crossings.some(([cx, cz]) => cx === xRoad && Math.abs(z - cz) < 18)) continue;
+        if (Math.hypot(xRoad, z + 280) < 54) continue;
+        bikeArrowTransforms.push(
+          { x: xRoad + 6.625, y: 0.053, z, rotY: 0, scale: 1, scaleX: 0.78, scaleY: 1, scaleZ: 0.88 },
+          { x: xRoad - 6.625, y: 0.053, z, rotY: Math.PI, scale: 1, scaleX: 0.78, scaleY: 1, scaleZ: 0.88 }
+        );
+      }
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.groundMarkingArrow, bikeArrowTransforms, this.group);
+
+    // 3D drain-cover.glb along road gutters
+    const drainCoverTransforms: PolyInstanceTransform[] = [];
+    for (const zRoad of [-280, 0, 260]) {
+      const startX = zRoad === 0 ? -252 : -340;
+      for (let x = startX; x <= 340; x += 32) {
+        if (crossings.some(([cx, cz]) => cz === zRoad && Math.abs(x - cx) < 18)) continue;
+        if (Math.hypot(x, zRoad + 280) < 52) continue;
+        if (zRoad !== 0 && Math.abs(x - FLYOVER_X) < 14) continue;
+        for (const curbOff of [-7.45, 7.45]) {
+          drainCoverTransforms.push({
+            x,
+            y: 0.046,
+            z: zRoad + curbOff,
+            rotY: 0,
+            scale: 0.95,
+          });
+        }
+      }
+    }
+    for (const xRoad of [-280, 0, 280]) {
+      for (let z = -320; z <= 240; z += 32) {
+        if (crossings.some(([cx, cz]) => cx === xRoad && Math.abs(z - cz) < 18)) continue;
+        if (Math.hypot(xRoad, z + 280) < 52) continue;
+        for (const curbOff of [-7.45, 7.45]) {
+          drainCoverTransforms.push({
+            x: xRoad + curbOff,
+            y: 0.051,
+            z,
+            rotY: Math.PI * 0.5,
+            scale: 0.95,
+          });
+        }
+      }
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.drainCover, drainCoverTransforms, this.group);
+
     // South Kalimalang Waterfront Bike Path (z = +342)
-    const wfTex = conblockMat.map!.clone();
-    wfTex.needsUpdate = true;
-    wfTex.repeat.set(3, 180);
-    const wfMat = conblockMat.clone();
-    wfMat.map = wfTex;
     const wfGeo = new THREE.PlaneGeometry(10, 680);
     wfGeo.rotateX(-Math.PI / 2);
     wfGeo.rotateY(Math.PI / 2);
-    const wf = new THREE.Mesh(wfGeo, wfMat);
-    wf.position.set(0, 0.06, 342);
+    const wf = new THREE.Mesh(wfGeo, conblockMat);
+    wf.position.set(0, 0.05, 342);
     this.group.add(wf);
+    for (let wx = -337.5; wx <= 337.5; wx += 5) {
+      for (const wz of [339.5, 344.5]) {
+        this.pavingTileTransforms.push({
+          x: wx,
+          y: 0.062,
+          z: wz,
+          rotY: 0,
+          scale: 2.5,
+          scaleY: 1,
+        });
+      }
+    }
 
     // Cap both ends of South Kalimalang Waterfront with concrete bollard rows
     const wfBolGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.9, 8);
@@ -1407,11 +1636,25 @@ export class FreeRoamWorld {
     baseRoadTex: THREE.CanvasTexture,
     conblockMat: THREE.MeshStandardMaterial
   ): void {
-    const waterGeo = new THREE.PlaneGeometry(1840, 40.4);
-    waterGeo.rotateX(-Math.PI / 2);
-    const water = new THREE.Mesh(waterGeo, this.waterMat);
-    water.position.set(0, -0.16, 305);
-    this.group.add(water);
+    for (let kx = -900; kx <= 900; kx += 40) {
+      this.groundWaterTransforms.push({
+        x: kx,
+        y: -0.16,
+        z: 305,
+        rotY: 0,
+        scale: 1,
+        scaleX: 20,
+        scaleY: 1,
+        scaleZ: 20.2,
+      });
+    }
+
+    // Sandy boat pier cove & riverside fishing ledges
+    this.groundSandTransforms.push(
+      { x: 55, y: 0.058, z: 332, rotY: 0, scale: 1, scaleX: 6.0, scaleY: 1, scaleZ: 5.0 },
+      { x: -120, y: 0.058, z: 334, rotY: 0, scale: 1, scaleX: 8.0, scaleY: 1, scaleZ: 3.5 },
+      { x: 185, y: 0.058, z: 334, rotY: 0, scale: 1, scaleX: 8.0, scaleY: 1, scaleZ: 3.5 }
+    );
 
     const bankMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ae, roughness: 0.85 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.6 });
@@ -1451,12 +1694,6 @@ export class FreeRoamWorld {
     bMat.map = bTex;
     bMat.side = THREE.DoubleSide;
     this.roadMats.push(bMat);
-
-    const connTex = conblockMat.map!.clone();
-    connTex.needsUpdate = true;
-    connTex.repeat.set(2.5, 2.5);
-    const connMat = conblockMat.clone();
-    connMat.map = connTex;
 
     const topY = getBridgeHeight(290) - 0.16;
     const botY = -0.45;
@@ -1517,10 +1754,24 @@ export class FreeRoamWorld {
         }
       }
 
-      const conn = new THREE.Mesh(new THREE.PlaneGeometry(14, 12), connMat);
+      const conn = new THREE.Mesh(new THREE.PlaneGeometry(14, 12), conblockMat);
       conn.rotation.x = -Math.PI / 2;
-      conn.position.set(bx, 0.055, 340);
+      conn.position.set(bx, 0.05, 340);
       this.group.add(conn);
+      for (const ox of [-4.66, 0, 4.66]) {
+        for (const oz of [-4, 0, 4]) {
+          this.pavingTileTransforms.push({
+            x: bx + ox,
+            y: 0.062,
+            z: 340 + oz,
+            rotY: 0,
+            scale: 1,
+            scaleX: 2.33,
+            scaleY: 1,
+            scaleZ: 2.0,
+          });
+        }
+      }
     }
   }
 
@@ -2126,39 +2377,68 @@ export class FreeRoamWorld {
 
     const lawn = new THREE.Mesh(
       new THREE.BoxGeometry(214, 0.4, 194),
-      new THREE.MeshStandardMaterial({ color: 0x4b7f47, roughness: 0.92 })
+      new THREE.MeshStandardMaterial({ color: 0x3b5f38, roughness: 0.94 })
     );
-    lawn.position.set(ax, -0.18, az);
+    lawn.position.set(ax, -0.21, az);
     this.group.add(lawn);
+    for (let lx = 0; lx < 4; lx++) {
+      for (let lz = 0; lz < 4; lz++) {
+        this.groundGrassTransforms.push({
+          x: ax - 80.25 + lx * 53.5,
+          y: 0.01,
+          z: az - 72.75 + lz * 48.5,
+          rotY: 0,
+          scale: 1,
+          scaleX: 26.75,
+          scaleY: 1,
+          scaleZ: 24.25,
+        });
+      }
+    }
 
-    const ewTex = conblockMat.map!.clone();
-    ewTex.needsUpdate = true;
-    ewTex.repeat.set(62, 2.8);
-    const ewMat = conblockMat.clone();
-    ewMat.map = ewTex;
-
-    const nsTex = conblockMat.map!.clone();
-    nsTex.needsUpdate = true;
-    nsTex.repeat.set(2.8, 60);
-    const nsMat = conblockMat.clone();
-    nsMat.map = nsTex;
-
-    const plazaTex = conblockMat.map!.clone();
-    plazaTex.needsUpdate = true;
-    plazaTex.repeat.set(14, 14);
-    const plazaConMat = conblockMat.clone();
-    plazaConMat.map = plazaTex;
-
-    const ewPath = new THREE.Mesh(new THREE.PlaneGeometry(250, 11), ewMat);
+    const ewPath = new THREE.Mesh(new THREE.PlaneGeometry(250, 11), conblockMat);
     ewPath.rotation.x = -Math.PI / 2;
-    ewPath.position.set(ax, 0.05, az);
-    const nsPath = new THREE.Mesh(new THREE.PlaneGeometry(11, 238), nsMat);
+    ewPath.position.set(ax, 0.045, az);
+    const nsPath = new THREE.Mesh(new THREE.PlaneGeometry(11, 238), conblockMat);
     nsPath.rotation.x = -Math.PI / 2;
-    nsPath.position.set(ax, 0.052, az);
-    const plaza = new THREE.Mesh(new THREE.CircleGeometry(26, 28), plazaConMat);
+    nsPath.position.set(ax, 0.047, az);
+    const plaza = new THREE.Mesh(new THREE.CircleGeometry(26, 28), conblockMat);
     plaza.rotation.x = -Math.PI / 2;
-    plaza.position.set(ax, 0.056, az);
+    plaza.position.set(ax, 0.05, az);
     this.group.add(ewPath, nsPath, plaza);
+
+    for (let px = ax - 122.25; px <= ax + 122.25; px += 5.5) {
+      for (const pz of [az - 2.75, az + 2.75]) {
+        if (Math.hypot(px - ax, pz - az) < 25) continue;
+        this.pavingTileTransforms.push({ x: px, y: 0.058, z: pz, rotY: 0, scale: 2.75, scaleY: 1 });
+      }
+    }
+    for (let pz = az - 116.25; pz <= az + 116.25; pz += 5.5) {
+      for (const px of [ax - 2.75, ax + 2.75]) {
+        if (Math.hypot(px - ax, pz - az) < 25) continue;
+        this.pavingTileTransforms.push({ x: px, y: 0.058, z: pz, rotY: 0, scale: 2.75, scaleY: 1 });
+      }
+    }
+    for (let px = ax - 22; px <= ax + 22; px += 5.5) {
+      for (let pz = az - 22; pz <= az + 22; pz += 5.5) {
+        const d = Math.hypot(px - ax, pz - az);
+        if (d > 5.8 && d < 23.2) {
+          this.pavingTileTransforms.push({ x: px, y: 0.058, z: pz, rotY: 0, scale: 2.75, scaleY: 1 });
+        }
+      }
+    }
+
+    // Recreation sand patch beside Alun-Alun seating
+    this.groundSandTransforms.push({
+      x: ax + 48,
+      y: 0.02,
+      z: az + 48,
+      rotY: 0,
+      scale: 1,
+      scaleX: 7.5,
+      scaleY: 1,
+      scaleZ: 7.5,
+    });
 
     // Fountain centerpiece
     const rim = new THREE.Mesh(
@@ -2166,10 +2446,11 @@ export class FreeRoamWorld {
       new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6 })
     );
     rim.position.set(ax, 0.4, az);
-    const water = new THREE.Mesh(new THREE.CircleGeometry(5.1, 16), this.waterMat);
-    water.rotation.x = -Math.PI / 2;
-    water.position.set(ax, 0.84, az);
-    this.group.add(rim, water);
+    this.group.add(rim);
+    this.groundWaterTransforms.push(
+      { x: ax, y: 0.835, z: az, rotY: 0, scale: 3.5, scaleY: 1 },
+      { x: ax, y: 0.838, z: az, rotY: Math.PI * 0.25, scale: 3.5, scaleY: 1 }
+    );
     this.circles.push({ x: ax, z: az, r: 6.2 });
 
     // 6 Iconic White Umbrella Canopies of Alun-Alun M. Hasibuan (right-side-up + grounded plinths)
@@ -2391,16 +2672,20 @@ export class FreeRoamWorld {
   }
 
   private buildGangHarapanAndBusiness(conblockMat: THREE.MeshStandardMaterial): void {
-    const gTex = conblockMat.map!.clone();
-    gTex.needsUpdate = true;
-    gTex.repeat.set(64, 1.8);
-    const gMat = conblockMat.clone();
-    gMat.map = gTex;
-
-    const alley = new THREE.Mesh(new THREE.PlaneGeometry(256, 5.2), gMat);
+    const alley = new THREE.Mesh(new THREE.PlaneGeometry(256, 5.2), conblockMat);
     alley.rotation.x = -Math.PI / 2;
-    alley.position.set(140, 0.06, -140);
+    alley.position.set(140, 0.052, -140);
     this.group.add(alley);
+
+    for (let gx = 13.3; gx <= 266.7; gx += 2.6) {
+      for (const gz of [-141.3, -138.7]) {
+        this.pavingTileTransforms.push({ x: gx, y: 0.062, z: gz, rotY: 0, scale: 1.3, scaleY: 1 });
+      }
+    }
+    this.groundDirtTransforms.push(
+      { x: 15, y: 0.03, z: -140, rotY: 0, scale: 1, scaleX: 2.2, scaleY: 1, scaleZ: 3.4 },
+      { x: 265, y: 0.03, z: -140, rotY: 0, scale: 1, scaleX: 2.2, scaleY: 1, scaleZ: 3.4 }
+    );
 
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xe2d8ca, roughness: 0.86 });
     for (const [x1, x2] of [
@@ -2549,6 +2834,7 @@ export class FreeRoamWorld {
       this.interactShops.push({
         name: 'Kopdes Merah Putih',
         item: 'Paket Minuman & Snack UMKM',
+        kind: 'drink',
         x: kx + 8.8,
         z: kz,
         radius: 2.5,
@@ -2596,6 +2882,7 @@ export class FreeRoamWorld {
       this.interactShops.push({
         name: 'Dapur MBG Bekasi',
         item: 'Paket Makan Bergizi Gratis',
+        kind: 'food',
         x: dx - 9.2,
         z: dz,
         radius: 2.5,
@@ -2998,7 +3285,7 @@ export class FreeRoamWorld {
       const fz = Math.cos(rotY);
       const mx = x + fx * 4.4;
       const mz = z + fz * 4.4;
-      this.interactShops.push({ name: title, item, x: mx, z: mz, radius: 2.3 });
+      this.interactShops.push({ name: title, item, kind: 'food', x: mx, z: mz, radius: 2.3 });
       this.addInteractionMarker(mx, mz, 2.3);
     };
     buildWarungTenda('PECEL LELE LAMONGAN', 'LELE · AYAM · SAMBAL TERASI', 'Pecel Lele Komplit', -19.5, 195, Math.PI * 0.5);
@@ -3074,6 +3361,7 @@ export class FreeRoamWorld {
     const addGerobak = (
       title: string,
       item: string,
+      kind: 'food' | 'drink',
       x: number,
       z: number,
       rotY: number
@@ -3082,13 +3370,13 @@ export class FreeRoamWorld {
       this.circles.push({ x, z, r: 1.4 });
       const mx = x + Math.sin(rotY) * 2.8;
       const mz = z + Math.cos(rotY) * 2.8;
-      this.interactShops.push({ name: title, item, x: mx, z: mz, radius: 2.3 });
+      this.interactShops.push({ name: title, item, kind, x: mx, z: mz, radius: 2.3 });
       this.addInteractionMarker(mx, mz, 2.3);
     };
-    addGerobak('STARLING BEKASI', 'Kopi Sachet Es', -124, 122, 0);
-    addGerobak('STARLING KALIMALANG', 'Es Teh Manis', -24, 274, Math.PI);
-    addGerobak('BAKSO SOLO MAS JOKO', 'Bakso Urat Komplit', -158, 122, 0);
-    addGerobak('NASGOR TEK-TEK', 'Nasi Goreng Gila', 24, 155, -Math.PI * 0.5);
+    addGerobak('STARLING BEKASI', 'Kopi Sachet Es', 'drink', -124, 122, 0);
+    addGerobak('STARLING KALIMALANG', 'Es Teh Manis', 'drink', -24, 274, Math.PI);
+    addGerobak('BAKSO SOLO MAS JOKO', 'Bakso Urat Komplit', 'food', -158, 122, 0);
+    addGerobak('NASGOR TEK-TEK', 'Nasi Goreng Gila', 'food', 24, 155, -Math.PI * 0.5);
     buildInstancedPolyModel(POLY_UTILITIES.carriage, gerobakCarriages, this.group);
 
     // 11. PAK OGAH DI U-TURN
@@ -3407,11 +3695,12 @@ export class FreeRoamWorld {
             : title === 'KOPITAGRAM'
               ? 'Es Kopi Aren'
               : 'Indomie Telor + Es Teh';
+      const shopKind: 'food' | 'drink' = title === 'WARMINDO 24 JAM' ? 'food' : 'drink';
       const dist = kind === 'kiosk' ? 5.5 : 9.2;
       const rad = kind === 'kiosk' ? 2.4 : 2.6;
       const mx = x + fx * dist;
       const mz = z + fz * dist;
-      this.interactShops.push({ name: title, item, x: mx, z: mz, radius: rad });
+      this.interactShops.push({ name: title, item, kind: shopKind, x: mx, z: mz, radius: rad });
       this.addInteractionMarker(mx, mz, rad);
     }
   }
@@ -3789,42 +4078,50 @@ export class FreeRoamWorld {
     });
     this.group.add(new THREE.Mesh(tGeo, terrainMat));
 
-    // 2. Sungai Hutan Kota Water Ribbon
-    const rSegs = 72;
-    const rHalfW = 9.0;
-    const rVerts: number[] = [];
-    const rUvs: number[] = [];
-    const rIdx: number[] = [];
+    // 2. Sungai Hutan Kota Water Ribbon (ground-tile-water.glb) & Sandy Riverbanks (ground-tile-sand.glb)
+    const rSegs = 64;
     for (let i = 0; i <= rSegs; i++) {
-      const z = THREE.MathUtils.lerp(-258, 238, i / rSegs);
+      const z = THREE.MathUtils.lerp(-256, 236, i / rSegs);
       const rx = getForestRiverX(z);
-      rVerts.push(rx - rHalfW, -0.16, z, rx + rHalfW, -0.16, z);
-      rUvs.push(0, (i / rSegs) * 20, 1, (i / rSegs) * 20);
+      const rxNext = getForestRiverX(z + 4);
+      const yaw = Math.atan2(rxNext - rx, 4);
       if (i % 2 === 0) {
         this.forestRiverMinimapPoints.push(worldToMinimapFreeRoam(rx, z));
       }
       if (i < rSegs) {
-        const a = i * 2;
-        rIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        this.groundWaterTransforms.push({
+          x: (rx + getForestRiverX(z + 7.7)) * 0.5,
+          y: -0.16,
+          z: z + 3.85,
+          rotY: yaw,
+          scale: 1,
+          scaleX: 9.2,
+          scaleY: 1,
+          scaleZ: 5.0,
+        });
       }
     }
-    const rGeo = new THREE.BufferGeometry();
-    rGeo.setAttribute('position', new THREE.Float32BufferAttribute(rVerts, 3));
-    rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rUvs, 2));
-    rGeo.setIndex(rIdx);
-    rGeo.computeVertexNormals();
-    this.group.add(new THREE.Mesh(rGeo, this.waterMat));
 
-    // 3. Unified Winding Gravel Trail Network (East/West arcs + Bridges + Ford + Road Connectors)
-    const gravelTex = makeGravelTrailTexture();
-    const gravelMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: gravelTex,
-      roughness: 0.94,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
+    for (let z = -248; z <= 228; z += 12) {
+      if (Math.abs(z + 215) < 10 || Math.abs(z - 205) < 10 || Math.abs(z) < 9) continue;
+      const rx = getForestRiverX(z);
+      const yaw = Math.atan2(getForestRiverX(z + 4) - rx, 4);
+      for (const side of [-1, 1]) {
+        const sx = rx + side * 9.6;
+        this.groundSandTransforms.push({
+          x: sx,
+          y: getForestTerrainY(sx, z) + 0.01,
+          z,
+          rotY: yaw,
+          scale: 1,
+          scaleX: 2.4,
+          scaleY: 12,
+          scaleZ: 6.5,
+        });
+      }
+    }
+
+    // 3. Unified Winding Gravel Trail Network (ground-tile-gravel.glb)
 
     const rxN = getForestRiverX(-215);
     const rxS = getForestRiverX(205);
@@ -3891,23 +4188,23 @@ export class FreeRoamWorld {
       false
     );
 
-    const eastSamples = eastCurve.getSpacedPoints(90);
-    const westSamples = westCurve.getSpacedPoints(90);
-    const fordSamples = fordCurve.getSpacedPoints(36);
-    const neSamples = neConnCurve.getSpacedPoints(16);
-    const seSamples = seConnCurve.getSpacedPoints(16);
+    const eastSamples = eastCurve.getSpacedPoints(185);
+    const westSamples = westCurve.getSpacedPoints(185);
+    const fordSamples = fordCurve.getSpacedPoints(65);
+    const neSamples = neConnCurve.getSpacedPoints(14);
+    const seSamples = seConnCurve.getSpacedPoints(14);
 
-    for (let i = 0; i < eastSamples.length; i += 2) {
+    for (let i = 0; i < eastSamples.length; i += 4) {
       this.gravelMinimapPoints.push(worldToMinimapFreeRoam(eastSamples[i].x, eastSamples[i].z));
     }
     this.gravelMinimapPoints.push(worldToMinimapFreeRoam(rxN - 13.6, -215));
-    for (let i = 0; i < westSamples.length; i += 2) {
+    for (let i = 0; i < westSamples.length; i += 4) {
       this.gravelMinimapPoints.push(worldToMinimapFreeRoam(westSamples[i].x, westSamples[i].z));
     }
     this.gravelMinimapPoints.push(worldToMinimapFreeRoam(rxS + 13.6, 205));
 
     this.gravelConnectorMinimapPaths.push(
-      fordSamples.filter((_, idx) => idx % 2 === 0).map((p) => worldToMinimapFreeRoam(p.x, p.z)),
+      fordSamples.filter((_, idx) => idx % 4 === 0).map((p) => worldToMinimapFreeRoam(p.x, p.z)),
       neSamples.map((p) => worldToMinimapFreeRoam(p.x, p.z)),
       seSamples.map((p) => worldToMinimapFreeRoam(p.x, p.z))
     );
@@ -3923,51 +4220,41 @@ export class FreeRoamWorld {
     };
 
     const addTrailRibbon = (pts: THREE.Vector3[], halfW: number): void => {
-      const verts: number[] = [];
-      const uvs: number[] = [];
-      const idx: number[] = [];
-      let dist = 0;
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i];
-        const prev = pts[Math.max(0, i - 1)];
-        const next = pts[Math.min(pts.length - 1, i + 1)];
-        if (i > 0) dist += Math.hypot(p.x - prev.x, p.z - prev.z);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const mx = (p0.x + p1.x) * 0.5;
+        const mz = (p0.z + p1.z) * 0.5;
+        if (isOnForestBridge(mx, mz)) continue;
 
-        let tx = next.x - prev.x;
-        let tz = next.z - prev.z;
-        const len = Math.hypot(tx, tz) || 1;
-        tx /= len;
-        tz /= len;
-        const rx = -tz;
-        const rz = tx;
+        const dx = p1.x - p0.x;
+        const dz = p1.z - p0.z;
+        const segLen = Math.hypot(dx, dz) || 1;
+        const yaw = Math.atan2(dx, dz);
+        const rx = -dz / segLen;
+        const rz = dx / segLen;
 
-        const lx = p.x + rx * halfW;
-        const lz = p.z + rz * halfW;
-        const cx = p.x;
-        const cz = p.z;
-        const rrx = p.x - rx * halfW;
-        const rrz = p.z - rz * halfW;
-        const ly = trailSurfaceY(lx, lz);
-        const cy = trailSurfaceY(cx, cz);
-        const ry = trailSurfaceY(rrx, rrz);
+        const y0 = trailSurfaceY(p0.x, p0.z);
+        const y1 = trailSurfaceY(p1.x, p1.z);
+        const yl = trailSurfaceY(mx + rx * halfW, mz + rz * halfW);
+        const yr = trailSurfaceY(mx - rx * halfW, mz - rz * halfW);
+        const pitch = -Math.atan2(y1 - y0, Math.max(0.1, segLen));
+        const roll = Math.atan2(yr - yl, halfW * 2);
+        const yPos = Math.max(y0, y1, yl, yr) * 0.5 + ((y0 + y1) * 0.5) * 0.5 - 0.02;
 
-        verts.push(lx, ly, lz, cx, cy, cz, rrx, ry, rrz);
-        uvs.push(0, dist / 6, 0.5, dist / 6, 1, dist / 6);
-
-        if (i < pts.length - 1) {
-          const a = i * 3;
-          idx.push(
-            a, a + 3, a + 1, a + 1, a + 3, a + 4,
-            a + 1, a + 4, a + 2, a + 2, a + 4, a + 5
-          );
-        }
+        this.groundGravelTransforms.push({
+          x: mx,
+          y: yPos,
+          z: mz,
+          rotX: pitch,
+          rotY: yaw,
+          rotZ: roll,
+          scale: 1,
+          scaleX: halfW,
+          scaleY: 14,
+          scaleZ: Math.max(1.2, (segLen + 0.85) * 0.5),
+        });
       }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      g.setIndex(idx);
-      g.computeVertexNormals();
-      this.group.add(new THREE.Mesh(g, gravelMat));
     };
 
     addTrailRibbon(eastSamples, 2.8);
@@ -3976,56 +4263,18 @@ export class FreeRoamWorld {
     addTrailRibbon(neSamples, 2.6);
     addTrailRibbon(seSamples, 2.6);
 
-    const makeTerrainDiscGeo = (
-      cx: number,
-      cz: number,
-      radius: number,
-      rings: number,
-      segs: number,
-      heightFn: (x: number, z: number) => number
-    ): THREE.BufferGeometry => {
-      const verts: number[] = [cx, heightFn(cx, cz), cz];
-      const uvs: number[] = [0.5, 0.5];
-      const idx: number[] = [];
-      for (let r = 1; r <= rings; r++) {
-        const frac = r / rings;
-        const rad = radius * frac;
-        for (let s = 0; s <= segs; s++) {
-          const ang = (s / segs) * Math.PI * 2;
-          const px = cx + Math.cos(ang) * rad;
-          const pz = cz + Math.sin(ang) * rad;
-          verts.push(px, heightFn(px, pz), pz);
-          uvs.push(0.5 + Math.cos(ang) * frac * 0.5, 0.5 + Math.sin(ang) * frac * 0.5);
-        }
-      }
-      const ringStride = segs + 1;
-      for (let s = 0; s < segs; s++) {
-        idx.push(0, 1 + s + 1, 1 + s);
-      }
-      for (let r = 1; r < rings; r++) {
-        const rowA = 1 + (r - 1) * ringStride;
-        const rowB = 1 + r * ringStride;
-        for (let s = 0; s < segs; s++) {
-          idx.push(rowA + s, rowB + s + 1, rowB + s, rowA + s, rowA + s + 1, rowB + s + 1);
-        }
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      g.setIndex(idx);
-      g.computeVertexNormals();
-      return g;
-    };
-
-    // Smooth circular gravel junction pads at T/X intersections
+    // Smooth gravel junction pads at T/X intersections
     for (const [jx, jz] of [
       [-312, 0],
       [-444, 0],
       [-316, -140],
       [-316, 130],
     ]) {
-      const padGeo = makeTerrainDiscGeo(jx, jz, 3.25, 2, 16, (px, pz) => trailSurfaceY(px, pz) + 0.005);
-      this.group.add(new THREE.Mesh(padGeo, gravelMat));
+      const jy = trailSurfaceY(jx, jz) - 0.015;
+      this.groundGravelTransforms.push(
+        { x: jx, y: jy, z: jz, rotY: 0, scale: 1, scaleX: 3.2, scaleY: 14, scaleZ: 3.2 },
+        { x: jx, y: jy, z: jz, rotY: Math.PI * 0.25, scale: 1, scaleX: 3.2, scaleY: 14, scaleZ: 3.2 }
+      );
     }
 
     // 4. Two Rustic Wooden Log Bridges at z = -215 & z = +205 (flush with approaches)
@@ -4136,60 +4385,19 @@ export class FreeRoamWorld {
       this.forestLogs.push({ x: lp.x, z: lp.z, yaw, cooldown: 0 });
     }
 
-    const mudCv = document.createElement('canvas');
-    mudCv.width = 256;
-    mudCv.height = 256;
-    const mCtx = mudCv.getContext('2d')!;
-    const grad = mCtx.createRadialGradient(128, 128, 16, 128, 128, 124);
-    grad.addColorStop(0, 'rgba(34, 72, 92, 0.96)');
-    grad.addColorStop(0.45, 'rgba(42, 66, 72, 0.94)');
-    grad.addColorStop(0.7, 'rgba(72, 48, 28, 0.92)');
-    grad.addColorStop(0.88, 'rgba(92, 64, 38, 0.65)');
-    grad.addColorStop(1, 'rgba(92, 64, 38, 0)');
-    mCtx.fillStyle = grad;
-    mCtx.fillRect(0, 0, 256, 256);
-    mCtx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
-    mCtx.lineWidth = 2.5;
-    for (const rr of [30, 52, 74]) {
-      mCtx.beginPath();
-      mCtx.arc(128, 128, rr, 0, Math.PI * 2);
-      mCtx.stroke();
-    }
-    const mudTex = new THREE.CanvasTexture(mudCv);
-    mudTex.colorSpace = THREE.SRGBColorSpace;
-    const mudMat = new THREE.MeshStandardMaterial({
-      map: mudTex,
-      transparent: true,
-      roughness: 0.14,
-      metalness: 0.3,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
-    });
     const mudPts = [eastCurve.getPointAt(0.65), westCurve.getPointAt(0.66)];
     FOREST_MUD_ZONES.length = 0;
     for (const mp of mudPts) {
       FOREST_MUD_ZONES.push([mp.x, mp.z]);
-      const mudBankGeo = makeTerrainDiscGeo(
-        mp.x,
-        mp.z,
-        6.2,
-        3,
-        24,
-        (px, pz) => getForestTerrainY(px, pz) + 0.135
+      const my = getForestTerrainY(mp.x, mp.z);
+      this.groundDirtTransforms.push(
+        { x: mp.x, y: my + 0.07, z: mp.z, rotY: 0, scale: 4.5, scaleY: 12 },
+        { x: mp.x, y: my + 0.07, z: mp.z, rotY: Math.PI * 0.25, scale: 4.5, scaleY: 12 }
       );
-      this.group.add(new THREE.Mesh(mudBankGeo, mudMat));
-
-      const puddleGeo = makeTerrainDiscGeo(
-        mp.x,
-        mp.z,
-        3.6,
-        2,
-        20,
-        (px, pz) => getForestTerrainY(px, pz) + 0.148
+      this.groundWaterTransforms.push(
+        { x: mp.x, y: my + 0.125, z: mp.z, rotY: 0, scale: 2.7, scaleY: 10 },
+        { x: mp.x, y: my + 0.125, z: mp.z, rotY: Math.PI * 0.25, scale: 2.7, scaleY: 10 }
       );
-      this.group.add(new THREE.Mesh(puddleGeo, this.waterMat));
     }
 
     const easterEggAnchors: Array<[number, number]> = [
@@ -4197,6 +4405,28 @@ export class FreeRoamWorld {
       [-338, -176], // Pocong
       [-368, 188], // Kuntilanak
     ];
+    for (const [ex, ez] of easterEggAnchors) {
+      this.groundDirtTransforms.push({
+        x: ex,
+        y: getForestTerrainY(ex, ez) + 0.02,
+        z: ez,
+        rotY: 0.3,
+        scale: 3.2,
+        scaleY: 10,
+      });
+    }
+    for (const tz of [-140, 0, 130]) {
+      this.groundDirtTransforms.push({
+        x: -296,
+        y: getForestTerrainY(-296, tz) + 0.02,
+        z: tz,
+        rotY: 0,
+        scale: 1,
+        scaleX: 2.5,
+        scaleY: 10,
+        scaleZ: 4.0,
+      });
+    }
     const allTrailSamples = [
       ...eastSamples,
       ...westSamples,
@@ -5314,22 +5544,22 @@ export class FreeRoamWorld {
   }
 
   private buildGangHarapanDrama(): void {
-    // 3 Polisi Tidur in Gang Harapan (z = -140)
-    const bumpMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+    // 3 Polisi Tidur in Gang Harapan (z = -140) using speed-bump.glb
+    const gangBumpTransforms: PolyInstanceTransform[] = [];
     for (const bx of [60, 175, 225]) {
-      const grp = new THREE.Group();
-      grp.position.set(bx, 0.08, -140);
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 4.6), bumpMat);
-      grp.add(base);
-      for (const sz of [-1.6, -0.5, 0.6, 1.7]) {
-        const st = new THREE.Mesh(new THREE.BoxGeometry(0.57, 0.15, 0.42), stripeMat);
-        st.position.z = sz;
-        grp.add(st);
-      }
-      this.group.add(grp);
+      gangBumpTransforms.push({
+        x: bx,
+        y: 0.07,
+        z: -140,
+        rotY: Math.PI * 0.5,
+        scale: 1,
+        scaleX: 4.8 / 9.924,
+        scaleY: 0.18 / 0.3114,
+        scaleZ: 0.75 / 2.0,
+      });
       this.gangBumps.push({ x: bx, z: -140, cooldown: 0 });
     }
+    buildInstancedPolyModel(POLY_UTILITIES.speedBump, gangBumpTransforms, this.group);
 
     // 2 Kucing Oren crossing Gang Harapan (PolyMolly cat.glb)
     for (const [idx, cx] of [
@@ -6122,7 +6352,6 @@ export class FreeRoamWorld {
   ): void {
     const cullSq = cullDist * cullDist;
     const midSq = 45 * 45;
-    this.waterMat.uniforms.uTime.value = elapsed;
 
     // Color-Kinetic Pyramid LEDs
     for (let k = 0; k < this.pyramidLedMats.length; k++) {
@@ -6574,6 +6803,8 @@ const MINI_MISSIONS: MiniMissionSpec[] = [
   },
 ];
 
+export type MountAnimState = 'none' | 'dismounting' | 'approaching' | 'lifting' | 'mounting' | 'crashing';
+
 export class FreeRoamSimulation {
   readonly player: RacerState;
   x = 0;
@@ -6583,6 +6814,19 @@ export class FreeRoamSimulation {
   pitchSlope = 0;
   onFlyover = false;
   onFoot = false;
+  mountState: MountAnimState = 'none';
+  mountProgress = 0;
+  bikeFallen = false;
+  bikeFallAngle = 0;
+  crashProgress = 0;
+  liftProgress = 0;
+  private crashBikeSlideSpeed = 0;
+  private dismountTargetX = 0;
+  private dismountTargetZ = 0;
+  private mountStartX = 0;
+  private mountStartZ = 0;
+  private mountStartYaw = 0;
+  private approachTimer = 0;
   bikeX = 0;
   bikeY = 0;
   bikeZ = 36;
@@ -6717,6 +6961,14 @@ export class FreeRoamSimulation {
     this.pitchSlope = 0;
     this.onFlyover = false;
     this.onFoot = false;
+    this.mountState = 'none';
+    this.mountProgress = 0;
+    this.bikeFallen = false;
+    this.bikeFallAngle = 0;
+    this.crashProgress = 0;
+    this.liftProgress = 0;
+    this.crashBikeSlideSpeed = 0;
+    this.approachTimer = 0;
     this.bikeX = 0;
     this.bikeY = 0;
     this.bikeZ = 36;
@@ -6775,6 +7027,7 @@ export class FreeRoamSimulation {
   }
 
   boardBoat(kind: BoatKind, callbacks: FreeRoamCallbacks): void {
+    if (this.mountState !== 'none') return;
     if (!this.onFoot) {
       this.bikeX = 55;
       this.bikeY = 0.08;
@@ -6871,6 +7124,14 @@ export class FreeRoamSimulation {
         }
       }
     }
+    if (this.onFoot && this.bikeFallen && this.getDistanceToBike() <= 4.4 && this.onFlyover === this.bikeOnFlyover) {
+      return {
+        kind: 'lift_bike',
+        text: t('prompt_lift_bike'),
+        targetName: 'bike',
+      };
+    }
+
     if (this.onFoot) {
       for (const lm of world.photoLandmarks) {
         if (Math.hypot(this.x - lm.x, this.z - lm.z) < lm.radius) {
@@ -6882,8 +7143,14 @@ export class FreeRoamSimulation {
   }
 
   tryInteract(world: FreeRoamWorld, callbacks: FreeRoamCallbacks): boolean {
+    if (this.mountState !== 'none') return false;
     const prompt = this.getActivePrompt(world);
     if (!prompt) return false;
+
+    if (prompt.kind === 'lift_bike') {
+      this.toggleDismount(world, callbacks);
+      return true;
+    }
 
     if (prompt.kind === 'ticket') {
       callbacks.onOpenTicketBooth?.();
@@ -6914,7 +7181,7 @@ export class FreeRoamSimulation {
         this.player.stamina = 1.0;
         this.coffeeBuffTimer = 20.0;
         this.player.boostTimer = Math.max(this.player.boostTimer, 2.0);
-        callbacks.onShopOrder(sh.name, sh.item);
+        callbacks.onShopOrder(sh.name, sh.item, sh.kind);
         return true;
       }
     }
@@ -7016,11 +7283,32 @@ export class FreeRoamSimulation {
     return Math.hypot(this.x - this.bikeX, this.z - this.bikeZ);
   }
 
-  toggleDismount(world: FreeRoamWorld, callbacks: FreeRoamCallbacks): void {
+  private computeSideStandPos(): { x: number; z: number } {
+    const sideOffset = this.bikeFallen ? 1.14 : 0.95;
+    let sx = this.bikeX + Math.cos(this.bikeYaw) * sideOffset;
+    let sz = this.bikeZ - Math.sin(this.bikeYaw) * sideOffset;
+    if (this.bikeOnFlyover) {
+      sx = THREE.MathUtils.clamp(sx, FLYOVER_X - 6.1, FLYOVER_X + 6.1);
+    } else {
+      const bridgeX =
+        sz > 282 && sz < 328
+          ? BRIDGE_XS.find((bx) => Math.abs(this.bikeX - bx) < 6.5)
+          : undefined;
+      if (bridgeX !== undefined) {
+        sx = THREE.MathUtils.clamp(sx, bridgeX - 6.1, bridgeX + 6.1);
+      }
+      sx = THREE.MathUtils.clamp(sx, -468, 375);
+      sz = THREE.MathUtils.clamp(sz, -345, 355);
+    }
+    return { x: sx, z: sz };
+  }
+
+  toggleDismount(_world: FreeRoamWorld, callbacks: FreeRoamCallbacks): void {
     if (this.activeBoat) {
       this.leaveBoat(callbacks);
       return;
     }
+    if (this.mountState !== 'none') return;
     const r = this.player;
     if (!this.onFoot) {
       this.bikeX = this.x;
@@ -7029,8 +7317,6 @@ export class FreeRoamSimulation {
       this.bikeYaw = this.yaw;
       this.bikeOnFlyover = this.onFlyover;
 
-      r.speed = 0;
-      r.lean = 0;
       r.wheelieAngle = 0;
       r.skidding = false;
       r.skidAngle = 0;
@@ -7039,57 +7325,88 @@ export class FreeRoamSimulation {
       r.hopPitch = 0;
       r.drafting = false;
 
-      // Step rider 1.15m to the left of the parked bike
-      this.x += Math.cos(this.yaw) * 1.15;
-      this.z += -Math.sin(this.yaw) * 1.15;
-      if (this.onFlyover) {
-        this.x = THREE.MathUtils.clamp(this.x, FLYOVER_X - 6.1, FLYOVER_X + 6.1);
-      } else {
-        const bridgeX =
-          this.z > 282 && this.z < 328
-            ? BRIDGE_XS.find((bx) => Math.abs(this.bikeX - bx) < 6.5)
-            : undefined;
-        if (bridgeX !== undefined) {
-          this.x = THREE.MathUtils.clamp(this.x, bridgeX - 6.1, bridgeX + 6.1);
-        }
-        this.x = THREE.MathUtils.clamp(this.x, -468, 375);
-        this.z = THREE.MathUtils.clamp(this.z, -345, 355);
-        this.resolveWorldCollisions(world, 0.55);
-      }
-
-      this.onFoot = true;
-      this.walkPhase = 0;
-      callbacks.onDismount();
+      const side = this.computeSideStandPos();
+      this.dismountTargetX = side.x;
+      this.dismountTargetZ = side.z;
+      this.mountState = 'dismounting';
+      this.mountProgress = 0;
     } else {
       const dist = this.getDistanceToBike();
       if (dist <= 4.4 && this.onFlyover === this.bikeOnFlyover) {
-        this.x = this.bikeX;
-        this.y = this.bikeY;
-        this.z = this.bikeZ;
-        this.yaw = this.bikeYaw;
-        this.onFlyover = this.bikeOnFlyover;
-        this.onFoot = false;
-        r.speed = 0;
-        r.hopY = 0;
-        r.hopVel = 0;
-        callbacks.onMount();
+        const side = this.computeSideStandPos();
+        if (Math.hypot(this.x - side.x, this.z - side.z) > 0.32) {
+          this.mountState = 'approaching';
+          this.approachTimer = 0;
+        } else if (this.bikeFallen) {
+          this.x = side.x;
+          this.z = side.z;
+          r.speed = 0;
+          this.mountState = 'lifting';
+          this.liftProgress = 0;
+        } else {
+          this.mountStartX = this.x;
+          this.mountStartZ = this.z;
+          this.mountStartYaw = this.yaw;
+          r.speed = 0;
+          this.mountState = 'mounting';
+          this.mountProgress = 0;
+        }
       } else {
         callbacks.onTooFarFromBike(Math.round(dist));
       }
     }
   }
 
-  private resolveWorldCollisions(world: FreeRoamWorld, playerR: number): void {
+  private triggerCrash(callbacks: FreeRoamCallbacks, impactSpeed: number): void {
     const r = this.player;
+    this.bikeX = this.x;
+    this.bikeY = this.y;
+    this.bikeZ = this.z;
+    this.bikeYaw = this.yaw;
+    this.bikeOnFlyover = this.onFlyover;
+    this.bikeFallen = true;
+    this.bikeFallAngle = 0;
+    this.mountState = 'crashing';
+    this.crashProgress = 0;
+    this.crashBikeSlideSpeed = Math.min(4.8, impactSpeed * 0.28);
+
+    r.speed = 0;
+    r.lean = 0;
+    r.steerAngle = 0;
+    r.hopY = 0;
+    r.hopVel = 0;
+    r.hopPitch = 0;
+    r.wheelieAngle = 0;
+    r.skidding = false;
+    r.skidAngle = 0;
+    r.drafting = false;
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    callbacks.onCrash?.();
+  }
+
+  private resolveWorldCollisions(
+    world: FreeRoamWorld,
+    playerR: number
+  ): { hit: boolean; normalX: number; normalZ: number } {
+    const r = this.player;
+    let hit = false;
+    let normalX = 0;
+    let normalZ = 0;
     for (const c of world.circles) {
       const dx = this.x - c.x;
       const dz = this.z - c.z;
       const dist = Math.hypot(dx, dz);
       const minR = c.r + playerR;
       if (dist < minR && dist > 1e-4) {
-        this.x = c.x + (dx / dist) * minR;
-        this.z = c.z + (dz / dist) * minR;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        this.x = c.x + nx * minR;
+        this.z = c.z + nz * minR;
         r.speed *= 0.92;
+        hit = true;
+        normalX = nx;
+        normalZ = nz;
       }
     }
     for (const box of world.aabbs) {
@@ -7099,23 +7416,40 @@ export class FreeRoamSimulation {
       const dz = this.z - cz;
       const dist = Math.hypot(dx, dz);
       if (dist < playerR) {
+        let nx = 0;
+        let nz = 0;
         if (dist > 1e-4) {
-          this.x = cx + (dx / dist) * playerR;
-          this.z = cz + (dz / dist) * playerR;
+          nx = dx / dist;
+          nz = dz / dist;
+          this.x = cx + nx * playerR;
+          this.z = cz + nz * playerR;
         } else {
           const left = this.x - box.minX;
           const right = box.maxX - this.x;
           const top = this.z - box.minZ;
           const bottom = box.maxZ - this.z;
           const minPen = Math.min(left, right, top, bottom);
-          if (minPen === left) this.x = box.minX - playerR;
-          else if (minPen === right) this.x = box.maxX + playerR;
-          else if (minPen === top) this.z = box.minZ - playerR;
-          else this.z = box.maxZ + playerR;
+          if (minPen === left) {
+            this.x = box.minX - playerR;
+            nx = -1;
+          } else if (minPen === right) {
+            this.x = box.maxX + playerR;
+            nx = 1;
+          } else if (minPen === top) {
+            this.z = box.minZ - playerR;
+            nz = -1;
+          } else {
+            this.z = box.maxZ + playerR;
+            nz = 1;
+          }
         }
         r.speed *= 0.92;
+        hit = true;
+        normalX = nx;
+        normalZ = nz;
       }
     }
+    return { hit, normalX, normalZ };
   }
 
   getNearestUndiscoveredDist(world: FreeRoamWorld): { dist: number; name: string } | null {
@@ -7157,6 +7491,197 @@ export class FreeRoamSimulation {
         this.comboCount = 0;
         this.comboLabel = '';
       }
+    }
+
+    if (this.mountState === 'crashing') {
+      this.crashProgress = Math.min(1, this.crashProgress + dt / 1.95);
+      if (this.crashBikeSlideSpeed > 0.02) {
+        this.bikeX += Math.sin(this.bikeYaw) * this.crashBikeSlideSpeed * dt;
+        this.bikeZ += Math.cos(this.bikeYaw) * this.crashBikeSlideSpeed * dt;
+        this.crashBikeSlideSpeed *= Math.exp(-7 * dt);
+        if (this.bikeOnFlyover) {
+          this.bikeX = THREE.MathUtils.clamp(this.bikeX, FLYOVER_X - 6.1, FLYOVER_X + 6.1);
+        } else {
+          this.bikeX = THREE.MathUtils.clamp(this.bikeX, -468, 375);
+          this.bikeZ = THREE.MathUtils.clamp(this.bikeZ, -345, 355);
+        }
+      }
+      const ft = THREE.MathUtils.smoothstep(this.crashProgress, 0.0, 0.26);
+      const bounce =
+        this.crashProgress > 0.26 && this.crashProgress < 0.38
+          ? Math.sin(((this.crashProgress - 0.26) / 0.12) * Math.PI) * 0.08
+          : 0;
+      this.bikeFallAngle = -1.43 * ft + bounce;
+
+      const sinB = Math.sin(this.bikeYaw);
+      const cosB = Math.cos(this.bikeYaw);
+      const recX = this.bikeX + cosB * 1.25 + sinB * 2.25;
+      const recZ = this.bikeZ - sinB * 1.25 + cosB * 2.25;
+      const camT = THREE.MathUtils.smoothstep(this.crashProgress, 0.0, 0.56);
+      this.x = THREE.MathUtils.lerp(this.bikeX, recX, camT);
+      this.z = THREE.MathUtils.lerp(this.bikeZ, recZ, camT);
+      if (this.crashProgress >= 1) {
+        this.bikeFallAngle = -1.43;
+        this.x = recX;
+        this.z = recZ;
+        if (!this.bikeOnFlyover) {
+          this.resolveWorldCollisions(world, 0.55);
+        }
+        this.y = this.bikeOnFlyover
+          ? this.bikeY
+          : isInForest(this.x, this.z)
+            ? getForestTerrainY(this.x, this.z)
+            : this.z > 272 && this.z < 338
+              ? getBridgeHeight(this.z)
+              : world.isOnSidewalk(this.x, this.z)
+                ? 0.22
+                : 0.05;
+        this.yaw = this.bikeYaw;
+        r.speed = 0;
+        r.lean = 0;
+        r.steerAngle = 0;
+        this.onFoot = true;
+        this.walkPhase = 0;
+        this.mountState = 'none';
+        this.crashProgress = 0;
+      }
+      return;
+    }
+
+    if (this.mountState === 'lifting') {
+      this.liftProgress = Math.min(1, this.liftProgress + dt / 0.95);
+      this.bikeFallAngle = -1.43 * (1 - THREE.MathUtils.smoothstep(this.liftProgress, 0.28, 0.84));
+      const standX = THREE.MathUtils.lerp(1.14, 0.95, THREE.MathUtils.smoothstep(this.liftProgress, 0.28, 0.86));
+      this.x = this.bikeX + Math.cos(this.bikeYaw) * standX;
+      this.z = this.bikeZ - Math.sin(this.bikeYaw) * standX;
+      if (this.liftProgress >= 1) {
+        this.bikeFallen = false;
+        this.bikeFallAngle = 0;
+        this.mountStartX = this.x;
+        this.mountStartZ = this.z;
+        this.mountStartYaw = this.bikeYaw;
+        this.mountState = 'mounting';
+        this.mountProgress = 0;
+        this.liftProgress = 0;
+        callbacks.onBikeLifted?.();
+      }
+      return;
+    }
+
+    if (this.mountState === 'dismounting') {
+      r.speed *= Math.exp(-14 * dt);
+      if (Math.abs(r.speed) < 0.08) r.speed = 0;
+      if (Math.abs(r.speed) > 0.05) {
+        const stepDist = r.speed * dt;
+        this.bikeX += Math.sin(this.bikeYaw) * stepDist;
+        this.bikeZ += Math.cos(this.bikeYaw) * stepDist;
+        const side = this.computeSideStandPos();
+        this.dismountTargetX = side.x;
+        this.dismountTargetZ = side.z;
+      }
+      this.mountProgress = Math.min(1, this.mountProgress + dt / 0.78);
+      r.lean = 0;
+      r.steerAngle = 0.12 * Math.sin(this.mountProgress * Math.PI);
+      const camT = THREE.MathUtils.smoothstep(this.mountProgress, 0.1, 0.95);
+      this.x = THREE.MathUtils.lerp(this.bikeX, this.dismountTargetX, camT);
+      this.z = THREE.MathUtils.lerp(this.bikeZ, this.dismountTargetZ, camT);
+      if (this.mountProgress >= 1) {
+        this.x = this.dismountTargetX;
+        this.z = this.dismountTargetZ;
+        if (!this.bikeOnFlyover) {
+          this.resolveWorldCollisions(world, 0.55);
+        }
+        this.y = this.bikeOnFlyover
+          ? this.bikeY
+          : world.isOnSidewalk(this.x, this.z)
+            ? 0.22
+            : 0.05;
+        this.yaw = this.bikeYaw;
+        r.speed = 0;
+        r.lean = 0;
+        r.steerAngle = 0;
+        this.onFoot = true;
+        this.walkPhase = 0;
+        this.mountState = 'none';
+        this.mountProgress = 0;
+        callbacks.onDismount();
+      }
+      return;
+    }
+
+    if (this.mountState === 'approaching') {
+      this.approachTimer += dt;
+      const side = this.computeSideStandPos();
+      const dx = side.x - this.x;
+      const dz = side.z - this.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.22 && this.approachTimer < 1.8) {
+        const step = Math.min(dist, 4.2 * dt);
+        this.x += (dx / dist) * step;
+        this.z += (dz / dist) * step;
+        const targetYaw = Math.atan2(dx, dz);
+        let diff = targetYaw - this.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.yaw += diff * Math.min(1, 12 * dt);
+        r.speed = 3.2;
+        this.walkPhase += 3.2 * 3.8 * dt;
+        this.y = this.onFlyover
+          ? getFlyoverHeight(this.z)
+          : isInForest(this.x, this.z)
+            ? getForestTerrainY(this.x, this.z)
+            : this.z > 272 && this.z < 338
+              ? getBridgeHeight(this.z)
+              : world.isOnSidewalk(this.x, this.z)
+                ? 0.22
+                : 0.05;
+      } else {
+        this.x = side.x;
+        this.z = side.z;
+        r.speed = 0;
+        if (this.bikeFallen) {
+          this.mountState = 'lifting';
+          this.liftProgress = 0;
+        } else {
+          this.mountStartX = this.x;
+          this.mountStartZ = this.z;
+          this.mountStartYaw = this.yaw;
+          this.mountState = 'mounting';
+          this.mountProgress = 0;
+        }
+      }
+      return;
+    }
+
+    if (this.mountState === 'mounting') {
+      this.mountProgress = Math.min(1, this.mountProgress + dt / 0.76);
+      const t = THREE.MathUtils.smoothstep(this.mountProgress, 0.0, 0.9);
+      this.x = THREE.MathUtils.lerp(this.mountStartX, this.bikeX, t);
+      this.z = THREE.MathUtils.lerp(this.mountStartZ, this.bikeZ, t);
+      this.y = THREE.MathUtils.lerp(this.y, this.bikeY, t);
+      let yawDiff = this.bikeYaw - this.mountStartYaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      this.yaw = this.mountStartYaw + yawDiff * t;
+      r.lean = 0;
+      r.steerAngle = 0.12 * Math.sin(this.mountProgress * Math.PI);
+      if (this.mountProgress >= 1) {
+        this.x = this.bikeX;
+        this.y = this.bikeY;
+        this.z = this.bikeZ;
+        this.yaw = this.bikeYaw;
+        this.onFlyover = this.bikeOnFlyover;
+        r.speed = 0;
+        r.lean = 0;
+        r.steerAngle = 0;
+        r.hopY = 0;
+        r.hopVel = 0;
+        this.onFoot = false;
+        this.mountState = 'none';
+        this.mountProgress = 0;
+        callbacks.onMount();
+      }
+      return;
     }
 
     if (this.activeBoat !== null) {
@@ -7652,8 +8177,10 @@ export class FreeRoamSimulation {
       else this.z = 328;
     }
 
+    const preSpeed = Math.abs(r.speed);
+    let worldCol = { hit: false, normalX: 0, normalZ: 0 };
     if (!this.onFlyover) {
-      this.resolveWorldCollisions(world, this.onFoot ? 0.55 : 0.85);
+      worldCol = this.resolveWorldCollisions(world, this.onFoot ? 0.55 : 0.85);
     }
 
     if (onPier) {
@@ -7689,6 +8216,17 @@ export class FreeRoamSimulation {
       const targetY = world.isOnSidewalk(this.x, this.z) ? 0.22 : 0.05;
       this.y += (targetY - this.y) * Math.min(1, 18 * dt);
       this.pitchSlope = 0;
+    }
+
+    if (
+      !this.onFoot &&
+      !this.onFlyover &&
+      worldCol.hit &&
+      preSpeed >= 11.2 &&
+      -(fwdX * worldCol.normalX + fwdZ * worldCol.normalZ) >= 0.42
+    ) {
+      this.triggerCrash(callbacks, preSpeed);
+      return;
     }
 
     if (!this.onFoot && !this.onFlyover) {
@@ -7731,6 +8269,10 @@ export class FreeRoamSimulation {
       const adz = Math.abs(this.z - vz);
       if (v.hitCooldown <= 0 && adx < halfX + 0.55 && adz < halfZ + 0.55 && r.hopY < 0.7) {
         v.hitCooldown = 1.2;
+        if (!this.onFoot && preSpeed >= 10.5) {
+          this.triggerCrash(callbacks, preSpeed);
+          return;
+        }
         r.speed *= 0.65;
         r.wobbleTimer = 0.45;
         this.comboCount = 0;
@@ -7774,6 +8316,10 @@ export class FreeRoamSimulation {
             this.addCombo(t('combo_cat'), 0.16, 1.1, callbacks);
             callbacks.onCatClear();
           } else {
+            if (preSpeed >= 11.8) {
+              this.triggerCrash(callbacks, preSpeed);
+              return;
+            }
             r.speed *= 0.65;
             r.wobbleTimer = 0.45;
             callbacks.onCatHit();
@@ -7791,6 +8337,10 @@ export class FreeRoamSimulation {
             this.addCombo(t('combo_log'), 0.14, 1.0, callbacks);
             callbacks.onLogClear();
           } else {
+            if (preSpeed >= 11.8) {
+              this.triggerCrash(callbacks, preSpeed);
+              return;
+            }
             r.speed *= r.bikeType === 'mtb' ? 0.88 : r.bikeType === 'gravel' ? 0.84 : 0.68;
             r.wobbleTimer = 0.35;
             callbacks.onLogHit();
@@ -7805,6 +8355,10 @@ export class FreeRoamSimulation {
             this.addCombo(t('combo_wild', { animal: animalLabel }), 0.16, 1.1, callbacks);
             callbacks.onWildlifeClear(animalLabel);
           } else {
+            if (preSpeed >= 11.8) {
+              this.triggerCrash(callbacks, preSpeed);
+              return;
+            }
             r.speed *= 0.68;
             r.wobbleTimer = 0.45;
             callbacks.onWildlifeHit(animalLabel);

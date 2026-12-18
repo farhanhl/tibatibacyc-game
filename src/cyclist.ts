@@ -424,6 +424,12 @@ export class CyclistMesh {
   private readonly saddleMesh: THREE.Mesh;
   private readonly headlightBeam: THREE.Mesh;
   private readonly isPlayerRacer: boolean;
+  private mountBlend = 0;
+  private bikeFallAngle = 0;
+  private crashProgress = 0;
+  private liftProgress = 0;
+  private readonly tmpRightLegPole = new THREE.Vector3(-0.14, 0.08, 1.0);
+  private readonly tmpLegPoleApex = new THREE.Vector3(0.0, 0.92, -0.4);
   private readonly glbBikes: Partial<Record<BikeType, BikeModelInstance>> = {};
   private activeGlb: BikeModelInstance | null = null;
   private activeSpec: BikeRigSpec | null = null;
@@ -464,6 +470,14 @@ export class CyclistMesh {
   private polyRiderInst: PolyCharacterInstance | null = null;
   private polyRiderScale = 1.02;
   private polyCelebrating = false;
+  private polyActionClip: 'eat' | 'drink' | null = null;
+  private polyActionTimer = 0;
+  private polyActionPlaying = false;
+  private riderDrinkMount: THREE.Group | null = null;
+  private riderDrinkCup: THREE.Group | null = null;
+  private riderDrinkBottle: THREE.Group | null = null;
+  private riderFoodBurger: THREE.Group | null = null;
+  private riderDrinkKind: 'cup' | 'bottle' = 'cup';
   private polyLastTimeMs = performance.now();
   private polyRig: PolyMixamoRig | null = null;
   private lastRacerRef: RacerState | null = null;
@@ -984,17 +998,42 @@ export class CyclistMesh {
     }
   }
 
+  private syncRiderDrinkProp(clip: string | null): void {
+    const isDrinking = clip === 'drink';
+    const isEating = clip === 'eat';
+    if (this.riderDrinkMount) this.riderDrinkMount.visible = isDrinking || isEating;
+    if (this.riderDrinkCup) this.riderDrinkCup.visible = isDrinking && this.riderDrinkKind === 'cup';
+    if (this.riderDrinkBottle) this.riderDrinkBottle.visible = isDrinking && this.riderDrinkKind === 'bottle';
+    if (this.riderFoodBurger) this.riderFoodBurger.visible = isEating;
+  }
+
+  triggerShopAction(clip: 'eat' | 'drink', duration = 2.8): void {
+    if (clip === 'drink') {
+      this.riderDrinkKind = this.riderDrinkKind === 'cup' ? 'bottle' : 'cup';
+    }
+    this.polyActionClip = clip;
+    this.polyActionTimer = duration;
+    this.polyActionPlaying = false;
+  }
+
   setCyclistId(cyclistId: CyclistId): void {
     const token = ++this.cyclistLoadToken;
     this.currentCyclistId = cyclistId;
-    void loadPolyAsset(POLY_CYCLISTS[cyclistId])
-      .then((tpl) => {
+    void Promise.all([
+      loadPolyAsset(POLY_CYCLISTS[cyclistId]),
+      loadSharedCyclistExtraClips().catch(() => [] as THREE.AnimationClip[]),
+    ])
+      .then(([tpl, extraClips]) => {
         if (this.disposed || token !== this.cyclistLoadToken) return;
         if (this.polyRiderGroup) {
-          this.leanGroup.remove(this.polyRiderGroup);
+          this.polyRiderGroup.removeFromParent();
         }
+        this.riderDrinkMount = null;
+        this.riderDrinkCup = null;
+        this.riderDrinkBottle = null;
+        this.riderFoodBurger = null;
         const scale = 1.10 * (1.76 / Math.max(1.4, tpl.size.y));
-        const inst = instantiatePolyCharacter(tpl, 'tpose', scale, 1.0);
+        const inst = instantiatePolyCharacter(tpl, 'tpose', scale, 1.0, extraClips);
         inst.mixer.stopAllAction();
 
         this.pelvisMesh.visible = false;
@@ -1009,6 +1048,42 @@ export class CyclistMesh {
         this.polyRiderScale = scale;
         this.polyRig = extractPolyMixamoRig(inst.group);
         this.polyCelebrating = false;
+        this.polyActionPlaying = false;
+
+        if (this.polyRig.rightHand) {
+          const mount = new THREE.Group();
+          mount.position.set(-0.06, -0.07, 0.03);
+          mount.visible = false;
+          this.polyRig.rightHand.add(mount);
+          this.riderDrinkMount = mount;
+
+          void Promise.all([
+            loadPolyAsset(POLY_UTILITIES.sodaCup),
+            loadPolyAsset(POLY_UTILITIES.sodaBottle),
+            loadPolyAsset(POLY_UTILITIES.hamburger),
+          ])
+            .then(([cupTpl, bottleTpl, burgerTpl]) => {
+              if (this.disposed || token !== this.cyclistLoadToken || this.riderDrinkMount !== mount) return;
+              const cupScale = 0.18 / Math.max(0.004, cupTpl.size.y);
+              const cup = instantiatePolyStatic(cupTpl, cupScale).group;
+              mount.add(cup);
+              this.riderDrinkCup = cup;
+
+              const bottleScale = 0.24 / Math.max(0.05, bottleTpl.size.y);
+              const bottle = instantiatePolyStatic(bottleTpl, bottleScale).group;
+              mount.add(bottle);
+              this.riderDrinkBottle = bottle;
+
+              const burgerScale = 0.13 / Math.max(0.05, burgerTpl.size.y);
+              const burger = instantiatePolyStatic(burgerTpl, burgerScale).group;
+              burger.position.set(0, -0.02, 0.02);
+              mount.add(burger);
+              this.riderFoodBurger = burger;
+
+              this.syncRiderDrinkProp(this.polyActionPlaying ? this.polyActionClip : null);
+            })
+            .catch(() => {});
+        }
         if (this.polyRig.head) {
           const headBone = this.polyRig.head;
           const fit = CYCLIST_HELMET_FIT[cyclistId];
@@ -1040,6 +1115,22 @@ export class CyclistMesh {
         }
       })
       .catch(() => {});
+  }
+
+  setMountBlend(blend: number): void {
+    this.mountBlend = THREE.MathUtils.clamp(blend, 0, 1);
+  }
+
+  setBikeFallAngle(angle: number): void {
+    this.bikeFallAngle = angle;
+  }
+
+  setCrashProgress(p: number): void {
+    this.crashProgress = THREE.MathUtils.clamp(p, 0, 1);
+  }
+
+  setLiftProgress(p: number): void {
+    this.liftProgress = THREE.MathUtils.clamp(p, 0, 1);
   }
 
   update(racer: RacerState, sample: TrackSample): void {
@@ -1113,7 +1204,7 @@ export class CyclistMesh {
   dispose(): void {
     this.disposed = true;
     if (this.polyRiderGroup) {
-      this.leanGroup.remove(this.polyRiderGroup);
+      this.polyRiderGroup.removeFromParent();
       this.polyRiderGroup = null;
     }
     this.root.removeFromParent();
@@ -1181,16 +1272,223 @@ export class CyclistMesh {
 
   private applyPose(racer: RacerState): void {
     this.lastRacerRef = racer;
+    const detached = this.crashProgress > 0.001 || this.liftProgress > 0.001;
+    if (this.polyRiderGroup) {
+      const desiredParent = detached ? this.root : this.leanGroup;
+      if (this.polyRiderGroup.parent !== desiredParent) {
+        desiredParent.add(this.polyRiderGroup);
+      }
+    }
+
     if (!this.riderVisible) {
-      this.leanGroup.position.y = 0;
-      this.leanGroup.rotation.x = 0;
-      this.leanGroup.rotation.y = 0;
-      this.leanGroup.rotation.z = 0.14;
-      this.frontForkPivot.rotation.y = 0.25;
-      this.shadowMesh.scale.setScalar(1);
-      (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.45;
+      if (Math.abs(this.bikeFallAngle) > 0.05) {
+        const fallRatio = Math.min(1, Math.abs(this.bikeFallAngle) / 1.43);
+        this.leanGroup.position.y = -0.055 * fallRatio;
+        this.leanGroup.rotation.set(0, 0, this.bikeFallAngle);
+        this.frontForkPivot.rotation.y = 0.52 * fallRatio;
+        this.shadowMesh.position.x = 0.42 * fallRatio;
+        this.shadowMesh.scale.set(1 + 0.55 * fallRatio, 1, 1);
+        (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.42;
+      } else {
+        this.leanGroup.position.y = 0;
+        this.leanGroup.rotation.x = 0;
+        this.leanGroup.rotation.y = 0;
+        this.leanGroup.rotation.z = 0.14;
+        this.frontForkPivot.rotation.y = 0.25;
+        this.shadowMesh.position.x = 0;
+        this.shadowMesh.scale.setScalar(1);
+        (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.45;
+      }
       return;
     }
+
+    if (detached && this.polyRiderGroup && this.polyRig) {
+      const fallRatio = Math.min(1, Math.abs(this.bikeFallAngle) / 1.43);
+      const leanY = -0.055 * fallRatio;
+      this.leanGroup.position.y = leanY;
+      this.leanGroup.rotation.set(0, 0, this.bikeFallAngle);
+      this.frontForkPivot.rotation.y = 0.52 * fallRatio;
+      this.shadowMesh.position.x = 0.42 * fallRatio;
+      this.shadowMesh.scale.set(1 + 0.55 * fallRatio, 1, 1);
+      (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.42;
+
+      if (this.polyCelebrating || this.polyActionPlaying) {
+        this.polyCelebrating = false;
+        this.polyActionPlaying = false;
+        this.polyActionClip = null;
+        this.syncRiderDrinkProp(null);
+        this.polyRiderInst?.mixer.stopAllAction();
+      }
+      if (this.polyRig.leftUpLeg) this.polyRig.leftUpLeg.scale.set(1, 1, 1);
+      if (this.polyRig.rightUpLeg) this.polyRig.rightUpLeg.scale.set(1, 1, 1);
+      if (this.polyRig.leftArm) this.polyRig.leftArm.scale.set(1, 1, 1);
+      if (this.polyRig.rightArm) this.polyRig.rightArm.scale.set(1, 1, 1);
+
+      if (this.crashProgress > 0.001) {
+        const p = this.crashProgress;
+        if (p < 0.32) {
+          const t1 = THREE.MathUtils.smoothstep(p, 0.0, 0.32);
+          _ikSeat.set(
+            THREE.MathUtils.lerp(0, 1.12, t1),
+            THREE.MathUtils.lerp(1.0, 0.26, t1) + Math.sin(t1 * Math.PI) * 0.52,
+            THREE.MathUtils.lerp(0, 1.85, t1)
+          );
+          _ikGripL.set(
+            THREE.MathUtils.lerp(0.28, 1.45, t1),
+            THREE.MathUtils.lerp(0.95, 0.14, t1) + Math.sin(t1 * Math.PI) * 0.35,
+            THREE.MathUtils.lerp(0.32, 2.30, t1)
+          );
+          _ikGripR.set(
+            THREE.MathUtils.lerp(-0.28, 0.88, t1),
+            THREE.MathUtils.lerp(0.95, 0.16, t1) + Math.sin(t1 * Math.PI) * 0.3,
+            THREE.MathUtils.lerp(0.32, 2.38, t1)
+          );
+          _ikFootL.set(
+            THREE.MathUtils.lerp(0.16, 0.95, t1),
+            THREE.MathUtils.lerp(0.35, 0.18, t1) + Math.sin(t1 * Math.PI) * 0.45,
+            THREE.MathUtils.lerp(0.05, 1.15, t1)
+          );
+          _ikFootR.set(
+            THREE.MathUtils.lerp(-0.16, 0.60, t1),
+            THREE.MathUtils.lerp(0.35, 0.24, t1) + Math.sin(t1 * Math.PI) * 0.62,
+            THREE.MathUtils.lerp(-0.05, 1.05, t1)
+          );
+          posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
+            seatPos: _ikSeat,
+            leftGrip: _ikGripL,
+            rightGrip: _ikGripR,
+            leftFoot: _ikFootL,
+            rightFoot: _ikFootR,
+            torsoLean: THREE.MathUtils.lerp(0.95, 1.42, t1),
+            hipsRoll: THREE.MathUtils.lerp(0, -1.35, t1),
+            hipsYaw: THREE.MathUtils.lerp(0, -0.45, t1),
+            uprightBlend: 0,
+            legStretch: 1.05,
+            armStretch: 1.05,
+          });
+        } else if (p < 0.56) {
+          const t2 = THREE.MathUtils.smoothstep(p, 0.32, 0.56);
+          _ikSeat.set(
+            THREE.MathUtils.lerp(1.12, 1.25, t2),
+            THREE.MathUtils.lerp(0.26, 0.22, t2),
+            THREE.MathUtils.lerp(1.85, 2.25, t2)
+          );
+          _ikGripL.set(THREE.MathUtils.lerp(1.45, 1.56, t2), THREE.MathUtils.lerp(0.14, 0.1, t2), THREE.MathUtils.lerp(2.3, 2.55, t2));
+          _ikGripR.set(THREE.MathUtils.lerp(0.88, 0.96, t2), THREE.MathUtils.lerp(0.16, 0.1, t2), THREE.MathUtils.lerp(2.38, 2.58, t2));
+          _ikFootL.set(THREE.MathUtils.lerp(0.95, 1.22, t2), THREE.MathUtils.lerp(0.18, 0.08, t2), THREE.MathUtils.lerp(1.15, 1.55, t2));
+          _ikFootR.set(THREE.MathUtils.lerp(0.60, 0.92, t2), THREE.MathUtils.lerp(0.24, 0.12, t2), THREE.MathUtils.lerp(1.05, 1.62, t2));
+          posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
+            seatPos: _ikSeat,
+            leftGrip: _ikGripL,
+            rightGrip: _ikGripR,
+            leftFoot: _ikFootL,
+            rightFoot: _ikFootR,
+            torsoLean: 1.42,
+            hipsRoll: -1.35,
+            hipsYaw: -0.45,
+            uprightBlend: 0,
+            legStretch: 1.02,
+            armStretch: 1.02,
+          });
+        } else if (p < 0.78) {
+          const t3a = THREE.MathUtils.smoothstep(p, 0.56, 0.78);
+          _ikSeat.set(1.25, THREE.MathUtils.lerp(0.22, 0.54, t3a), 2.25);
+          _ikGripL.set(THREE.MathUtils.lerp(1.56, 1.45, t3a), THREE.MathUtils.lerp(0.1, 0.06, t3a), 2.55);
+          _ikGripR.set(THREE.MathUtils.lerp(0.96, 1.05, t3a), THREE.MathUtils.lerp(0.1, 0.06, t3a), THREE.MathUtils.lerp(2.58, 2.55, t3a));
+          _ikFootL.set(THREE.MathUtils.lerp(1.22, 1.42, t3a), 0.06, THREE.MathUtils.lerp(1.55, 2.02, t3a));
+          _ikFootR.set(THREE.MathUtils.lerp(0.92, 1.08, t3a), THREE.MathUtils.lerp(0.12, 0.06, t3a), THREE.MathUtils.lerp(1.62, 2.02, t3a));
+          posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
+            seatPos: _ikSeat,
+            leftGrip: _ikGripL,
+            rightGrip: _ikGripR,
+            leftFoot: _ikFootL,
+            rightFoot: _ikFootR,
+            torsoLean: THREE.MathUtils.lerp(1.42, 1.08, t3a),
+            hipsRoll: THREE.MathUtils.lerp(-1.35, 0, t3a),
+            hipsYaw: THREE.MathUtils.lerp(-0.45, 0, t3a),
+            uprightBlend: 0,
+            legStretch: 1.0,
+            armStretch: 1.02,
+          });
+        } else {
+          const t3b = THREE.MathUtils.smoothstep(p, 0.78, 1.0);
+          _ikSeat.set(1.25, THREE.MathUtils.lerp(0.54, 0.96, t3b), 2.25);
+          _ikGripL.set(THREE.MathUtils.lerp(1.45, 1.50, t3b), THREE.MathUtils.lerp(0.06, 0.86, t3b), THREE.MathUtils.lerp(2.55, 2.25, t3b));
+          _ikGripR.set(THREE.MathUtils.lerp(1.05, 1.00, t3b), THREE.MathUtils.lerp(0.06, 0.86, t3b), THREE.MathUtils.lerp(2.55, 2.25, t3b));
+          _ikFootL.set(THREE.MathUtils.lerp(1.42, 1.38, t3b), 0.06, THREE.MathUtils.lerp(2.02, 2.25, t3b));
+          _ikFootR.set(THREE.MathUtils.lerp(1.08, 1.12, t3b), 0.06, THREE.MathUtils.lerp(2.02, 2.25, t3b));
+          posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
+            seatPos: _ikSeat,
+            leftGrip: _ikGripL,
+            rightGrip: _ikGripR,
+            leftFoot: _ikFootL,
+            rightFoot: _ikFootR,
+            torsoLean: THREE.MathUtils.lerp(1.08, 0, t3b),
+            hipsRoll: 0,
+            hipsYaw: 0,
+            uprightBlend: t3b,
+            legStretch: 1.0,
+            armStretch: 1.0,
+          });
+        }
+      } else {
+        const p = this.liftProgress;
+        const crouch = THREE.MathUtils.smoothstep(p, 0.0, 0.26) * (1 - THREE.MathUtils.smoothstep(p, 0.34, 0.84));
+        const grab = THREE.MathUtils.smoothstep(p, 0.14, 0.28);
+        const release = THREE.MathUtils.smoothstep(p, 0.84, 1.0);
+        const standX = THREE.MathUtils.lerp(1.14, 0.95, THREE.MathUtils.smoothstep(p, 0.28, 0.86));
+
+        const ang = this.bikeFallAngle;
+        const hx = -0.96 * Math.sin(ang);
+        const hy = 0.96 * Math.cos(ang) + leanY;
+        const hz = 0.30;
+        const sx = -0.92 * Math.sin(ang);
+        const sy = 0.92 * Math.cos(ang) + leanY;
+        const sz = -0.34;
+
+        _ikSeat.set(standX, THREE.MathUtils.lerp(0.96, 0.56, crouch), -0.06);
+        _ikFootL.set(
+          THREE.MathUtils.lerp(standX + 0.14, 1.08, release),
+          0.06,
+          THREE.MathUtils.lerp(0.08, -0.1, release)
+        );
+        _ikFootR.set(
+          THREE.MathUtils.lerp(standX - 0.14, 0.82, release),
+          0.06,
+          THREE.MathUtils.lerp(-0.18, -0.1, release)
+        );
+        _ikGripL.set(
+          THREE.MathUtils.lerp(standX + 0.16, hx, grab),
+          THREE.MathUtils.lerp(0.86, hy, grab),
+          THREE.MathUtils.lerp(0.06, hz, grab)
+        );
+        const rgx = THREE.MathUtils.lerp(standX - 0.16, sx, grab);
+        const rgy = THREE.MathUtils.lerp(0.86, sy, grab);
+        const rgz = THREE.MathUtils.lerp(-0.14, sz, grab);
+        _ikGripR.set(
+          THREE.MathUtils.lerp(rgx, 0.70, release),
+          THREE.MathUtils.lerp(rgy, 0.88, release),
+          THREE.MathUtils.lerp(rgz, -0.06, release)
+        );
+
+        posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
+          seatPos: _ikSeat,
+          leftGrip: _ikGripL,
+          rightGrip: _ikGripR,
+          leftFoot: _ikFootL,
+          rightFoot: _ikFootR,
+          torsoLean: 0.92 * crouch,
+          hipsRoll: 0,
+          hipsYaw: -1.42 * (1 - release),
+          uprightBlend: 1 - crouch,
+          legStretch: 1.0,
+          armStretch: 1.06,
+        });
+      }
+      return;
+    }
+
+    this.shadowMesh.position.x = 0;
 
     this.frame++;
     const t = performance.now() * 0.001 + this.timeOffset;
@@ -1303,7 +1601,20 @@ export class CyclistMesh {
       const dt = Math.min(0.1, Math.max(0.001, (nowMs - this.polyLastTimeMs) / 1000));
       this.polyLastTimeMs = nowMs;
 
+      if (this.polyActionTimer > 0) {
+        this.polyActionTimer = Math.max(0, this.polyActionTimer - dt);
+        if (Math.abs(racer.speed) > 2.2 || this.mountBlend > 0.01) {
+          this.polyActionTimer = 0;
+        }
+      }
+
       if (racer.celebrating) {
+        if (this.polyActionPlaying) {
+          this.polyActionPlaying = false;
+          this.polyActionClip = null;
+          this.polyActionTimer = 0;
+          this.syncRiderDrinkProp(null);
+        }
         if (!this.polyCelebrating) {
           this.polyCelebrating = true;
           if (this.polyRig.leftUpLeg) this.polyRig.leftUpLeg.scale.set(1, 1, 1);
@@ -1314,9 +1625,24 @@ export class CyclistMesh {
         }
         this.polyRiderInst.mixer.update(dt);
         this.polyRiderGroup.position.set(sway, hipY - 0.80 * this.polyRiderScale, hipZ);
+      } else if (this.polyActionTimer > 0 && this.polyActionClip) {
+        if (!this.polyActionPlaying) {
+          this.polyActionPlaying = true;
+          if (this.polyRig.leftUpLeg) this.polyRig.leftUpLeg.scale.set(1, 1, 1);
+          if (this.polyRig.rightUpLeg) this.polyRig.rightUpLeg.scale.set(1, 1, 1);
+          if (this.polyRig.leftArm) this.polyRig.leftArm.scale.set(1, 1, 1);
+          if (this.polyRig.rightArm) this.polyRig.rightArm.scale.set(1, 1, 1);
+          this.polyRiderInst.play(this.polyActionClip, 1.0, true);
+        }
+        this.syncRiderDrinkProp(this.polyActionClip);
+        this.polyRiderInst.mixer.update(dt);
+        this.polyRiderGroup.position.set(sway, hipY - 0.80 * this.polyRiderScale, hipZ);
       } else {
-        if (this.polyCelebrating) {
+        if (this.polyCelebrating || this.polyActionPlaying) {
           this.polyCelebrating = false;
+          this.polyActionPlaying = false;
+          this.polyActionClip = null;
+          this.syncRiderDrinkProp(null);
           this.polyRiderInst.mixer.stopAllAction();
         }
 
@@ -1360,7 +1686,138 @@ export class CyclistMesh {
         _ikSeat.set(sway, hipY + 0.19, hipZ + 0.07 + stand * 0.04);
         const baseLean =
           this.currentBikeType === 'seli' ? 0.72 : this.currentBikeType === 'mtb' ? 0.84 : 1.02;
-        const torsoLean = baseLean + (racer.sprinting || racer.boostTimer > 0 ? 0.12 : 0);
+        let torsoLean = baseLean + (racer.sprinting || racer.boostTimer > 0 ? 0.12 : 0);
+        let hipsYaw = 0;
+        let uprightBlend = 0;
+        let legStretch = 1.18;
+        let armStretch = 1.12;
+        this.tmpRightLegPole.set(-0.14, 0.08, 1.0);
+
+        if (this.mountBlend > 0.001) {
+          const p = this.mountBlend;
+          const s1 = THREE.MathUtils.smoothstep(p, 0.0, 0.24);
+          const s2 = THREE.MathUtils.smoothstep(p, 0.22, 0.72);
+          const s2Late = THREE.MathUtils.smoothstep(s2, 0.45, 1.0);
+          const s3 = THREE.MathUtils.smoothstep(p, 0.72, 1.0);
+
+          // Delay shifting hips far left until right leg clears over the saddle
+          _ikSeat.x = THREE.MathUtils.lerp(
+            THREE.MathUtils.lerp(
+              THREE.MathUtils.lerp(_ikSeat.x, 0.24, s1),
+              0.72,
+              s2Late
+            ),
+            0.95,
+            s3
+          );
+          _ikSeat.y = THREE.MathUtils.lerp(
+            THREE.MathUtils.lerp(
+              THREE.MathUtils.lerp(_ikSeat.y, 1.18, s1),
+              1.0,
+              s2Late
+            ),
+            0.96,
+            s3
+          );
+          _ikSeat.z = THREE.MathUtils.lerp(
+            THREE.MathUtils.lerp(_ikSeat.z, -0.2, s1),
+            -0.1,
+            s3
+          );
+
+          // Left foot (outer, +X): plants on sidewalk and widens ahead of right foot landing
+          const lfX = THREE.MathUtils.lerp(
+            THREE.MathUtils.lerp(
+              THREE.MathUtils.lerp(_ikFootL.x, 0.56, s1),
+              0.86,
+              s2Late
+            ),
+            1.08,
+            s3
+          );
+          const lfY =
+            THREE.MathUtils.lerp(THREE.MathUtils.lerp(_ikFootL.y, 0.06, s1), 0.06, s3) +
+            Math.sin(s1 * Math.PI) * 0.1 +
+            Math.sin(s3 * Math.PI) * 0.08;
+          const lfZ = THREE.MathUtils.lerp(
+            THREE.MathUtils.lerp(_ikFootL.z, -0.06, s1),
+            -0.1,
+            s3
+          );
+          _ikFootL.set(lfX, lfY, lfZ);
+
+          // Right foot: high-clearance piecewise arc behind & above saddle (never clips frame)
+          const u0 = THREE.MathUtils.smoothstep(p, 0.0, 0.24);
+          const u1 = THREE.MathUtils.smoothstep(p, 0.22, 0.44);
+          const u2 = THREE.MathUtils.smoothstep(p, 0.42, 0.6);
+          const u3 = THREE.MathUtils.smoothstep(p, 0.58, 0.76);
+          const u4 = THREE.MathUtils.smoothstep(p, 0.76, 1.0);
+
+          let rfX = THREE.MathUtils.lerp(_ikFootR.x, -0.34, u0);
+          let rfY = THREE.MathUtils.lerp(_ikFootR.y, 0.78, u0);
+          let rfZ = THREE.MathUtils.lerp(_ikFootR.z, -0.38, u0);
+
+          rfX = THREE.MathUtils.lerp(rfX, -0.18, u1);
+          rfY = THREE.MathUtils.lerp(rfY, 1.22, u1);
+          rfZ = THREE.MathUtils.lerp(rfZ, -0.78, u1);
+
+          rfX = THREE.MathUtils.lerp(rfX, 0.48, u2);
+          rfY = THREE.MathUtils.lerp(rfY, 1.18, u2) + Math.sin(u2 * Math.PI) * 0.06;
+          rfZ = THREE.MathUtils.lerp(rfZ, -0.68, u2);
+
+          rfX = THREE.MathUtils.lerp(rfX, 0.6, u3);
+          rfY = THREE.MathUtils.lerp(rfY, 0.06, u3);
+          rfZ = THREE.MathUtils.lerp(rfZ, -0.12, u3);
+
+          rfX = THREE.MathUtils.lerp(rfX, 0.82, u4);
+          rfY = THREE.MathUtils.lerp(rfY, 0.06, u4) + Math.sin(u4 * Math.PI) * 0.06;
+          rfZ = THREE.MathUtils.lerp(rfZ, -0.1, u4);
+          _ikFootR.set(rfX, rfY, rfZ);
+
+          // Hands steady the handlebars, then release smoothly to sides
+          const relR = THREE.MathUtils.smoothstep(p, 0.45, 0.92);
+          const relL = THREE.MathUtils.smoothstep(p, 0.68, 0.98);
+          _ikGripR.set(
+            THREE.MathUtils.lerp(_ikGripR.x, 0.7, relR),
+            THREE.MathUtils.lerp(_ikGripR.y, 0.88, relR),
+            THREE.MathUtils.lerp(_ikGripR.z, -0.06, relR)
+          );
+          _ikGripL.set(
+            THREE.MathUtils.lerp(_ikGripL.x, 1.2, relL),
+            THREE.MathUtils.lerp(_ikGripL.y, 0.88, relL),
+            THREE.MathUtils.lerp(_ikGripL.z, -0.06, relL)
+          );
+
+          torsoLean = THREE.MathUtils.lerp(baseLean, 0, THREE.MathUtils.smoothstep(p, 0.05, 0.88));
+          hipsYaw = -0.32 * Math.sin(s2 * Math.PI);
+          uprightBlend = s3;
+          legStretch = THREE.MathUtils.lerp(1.18, 1.0, THREE.MathUtils.smoothstep(p, 0.6, 0.92));
+          armStretch = THREE.MathUtils.lerp(1.12, 1.0, THREE.MathUtils.smoothstep(p, 0.55, 0.95));
+          const poleWeight =
+            THREE.MathUtils.smoothstep(p, 0.16, 0.34) *
+            (1 - THREE.MathUtils.smoothstep(p, 0.62, 0.8));
+          this.tmpRightLegPole.lerp(this.tmpLegPoleApex, poleWeight).normalize();
+        } else if (racer.slipTimer && racer.slipTimer > 0) {
+          const sNorm = THREE.MathUtils.clamp(racer.slipTimer / 0.95, 0, 1);
+          const slipAmt = Math.sin(sNorm * Math.PI);
+          const dir = racer.slipDir ?? 1;
+          _ikSeat.y += 0.10 * slipAmt;
+          _ikSeat.x -= dir * 0.14 * slipAmt;
+          hipsYaw += dir * 0.24 * slipAmt;
+          if (dir > 0) {
+            _ikFootR.set(
+              THREE.MathUtils.lerp(_ikFootR.x, -0.48, slipAmt),
+              THREE.MathUtils.lerp(_ikFootR.y, 0.22, slipAmt),
+              THREE.MathUtils.lerp(_ikFootR.z, 0.08, slipAmt)
+            );
+          } else {
+            _ikFootL.set(
+              THREE.MathUtils.lerp(_ikFootL.x, 0.48, slipAmt),
+              THREE.MathUtils.lerp(_ikFootL.y, 0.22, slipAmt),
+              THREE.MathUtils.lerp(_ikFootL.z, 0.08, slipAmt)
+            );
+          }
+        }
 
         posePolyRiderOnTwoWheeler(this.polyRiderGroup, this.polyRig, this.polyRiderScale, {
           seatPos: _ikSeat,
@@ -1369,19 +1826,22 @@ export class CyclistMesh {
           leftFoot: _ikFootL,
           rightFoot: _ikFootR,
           torsoLean,
-          hipsRoll: roll,
+          hipsRoll: roll * (1 - this.mountBlend),
           steerYaw: racer.steerAngle,
           headYaw: lookYaw,
           headRoll: levelRoll,
-          legStretch: 1.18,
-          armStretch: 1.12,
+          legStretch,
+          armStretch,
+          hipsYaw,
+          uprightBlend,
+          rightLegPole: this.tmpRightLegPole,
         });
       }
     }
   }
 }
 
-export type WalkerEmote = 'wave' | 'dance' | 'drink' | 'relaxed';
+export type WalkerEmote = 'wave' | 'dance' | 'drink' | 'eat' | 'relaxed';
 
 const WALKER_EMOTE_CYCLE: readonly WalkerEmote[] = ['wave', 'drink', 'dance', 'relaxed'];
 
@@ -1400,7 +1860,7 @@ export class WalkingRiderMesh {
   private currentCyclistId: CyclistId;
   private cyclistLoadToken = 0;
   private polyInst: PolyCharacterInstance | null = null;
-  private currentClip: 'idle' | 'walk' | 'run' | 'wave' | 'dance' | 'drink' | 'relaxed' = 'idle';
+  private currentClip: 'idle' | 'walk' | 'run' | 'jog' | 'wave' | 'dance' | 'drink' | 'eat' | 'relaxed' = 'idle';
   private emoteClip: WalkerEmote | null = null;
   private emoteTimer = 0;
   private emoteCycleIdx = 0;
@@ -1408,6 +1868,7 @@ export class WalkingRiderMesh {
   private drinkMount: THREE.Group | null = null;
   private drinkCupProp: THREE.Group | null = null;
   private drinkBottleProp: THREE.Group | null = null;
+  private foodBurgerProp: THREE.Group | null = null;
   private activeDrinkKind: 'cup' | 'bottle' = 'cup';
   private lastUpdateMs = performance.now();
   private disposed = false;
@@ -1498,9 +1959,11 @@ export class WalkingRiderMesh {
 
   private syncDrinkPropVisibility(clipName: string): void {
     const isDrinking = clipName === 'drink';
-    if (this.drinkMount) this.drinkMount.visible = isDrinking;
+    const isEating = clipName === 'eat';
+    if (this.drinkMount) this.drinkMount.visible = isDrinking || isEating;
     if (this.drinkCupProp) this.drinkCupProp.visible = isDrinking && this.activeDrinkKind === 'cup';
     if (this.drinkBottleProp) this.drinkBottleProp.visible = isDrinking && this.activeDrinkKind === 'bottle';
+    if (this.foodBurgerProp) this.foodBurgerProp.visible = isEating;
   }
 
   triggerEmote(preferred?: WalkerEmote, duration?: number): void {
@@ -1509,12 +1972,12 @@ export class WalkingRiderMesh {
     if (clip === 'drink') {
       this.activeDrinkKind = this.activeDrinkKind === 'cup' ? 'bottle' : 'cup';
     }
-    const defaultDur = clip === 'drink' ? 2.7 : clip === 'relaxed' ? 2.5 : 2.35;
+    const defaultDur = clip === 'drink' || clip === 'eat' ? 2.8 : clip === 'relaxed' ? 2.5 : 2.35;
     this.emoteClip = clip;
     this.emoteTimer = duration ?? defaultDur;
     this.idleRelaxTimer = 0;
     if (this.polyInst) {
-      const startAtZero = clip === 'drink' || clip === 'wave' || clip === 'dance';
+      const startAtZero = clip === 'drink' || clip === 'eat' || clip === 'wave' || clip === 'dance';
       if (this.currentClip !== clip || startAtZero) {
         this.currentClip = clip;
         this.polyInst.play(clip, 1.0, startAtZero);
@@ -1538,6 +2001,7 @@ export class WalkingRiderMesh {
         this.drinkMount = null;
         this.drinkCupProp = null;
         this.drinkBottleProp = null;
+        this.foodBurgerProp = null;
 
         const scale = 0.96 * (1.76 / Math.max(1.4, tpl.size.y));
         const initialClip = this.emoteTimer > 0 && this.emoteClip ? this.emoteClip : this.currentClip;
@@ -1545,7 +2009,7 @@ export class WalkingRiderMesh {
           tpl,
           initialClip,
           scale,
-          initialClip === 'run' ? 1.15 : 1.0,
+          initialClip === 'jog' || initialClip === 'run' ? 1.18 : 1.0,
           extraClips
         );
         this.currentClip = initialClip;
@@ -1564,15 +2028,16 @@ export class WalkingRiderMesh {
         if (rightHandBone) {
           const mount = new THREE.Group();
           mount.position.set(-0.06, -0.07, 0.03);
-          mount.visible = this.currentClip === 'drink';
+          mount.visible = this.currentClip === 'drink' || this.currentClip === 'eat';
           (rightHandBone as THREE.Object3D).add(mount);
           this.drinkMount = mount;
 
           void Promise.all([
             loadPolyAsset(POLY_UTILITIES.sodaCup),
             loadPolyAsset(POLY_UTILITIES.sodaBottle),
+            loadPolyAsset(POLY_UTILITIES.hamburger),
           ])
-            .then(([cupTpl, bottleTpl]) => {
+            .then(([cupTpl, bottleTpl, burgerTpl]) => {
               if (this.disposed || token !== this.cyclistLoadToken || this.drinkMount !== mount) return;
               const cupScale = 0.18 / Math.max(0.004, cupTpl.size.y);
               const cup = instantiatePolyStatic(cupTpl, cupScale).group;
@@ -1583,6 +2048,12 @@ export class WalkingRiderMesh {
               const bottle = instantiatePolyStatic(bottleTpl, bottleScale).group;
               mount.add(bottle);
               this.drinkBottleProp = bottle;
+
+              const burgerScale = 0.13 / Math.max(0.05, burgerTpl.size.y);
+              const burger = instantiatePolyStatic(burgerTpl, burgerScale).group;
+              burger.position.set(0, -0.02, 0.02);
+              mount.add(burger);
+              this.foodBurgerProp = burger;
 
               this.syncDrinkPropVisibility(this.currentClip);
             })
@@ -1598,7 +2069,8 @@ export class WalkingRiderMesh {
     walkPhase: number,
     moveSpeed: number,
     hopY: number,
-    celebrating = false
+    celebrating = false,
+    sprinting = false
   ): void {
     const baseY = pos.y + 0.015 + hopY;
     this.root.position.set(pos.x, baseY, pos.z);
@@ -1622,10 +2094,10 @@ export class WalkingRiderMesh {
     }
 
     if (this.polyInst) {
-      const wanted: 'idle' | 'walk' | 'run' | 'wave' | 'dance' | 'drink' | 'relaxed' = celebrating
+      const wanted: 'idle' | 'walk' | 'run' | 'jog' | 'wave' | 'dance' | 'drink' | 'eat' | 'relaxed' = celebrating
         ? 'dance'
-        : Math.abs(moveSpeed) > 3.6
-          ? 'run'
+        : moveSpeed > 0.2 && (sprinting || moveSpeed > 4.6)
+          ? 'jog'
           : Math.abs(moveSpeed) > 0.2
             ? 'walk'
             : this.emoteTimer > 0 && this.emoteClip
@@ -1635,8 +2107,10 @@ export class WalkingRiderMesh {
                 : 'idle';
       if (wanted !== this.currentClip) {
         this.currentClip = wanted;
-        const startAtZero = wanted === 'drink' || wanted === 'wave' || wanted === 'dance';
-        this.polyInst.play(wanted, wanted === 'run' ? 1.15 : 1.0, startAtZero);
+        const startAtZero =
+          wanted === 'drink' || wanted === 'eat' || wanted === 'wave' || wanted === 'dance';
+        const clipSpeed = wanted === 'jog' ? (Math.abs(moveSpeed) > 10 ? 1.55 : 1.18) : 1.0;
+        this.polyInst.play(wanted, clipSpeed, startAtZero);
       }
       this.syncDrinkPropVisibility(this.currentClip);
       this.polyInst.mixer.update(dt);

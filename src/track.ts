@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildInstancedPolyModel, POLY_UTILITIES, PolyInstanceTransform } from './polyMollyAssets';
 import { createBoostPadMaterial, createRoadMaterial, createSidewalkMaterial } from './shaders';
 import { BoostPad, DistrictInfo, RacerState, RoadHazard, SpeedBump, TrackSample, TrackShortcut } from './types';
 
@@ -365,6 +366,137 @@ export class CityTrack {
       pInst.instanceMatrix.needsUpdate = true;
       scene.add(pInst);
     }
+
+    this.buildRoadPolyDetails(scene);
+  }
+
+  private buildRoadPolyDetails(scene: THREE.Object3D): void {
+    const sample: TrackSample = {
+      pos: new THREE.Vector3(),
+      tangent: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      up: new THREE.Vector3(),
+      slope: 0,
+    };
+
+    const laneLineTransforms: PolyInstanceTransform[] = [];
+    for (let s = 10; s < this.length - 10; s += 9.0) {
+      if ((s + 16) % 360 < 7) continue;
+      this.sampleTrack(s, sample);
+      const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
+      const pitch = -Math.asin(THREE.MathUtils.clamp(sample.tangent.y, -0.5, 0.5));
+      for (const lat of [0.0, 4.32]) {
+        laneLineTransforms.push({
+          x: sample.pos.x + sample.right.x * lat,
+          y: sample.pos.y + 0.088,
+          z: sample.pos.z + sample.right.z * lat,
+          rotX: pitch,
+          rotY: yaw,
+          scale: 1,
+          scaleX: 0.65,
+          scaleY: 0.55,
+          scaleZ: 0.55,
+        });
+      }
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.groundMarkingLine, laneLineTransforms, scene);
+
+    const crosswalkTransforms: PolyInstanceTransform[] = [];
+    for (let s = 344; s < this.length - 30; s += 360) {
+      this.sampleTrack(s, sample);
+      if (sample.pos.y >= 1.2) continue;
+      const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
+      for (let i = 0; i < 16; i++) {
+        const lat = -7.5 + i * 1.0;
+        crosswalkTransforms.push({
+          x: sample.pos.x + sample.right.x * lat,
+          y: sample.pos.y + 0.085,
+          z: sample.pos.z + sample.right.z * lat,
+          rotY: yaw,
+          scale: 1,
+          scaleZ: 0.95,
+        });
+      }
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.crosswalk, crosswalkTransforms, scene);
+
+    const bikeArrowTransforms: PolyInstanceTransform[] = [];
+    for (let s = 20; s < this.length - 20; s += 28) {
+      if ((s + 16) % 360 < 8) continue;
+      this.sampleTrack(s, sample);
+      const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
+      const pitch = -Math.asin(THREE.MathUtils.clamp(sample.tangent.y, -0.5, 0.5));
+      const lat = -6.57;
+      bikeArrowTransforms.push({
+        x: sample.pos.x + sample.right.x * lat,
+        y: sample.pos.y + 0.088,
+        z: sample.pos.z + sample.right.z * lat,
+        rotX: pitch,
+        rotY: yaw,
+        scale: 1,
+        scaleX: 0.82,
+        scaleY: 1,
+        scaleZ: 0.92,
+      });
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.groundMarkingArrow, bikeArrowTransforms, scene);
+
+    const drainCoverTransforms: PolyInstanceTransform[] = [];
+    for (let s = 24; s < this.length - 24; s += 48) {
+      this.sampleTrack(s, sample);
+      if (sample.pos.y >= 1.2) continue;
+      const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
+      drainCoverTransforms.push({
+        x: sample.pos.x - sample.right.x * 8.35,
+        y: sample.pos.y + 0.086,
+        z: sample.pos.z - sample.right.z * 8.35,
+        rotY: yaw,
+        scale: 0.95,
+      });
+      if (!this.isOnShortcutMouth(s)) {
+        drainCoverTransforms.push({
+          x: sample.pos.x + sample.right.x * 8.35,
+          y: sample.pos.y + 0.086,
+          z: sample.pos.z + sample.right.z * 8.35,
+          rotY: yaw,
+          scale: 0.95,
+        });
+      }
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.drainCover, drainCoverTransforms, scene);
+
+    const pavingTileTransforms: PolyInstanceTransform[] = [];
+    for (let s = 2; s < this.length - 2; s += 3.6) {
+      this.sampleTrack(s, sample);
+      if (sample.pos.y >= 1.2) continue;
+      const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
+      const pitch = -Math.asin(THREE.MathUtils.clamp(sample.tangent.y, -0.5, 0.5));
+      pavingTileTransforms.push({
+        x: sample.pos.x - sample.right.x * 11.35,
+        y: sample.pos.y + 0.302,
+        z: sample.pos.z - sample.right.z * 11.35,
+        rotX: pitch,
+        rotY: yaw,
+        scale: 1,
+        scaleX: 1.55,
+        scaleY: 1,
+        scaleZ: 1.8,
+      });
+      if (!this.isOnShortcutMouth(s)) {
+        pavingTileTransforms.push({
+          x: sample.pos.x + sample.right.x * 11.35,
+          y: sample.pos.y + 0.302,
+          z: sample.pos.z + sample.right.z * 11.35,
+          rotX: pitch,
+          rotY: yaw,
+          scale: 1,
+          scaleX: 1.55,
+          scaleY: 1,
+          scaleZ: 1.8,
+        });
+      }
+    }
+    buildInstancedPolyModel(POLY_UTILITIES.pavingTile, pavingTileTransforms, scene);
   }
 
   private buildGantries(scene: THREE.Object3D): void {
@@ -517,16 +649,6 @@ export class CityTrack {
   }
 
   private buildHazards(scene: THREE.Object3D): void {
-    const coneGeo = new THREE.ConeGeometry(0.65, 1.45, 8);
-    const beaconGeo = new THREE.SphereGeometry(0.28, 8, 8);
-
-    const coneMat = new THREE.MeshStandardMaterial({
-      color: 0xff5a26,
-      roughness: 0.45,
-      emissive: 0x3b1205,
-    });
-    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffb84d });
-
     const sample: TrackSample = {
       pos: new THREE.Vector3(),
       tangent: new THREE.Vector3(),
@@ -545,27 +667,41 @@ export class CityTrack {
       [0.92, -5.6],
     ];
 
+    const coneTransforms: PolyInstanceTransform[] = [];
+    const signTransforms: PolyInstanceTransform[] = [];
+    const coneOffsets: Array<[number, number]> = [
+      [0, 0],
+      [-0.9, 0.6],
+      [0.9, -0.5],
+    ];
+
     for (const [ratio, lat] of specs) {
       const s = ratio * this.length;
       this.sampleTrack(s, sample);
+      const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
+      const bx = sample.pos.x + sample.right.x * lat;
+      const by = sample.pos.y + 0.08;
+      const bz = sample.pos.z + sample.right.z * lat;
 
-      const group = new THREE.Group();
-      group.position
-        .copy(sample.pos)
-        .addScaledVector(sample.right, lat)
-        .addScaledVector(sample.up, 0.05);
+      for (const [ox, oz] of coneOffsets) {
+        coneTransforms.push({
+          x: bx + ox,
+          y: by,
+          z: bz + oz,
+          rotY: yaw,
+          scale: 1.95,
+        });
+      }
 
-      const c1 = new THREE.Mesh(coneGeo, coneMat);
-      c1.position.set(0, 0.72, 0);
-      const c2 = new THREE.Mesh(coneGeo, coneMat);
-      c2.position.set(-0.9, 0.72, 0.6);
-      const c3 = new THREE.Mesh(coneGeo, coneMat);
-      c3.position.set(0.9, 0.72, -0.5);
-      const beacon = new THREE.Mesh(beaconGeo, beaconMat);
-      beacon.position.set(0, 1.7, 0);
-
-      group.add(c1, c2, c3, beacon);
-      scene.add(group);
+      const signS = (s - 1.55 + this.length) % this.length;
+      this.sampleTrack(signS, sample);
+      signTransforms.push({
+        x: sample.pos.x + sample.right.x * lat,
+        y: sample.pos.y + 0.08,
+        z: sample.pos.z + sample.right.z * lat,
+        rotY: Math.atan2(-sample.tangent.x, -sample.tangent.z),
+        scale: 1.25,
+      });
 
       this.hazards.push({
         s,
@@ -575,22 +711,12 @@ export class CityTrack {
         closeCallCooldown: 0,
       });
     }
+
+    buildInstancedPolyModel(POLY_UTILITIES.trafficCone, coneTransforms, scene);
+    buildInstancedPolyModel(POLY_UTILITIES.triangleSignBoardWarning, signTransforms, scene);
   }
 
   private buildSpeedBumps(scene: THREE.Object3D): void {
-    const cv = document.createElement('canvas');
-    cv.width = 512;
-    cv.height = 64;
-    const ctx = cv.getContext('2d')!;
-    for (let i = 0; i < 16; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#facc15' : '#14171c';
-      ctx.fillRect(i * 32, 0, 32, 64);
-    }
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const bumpMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.68 });
-    const bumpGeo = new THREE.BoxGeometry(ROAD_HALF_WIDTH * 2 - 0.6, 0.18, 1.05);
-
     const sample: TrackSample = {
       pos: new THREE.Vector3(),
       tangent: new THREE.Vector3(),
@@ -599,19 +725,28 @@ export class CityTrack {
       slope: 0,
     };
 
+    const bumpTransforms: PolyInstanceTransform[] = [];
     const ratios = [0.095, 0.215, 0.685, 0.765, 0.865, 0.945];
     for (const r of ratios) {
       const s = r * this.length;
       this.sampleTrack(s, sample);
       if (sample.pos.y > 1.0) continue;
 
-      const mesh = new THREE.Mesh(bumpGeo, bumpMat);
-      mesh.position.copy(sample.pos).addScaledVector(sample.up, 0.14);
-      mesh.lookAt(mesh.position.clone().add(sample.tangent));
-      scene.add(mesh);
+      bumpTransforms.push({
+        x: sample.pos.x,
+        y: sample.pos.y + 0.075,
+        z: sample.pos.z,
+        rotX: -Math.asin(THREE.MathUtils.clamp(sample.tangent.y, -0.5, 0.5)),
+        rotY: Math.atan2(sample.tangent.x, sample.tangent.z),
+        scale: 1,
+        scaleX: (ROAD_HALF_WIDTH * 2 - 0.6) / 9.924,
+        scaleY: 0.22 / 0.3114,
+        scaleZ: 1.05 / 2.0,
+      });
 
       this.speedBumps.push({ s, length: 1.1, hitCooldown: 0, clearCooldown: 0 });
     }
+    buildInstancedPolyModel(POLY_UTILITIES.speedBump, bumpTransforms, scene);
   }
 
   private buildShortcuts(scene: THREE.Object3D): void {

@@ -145,6 +145,8 @@ export interface RacerState {
   wheelieHoldTimer: number;
   skidAngle: number;
   skidding: boolean;
+  slipTimer?: number;
+  slipDir?: 1 | -1;
   celebrating: boolean;
   finished: boolean;
   finishTime: number;
