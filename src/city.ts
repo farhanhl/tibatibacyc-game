@@ -346,6 +346,12 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   headInst.count = lIdx;
   poleInst.instanceMatrix.needsUpdate = true;
   headInst.instanceMatrix.needsUpdate = true;
+  for (const inst of [poleInst, headInst]) {
+    inst.computeBoundingSphere();
+    inst.frustumCulled = true;
+    inst.matrixAutoUpdate = false;
+    inst.updateMatrix();
+  }
   scene.add(poleInst, headInst);
 
   // 5. Lush PolyMolly Tropical Boulevard Trees + Tree Contact Shadows
@@ -396,6 +402,10 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   }
   treeShadowInst.count = tIdx;
   treeShadowInst.instanceMatrix.needsUpdate = true;
+  treeShadowInst.computeBoundingSphere();
+  treeShadowInst.frustumCulled = true;
+  treeShadowInst.matrixAutoUpdate = false;
+  treeShadowInst.updateMatrix();
   scene.add(treeShadowInst);
   buildInstancedPolyModel(POLY_TREES.tree, blvdTrees, scene);
   buildInstancedPolyModel(POLY_TREES.palm, blvdPalms, scene);
@@ -429,6 +439,10 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   }
   hedgeInst.count = hIdx;
   hedgeInst.instanceMatrix.needsUpdate = true;
+  hedgeInst.computeBoundingSphere();
+  hedgeInst.frustumCulled = true;
+  hedgeInst.matrixAutoUpdate = false;
+  hedgeInst.updateMatrix();
   scene.add(hedgeInst);
 
   // 5c. Kampung Houses & Trees along Jalan Tikus + Bekasi Billboards, Traffic Lights & Halte
@@ -515,6 +529,12 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   fPoleInst.instanceMatrix.needsUpdate = true;
   fRedInst.instanceMatrix.needsUpdate = true;
   fWhiteInst.instanceMatrix.needsUpdate = true;
+  for (const inst of [fPoleInst, fRedInst, fWhiteInst]) {
+    inst.computeBoundingSphere();
+    inst.frustumCulled = true;
+    inst.matrixAutoUpdate = false;
+    inst.updateMatrix();
+  }
   scene.add(fPoleInst, fRedInst, fWhiteInst);
 
   return {

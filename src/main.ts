@@ -289,16 +289,47 @@ function main(): void {
     1550
   );
 
-  const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(Math.max(1, Math.floor(initSize.w * 0.5)), Math.max(1, Math.floor(initSize.h * 0.5))),
-    0.20,
-    0.45,
-    0.88
-  );
-  composer.addPass(bloomPass);
-  composer.addPass(new OutputPass());
+  let composer: EffectComposer | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
+  let webglContextLost = false;
+
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    webglContextLost = true;
+    hud.showToast(t('toast_webgl_lost'));
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    webglContextLost = false;
+    syncViewportSize(true);
+    hud.showToast(t('toast_webgl_restored'));
+  });
+
+  const ensureBloomComposer = (): EffectComposer => {
+    if (composer) return composer;
+    const { w, h } = getViewportSize();
+    const dpr = renderer.getPixelRatio();
+    composer = new EffectComposer(renderer);
+    composer.setPixelRatio(dpr);
+    composer.setSize(w, h);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+      0.20,
+      0.45,
+      0.88
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+    return composer;
+  };
+
+  const disposeBloomComposer = (): void => {
+    if (!composer && !bloomPass) return;
+    composer?.dispose();
+    bloomPass?.dispose();
+    composer = null;
+    bloomPass = null;
+  };
 
   let lastRenderW = initSize.w;
   let lastRenderH = initSize.h;
@@ -316,9 +347,13 @@ function main(): void {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
-    composer.setPixelRatio(dpr);
-    composer.setSize(w, h);
-    bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    if (composer) {
+      composer.setPixelRatio(dpr);
+      composer.setSize(w, h);
+    }
+    if (bloomPass) {
+      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    }
     return { w, h };
   };
 
@@ -878,14 +913,31 @@ function main(): void {
 
   let qualityPreset: QualityPreset = loadQualityPreset(isMobileTouch());
   let cullDist = qualityPreset === 'ringan' ? 75 : qualityPreset === 'standar' ? 120 : 160;
+  let dynamicDprScale = 1.0;
+  let perfSampleElapsed = 0;
+  let perfSampleFrames = 0;
+  let lowFpsWindows = 0;
+  let highFpsWindows = 0;
+
+  const applyEffectivePixelRatio = (): void => {
+    const maxDpr = qualityPreset === 'ringan' ? 1.0 : qualityPreset === 'standar' ? 1.35 : 1.5;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr) * dynamicDprScale);
+    syncViewportSize(true);
+  };
 
   const applyQualityPreset = (preset: QualityPreset): void => {
     qualityPreset = preset;
     saveQualityPreset(preset);
     cullDist = preset === 'ringan' ? 75 : preset === 'standar' ? 120 : 160;
-    const maxDpr = preset === 'ringan' ? 1.0 : preset === 'standar' ? 1.35 : 1.5;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
-    syncViewportSize(true);
+    dynamicDprScale = 1.0;
+    perfSampleElapsed = 0;
+    perfSampleFrames = 0;
+    lowFpsWindows = 0;
+    highFpsWindows = 0;
+    if (preset === 'ringan') {
+      disposeBloomComposer();
+    }
+    applyEffectivePixelRatio();
   };
   applyQualityPreset(qualityPreset);
 
@@ -894,7 +946,12 @@ function main(): void {
     const useBloom =
       qualityPreset === 'tinggi' || (qualityPreset === 'standar' && timeOfDay === 'malam');
     if (useBloom) {
-      composer.render();
+      const hadComposer = composer !== null;
+      const comp = ensureBloomComposer();
+      if (!hadComposer) {
+        applyAtmosphereNow();
+      }
+      comp.render();
     } else {
       renderer.render(scene, camera);
     }
@@ -914,9 +971,13 @@ function main(): void {
     }),
   ]).then(() => {
     hud.setLoadingProgress(96, t('loading_shaders'));
-    requestAnimationFrame(() => {
+    requestAnimationFrame(async () => {
       try {
-        renderer.compile(scene, camera);
+        if (renderer.compileAsync) {
+          await renderer.compileAsync(scene, camera);
+        } else {
+          renderer.compile(scene, camera);
+        }
       } catch {
         // ignore compile errors on older drivers
       }
@@ -1072,7 +1133,7 @@ function main(): void {
       track.roadMat,
       hemi,
       sun,
-      bloomPass
+      bloomPass ?? undefined
     );
     hud.initDownhillMinimap(downhillTrack, downhillRacers);
   };
@@ -1659,7 +1720,7 @@ function main(): void {
       track.roadMat,
       hemi,
       sun,
-      bloomPass
+      bloomPass ?? undefined
     );
     const isNight = timeOfDay === 'malam';
     setVehicleNightMode(isNight);
@@ -1676,7 +1737,7 @@ function main(): void {
         track.roadMat,
         hemi,
         sun,
-        bloomPass
+        bloomPass ?? undefined
       );
     }
   };
@@ -3161,7 +3222,22 @@ function main(): void {
     }
   };
   const roamPosTmp = new THREE.Vector3();
+  const roamPlayerPosTmp = new THREE.Vector3();
+  const raceRiderPosTmp = new THREE.Vector3();
   const bikePosTmp = new THREE.Vector3();
+
+  const showPerfHud = new URLSearchParams(window.location.search).get('perf') === '1';
+  let perfHudEl: HTMLDivElement | null = null;
+  let perfHudAccum = 0;
+  let perfHudFrames = 0;
+  if (showPerfHud) {
+    perfHudEl = document.createElement('div');
+    perfHudEl.style.cssText =
+      'position:fixed;bottom:10px;right:10px;z-index:9999;padding:6px 10px;border-radius:6px;' +
+      'background:rgba(15,23,42,0.82);color:#a7f3d0;font:600 11px/1.35 ui-monospace,SFMono-Regular,Consolas,monospace;' +
+      'pointer-events:none;white-space:pre;border:1px solid rgba(167,243,208,0.25);';
+    document.body.appendChild(perfHudEl);
+  }
   const roamFwdTmp = new THREE.Vector3();
   const roamRightTmp = new THREE.Vector3();
   const worldUpVec = new THREE.Vector3(0, 1, 0);
@@ -3216,9 +3292,54 @@ function main(): void {
   };
 
   const animate = (now: number): void => {
-    requestAnimationFrame(animate);
+    if (webglContextLost) return;
     const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) * 0.001));
     prevTime = now;
+
+    if (phase === 'racing' && !document.hidden) {
+      perfSampleElapsed += dt;
+      perfSampleFrames += 1;
+      if (perfSampleElapsed >= 2.0) {
+        const avgFps = perfSampleFrames / perfSampleElapsed;
+        perfSampleElapsed = 0;
+        perfSampleFrames = 0;
+        if (avgFps < 42) {
+          lowFpsWindows++;
+          highFpsWindows = 0;
+          if (lowFpsWindows >= 2 && dynamicDprScale > 0.7) {
+            dynamicDprScale = Math.max(0.7, +(dynamicDprScale - 0.15).toFixed(2));
+            lowFpsWindows = 0;
+            applyEffectivePixelRatio();
+          }
+        } else if (avgFps > 56) {
+          highFpsWindows++;
+          lowFpsWindows = 0;
+          if (highFpsWindows >= 3 && dynamicDprScale < 1.0) {
+            dynamicDprScale = Math.min(1.0, +(dynamicDprScale + 0.15).toFixed(2));
+            highFpsWindows = 0;
+            applyEffectivePixelRatio();
+          }
+        } else {
+          lowFpsWindows = 0;
+          highFpsWindows = 0;
+        }
+      }
+    }
+
+    if (perfHudEl) {
+      perfHudAccum += dt;
+      perfHudFrames += 1;
+      if (perfHudAccum >= 0.25) {
+        const fps = Math.round(perfHudFrames / perfHudAccum);
+        const ms = ((perfHudAccum / perfHudFrames) * 1000).toFixed(1);
+        const info = renderer.info;
+        perfHudEl.textContent =
+          `FPS ${fps} (${ms}ms) | CALLS ${info.render.calls} | TRIS ${info.render.triangles}\n` +
+          `GEOS ${info.memory.geometries} | TEX ${info.memory.textures} | DPR ${renderer.getPixelRatio().toFixed(2)}`;
+        perfHudAccum = 0;
+        perfHudFrames = 0;
+      }
+    }
 
     if (phase === 'paused') {
       if (gameMode === 'freeroam' && multiplayer.isConnected()) {
@@ -3245,7 +3366,7 @@ function main(): void {
         camera.position.x,
         camera.position.z,
         cullDist,
-        phase === 'garage' ? garageBikePosTmp : new THREE.Vector3(freeRoamSim.x, freeRoamSim.y, freeRoamSim.z),
+        phase === 'garage' ? garageBikePosTmp : roamPlayerPosTmp.set(freeRoamSim.x, freeRoamSim.y, freeRoamSim.z),
         freeRoamCallbacks.onTrafficHorn
       );
       streetEvents.updateParticles(dt);
@@ -3948,8 +4069,8 @@ function main(): void {
 
     // Update Camera relative to player
     track.sampleRacerPose(player, sampleTmp);
-    const riderPos = sampleTmp.pos
-      .clone()
+    const riderPos = raceRiderPosTmp
+      .copy(sampleTmp.pos)
       .addScaledVector(sampleTmp.right, track.getRacerLat(player))
       .addScaledVector(sampleTmp.up, player.surfaceY);
     city.skyDome.position.copy(phase === 'garage' ? garageBikePosTmp : riderPos);
@@ -4062,7 +4183,7 @@ function main(): void {
     renderScene();
   };
 
-  requestAnimationFrame(animate);
+  renderer.setAnimationLoop(animate);
 }
 
 main();

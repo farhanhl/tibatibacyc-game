@@ -389,6 +389,8 @@ const EN = {
   toast_anomaly_peloton: 'ANOMALY PELOTON!',
   toast_anomaly_long: 'LONG BIKE ANOMALY PASSING!',
   toast_anomaly_tall: 'TALL BIKE ANOMALY PASSING!',
+  toast_webgl_lost: 'WebGL context lost — waiting for GPU recovery...',
+  toast_webgl_restored: 'Graphics recovered!',
 
   // Free Roam Toasts
   toast_spot_found: '{name} ({count}/{total}) +Boost!',
@@ -981,6 +983,8 @@ const ID: Record<TranslationKey, string> = {
   toast_coins_earned: '+{coins} Koin Gowes!',
   toast_unlocked: 'Terbuka: {name}!',
   toast_need_coins: 'Butuh {cost} Koin Gowes!',
+  toast_webgl_lost: 'Konteks WebGL terputus — menunggu pemulihan GPU...',
+  toast_webgl_restored: 'Grafis berhasil dipulihkan!',
   hud_draft_ready: 'SLINGSHOT SIAP!',
   hud_draft_label: 'DRAFT',
   toast_slingshot: 'SLINGSHOT SALIP! +BOOST',

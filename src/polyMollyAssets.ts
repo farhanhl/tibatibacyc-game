@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { fetchCachedArrayBuffer } from './assetCache';
 
@@ -174,6 +175,7 @@ const POLY_FRONT_YAW_OFFSET: Partial<Record<string, number>> = {
 };
 
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
 const templateCache = new Map<string, Promise<PolyAssetTemplate>>();
 
 function normalizeMaterialForNoEnvMap(mat: THREE.Material): void {
@@ -466,7 +468,7 @@ export interface PolyInstanceTransform {
   scaleZ?: number;
 }
 
-function buildStaticInstancedMesh(
+function addInstancedBucket(
   geo: THREE.BufferGeometry,
   material: THREE.Material | THREE.Material[],
   transforms: PolyInstanceTransform[],
@@ -474,7 +476,6 @@ function buildStaticInstancedMesh(
   parent: THREE.Object3D
 ): void {
   const inst = new THREE.InstancedMesh(geo, material, transforms.length);
-  inst.frustumCulled = false;
   for (let i = 0; i < transforms.length; i++) {
     const t = transforms[i];
     dummy.position.set(t.x, t.y, t.z);
@@ -485,7 +486,87 @@ function buildStaticInstancedMesh(
     inst.setMatrixAt(i, dummy.matrix);
   }
   inst.instanceMatrix.needsUpdate = true;
+  inst.computeBoundingBox();
+  inst.computeBoundingSphere();
+  inst.frustumCulled = true;
+  inst.matrixAutoUpdate = false;
+  inst.updateMatrix();
   parent.add(inst);
+}
+
+function buildStaticInstancedMesh(
+  geo: THREE.BufferGeometry,
+  material: THREE.Material | THREE.Material[],
+  transforms: PolyInstanceTransform[],
+  dummy: THREE.Object3D,
+  parent: THREE.Object3D
+): void {
+  if (transforms.length >= 24) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < transforms.length; i++) {
+      const t = transforms[i];
+      if (t.x < minX) minX = t.x;
+      if (t.x > maxX) maxX = t.x;
+      if (t.z < minZ) minZ = t.z;
+      if (t.z > maxZ) maxZ = t.z;
+    }
+    if (Math.max(maxX - minX, maxZ - minZ) > 220) {
+      const buckets = new Map<string, PolyInstanceTransform[]>();
+      for (let i = 0; i < transforms.length; i++) {
+        const t = transforms[i];
+        const key = `${Math.floor(t.x / 180)}_${Math.floor(t.z / 180)}`;
+        let list = buckets.get(key);
+        if (!list) {
+          list = [];
+          buckets.set(key, list);
+        }
+        list.push(t);
+      }
+      for (const bucket of buckets.values()) {
+        addInstancedBucket(geo, material, bucket, dummy, parent);
+      }
+      return;
+    }
+  }
+  addInstancedBucket(geo, material, transforms, dummy, parent);
+}
+
+function dequantizeAttribute(
+  attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute
+): THREE.BufferAttribute {
+  const itemSize = attr.itemSize;
+  const count = attr.count;
+  const out = new Float32Array(count * itemSize);
+  for (let i = 0; i < count; i++) {
+    const base = i * itemSize;
+    if (itemSize >= 1) out[base] = attr.getX(i);
+    if (itemSize >= 2) out[base + 1] = attr.getY(i);
+    if (itemSize >= 3) out[base + 2] = attr.getZ(i);
+    if (itemSize >= 4) out[base + 3] = attr.getW(i);
+  }
+  return new THREE.BufferAttribute(out, itemSize, false);
+}
+
+function cloneBakedGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
+  const geo = mesh.geometry.clone();
+  for (const name of ['position', 'normal', 'uv'] as const) {
+    const attr = geo.getAttribute(name);
+    if (
+      attr &&
+      (attr.normalized ||
+        !(attr.array instanceof Float32Array) ||
+        (attr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute)
+    ) {
+      geo.setAttribute(name, dequantizeAttribute(attr));
+    }
+  }
+  geo.applyMatrix4(mesh.matrixWorld);
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 export function buildInstancedPolyModel(
@@ -523,15 +604,13 @@ export function buildInstancedPolyModel(
 
       for (const [mat, group] of singleMatBuckets) {
         if (group.length === 1) {
-          const geo = group[0].geometry.clone();
-          geo.applyMatrix4(group[0].matrixWorld);
+          const geo = cloneBakedGeometry(group[0]);
           buildStaticInstancedMesh(geo, mat, transforms, dummy, parent);
           continue;
         }
 
         const bakedGeos = group.map((m) => {
-          const cloned = m.geometry.clone();
-          cloned.applyMatrix4(m.matrixWorld);
+          const cloned = cloneBakedGeometry(m);
           return cloned.index ? cloned.toNonIndexed() : cloned;
         });
 
@@ -555,20 +634,19 @@ export function buildInstancedPolyModel(
         for (const g of normalizedGeos) g.dispose();
 
         if (merged) {
+          merged.computeBoundingBox();
           merged.computeBoundingSphere();
           buildStaticInstancedMesh(merged, mat, transforms, dummy, parent);
         } else {
           for (const m of group) {
-            const geo = m.geometry.clone();
-            geo.applyMatrix4(m.matrixWorld);
+            const geo = cloneBakedGeometry(m);
             buildStaticInstancedMesh(geo, mat, transforms, dummy, parent);
           }
         }
       }
 
       for (const mesh of multiMatMeshes) {
-        const geo = mesh.geometry.clone();
-        geo.applyMatrix4(mesh.matrixWorld);
+        const geo = cloneBakedGeometry(mesh);
         buildStaticInstancedMesh(geo, mesh.material, transforms, dummy, parent);
       }
     })

@@ -1919,6 +1919,7 @@ export function instantiateBikeModel(
 }
 
 const SKIP_LIVERY_HEX = new Set([0x181b22, 0x151820, 0x262a33, 0x383e4a, 0x3b2a20, 0x1f2630]);
+const liveryMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
 export function applyBikeLivery(
   inst: BikeModelInstance | null,
@@ -1942,12 +1943,17 @@ export function applyBikeLivery(
           obj.material = origMat;
           return;
         }
-        const tinted = origMat.clone();
-        tinted.color.setHex(
+        const targetHex =
           hex === 0xdc2626 || hex === 0xff8c00 || hex === 0xd96b38 || hex === 0xeab308
             ? livery.accentHex
-            : livery.frameHex
-        );
+            : livery.frameHex;
+        const cacheKey = `${origMat.uuid}:${targetHex}`;
+        let tinted = liveryMatCache.get(cacheKey);
+        if (!tinted) {
+          tinted = origMat.clone();
+          tinted.color.setHex(targetHex);
+          liveryMatCache.set(cacheKey, tinted);
+        }
         obj.material = tinted;
       }
     });
