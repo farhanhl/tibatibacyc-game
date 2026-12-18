@@ -540,10 +540,6 @@ export class HudController {
     }
   }
 
-  showLoading(): void {
-    this.loadingEl.hidden = false;
-  }
-
   hideLoading(): void {
     this.loadingEl.hidden = true;
   }

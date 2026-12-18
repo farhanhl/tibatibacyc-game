@@ -107,19 +107,12 @@ export interface CityEnvironment {
   update: (dt: number, elapsed: number, viewX?: number, viewZ?: number, cullDist?: number) => void;
 }
 
-export function buildCity(
-  scene: THREE.Object3D,
-  track: CityTrack,
-  existingSkyMat?: THREE.ShaderMaterial,
-  existingSkyDome?: THREE.Mesh
-): CityEnvironment {
+export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironment {
   // 1. Crisp Indonesian Morning Sky Dome
-  const skyMat = existingSkyMat ?? createCitySkyMaterial();
-  const skyDome = existingSkyDome ?? new THREE.Mesh(new THREE.SphereGeometry(1400, 28, 16), skyMat);
-  if (!existingSkyDome) {
-    skyDome.frustumCulled = false;
-    scene.add(skyDome);
-  }
+  const skyMat = createCitySkyMaterial();
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1400, 28, 16), skyMat);
+  skyDome.frustumCulled = false;
+  scene.add(skyDome);
 
   // 2. Sunlit Urban Ground Plane (10x10 tiled ground-tile-grass.glb)
   const grassTransforms: PolyInstanceTransform[] = [];
@@ -353,12 +346,6 @@ export function buildCity(
   headInst.count = lIdx;
   poleInst.instanceMatrix.needsUpdate = true;
   headInst.instanceMatrix.needsUpdate = true;
-  for (const inst of [poleInst, headInst]) {
-    inst.computeBoundingSphere();
-    inst.frustumCulled = true;
-    inst.matrixAutoUpdate = false;
-    inst.updateMatrix();
-  }
   scene.add(poleInst, headInst);
 
   // 5. Lush PolyMolly Tropical Boulevard Trees + Tree Contact Shadows
@@ -409,10 +396,6 @@ export function buildCity(
   }
   treeShadowInst.count = tIdx;
   treeShadowInst.instanceMatrix.needsUpdate = true;
-  treeShadowInst.computeBoundingSphere();
-  treeShadowInst.frustumCulled = true;
-  treeShadowInst.matrixAutoUpdate = false;
-  treeShadowInst.updateMatrix();
   scene.add(treeShadowInst);
   buildInstancedPolyModel(POLY_TREES.tree, blvdTrees, scene);
   buildInstancedPolyModel(POLY_TREES.palm, blvdPalms, scene);
@@ -446,10 +429,6 @@ export function buildCity(
   }
   hedgeInst.count = hIdx;
   hedgeInst.instanceMatrix.needsUpdate = true;
-  hedgeInst.computeBoundingSphere();
-  hedgeInst.frustumCulled = true;
-  hedgeInst.matrixAutoUpdate = false;
-  hedgeInst.updateMatrix();
   scene.add(hedgeInst);
 
   // 5c. Kampung Houses & Trees along Jalan Tikus + Bekasi Billboards, Traffic Lights & Halte
@@ -536,12 +515,6 @@ export function buildCity(
   fPoleInst.instanceMatrix.needsUpdate = true;
   fRedInst.instanceMatrix.needsUpdate = true;
   fWhiteInst.instanceMatrix.needsUpdate = true;
-  for (const inst of [fPoleInst, fRedInst, fWhiteInst]) {
-    inst.computeBoundingSphere();
-    inst.frustumCulled = true;
-    inst.matrixAutoUpdate = false;
-    inst.updateMatrix();
-  }
   scene.add(fPoleInst, fRedInst, fWhiteInst);
 
   return {

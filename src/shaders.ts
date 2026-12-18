@@ -73,12 +73,13 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
           col = mix(col, cloudCol, clamp(mask, 0.0, 0.85));
         }
 
-        // Starry night sky (branchless)
-        float nightMask = step(0.2, uNight) * step(0.08, dir.y);
-        vec2 starUv = dir.xz / (max(dir.y, 0.08) + 0.15) * 90.0;
-        float s = hash21(floor(starUv));
-        float star = smoothstep(0.994, 0.999, s) * uNight * smoothstep(0.08, 0.35, dir.y) * nightMask;
-        col += vec3(0.88, 0.93, 1.0) * star;
+        // Starry night sky
+        if (uNight > 0.2 && dir.y > 0.08) {
+          vec2 starUv = dir.xz / (dir.y + 0.15) * 90.0;
+          float s = hash21(floor(starUv));
+          float star = smoothstep(0.994, 0.999, s) * uNight * smoothstep(0.08, 0.35, dir.y);
+          col += vec3(0.88, 0.93, 1.0) * star;
+        }
 
         gl_FragColor = vec4(col, 1.0);
       }

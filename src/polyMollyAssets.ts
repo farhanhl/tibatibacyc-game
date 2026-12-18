@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { fetchCachedArrayBuffer } from './assetCache';
 
@@ -175,7 +174,6 @@ const POLY_FRONT_YAW_OFFSET: Partial<Record<string, number>> = {
 };
 
 const loader = new GLTFLoader();
-loader.setMeshoptDecoder(MeshoptDecoder);
 const templateCache = new Map<string, Promise<PolyAssetTemplate>>();
 
 function normalizeMaterialForNoEnvMap(mat: THREE.Material): void {
@@ -328,110 +326,19 @@ export const DOWNHILL_POLY_ASSET_PATHS: readonly string[] = Array.from(
   ])
 );
 
-const ROAD_VEHICLE_PATHS: readonly string[] = Object.values(POLY_VEHICLES).filter(
-  (p) => p !== POLY_VEHICLES.plane
-);
+const DOWNHILL_ONLY_SET = new Set<string>([
+  POLY_BUILDINGS.mountainHut,
+  POLY_BUILDINGS.mountainRestaurant,
+  ...ALL_POLY_MOUNTAIN_CHARACTER_PATHS,
+  POLY_TREES.stonePine,
+  POLY_UTILITIES.amberRock,
+  POLY_UTILITIES.rockArch,
+  POLY_UTILITIES.windSock,
+  POLY_VEHICLES.plane,
+]);
 
-export const BOOT_POLY_ASSET_PATHS: readonly string[] = Array.from(
-  new Set<string>([
-    ...Object.values(POLY_CYCLISTS),
-    POLY_CHARACTERS.deliveryMan,
-    POLY_UTILITIES.helmet,
-    POLY_UTILITIES.hamburger,
-    POLY_UTILITIES.sodaCup,
-    POLY_UTILITIES.sodaBottle,
-  ])
-);
-
-export const RACE_POLY_ASSET_PATHS: readonly string[] = Array.from(
-  new Set<string>([
-    POLY_BUILDINGS.apartment,
-    POLY_BUILDINGS.cornerApartment,
-    POLY_BUILDINGS.convenienceStore,
-    POLY_BUILDINGS.factory,
-    POLY_BUILDINGS.house,
-    POLY_BUILDINGS.largeBuilding,
-    POLY_BUILDINGS.pitGarage,
-    POLY_BUILDINGS.pitGarage2,
-    POLY_BUILDINGS.reedMarketStall,
-    POLY_BUILDINGS.streetKiosk,
-    POLY_BUILDINGS.capeCod,
-    POLY_BUILDINGS.cottage,
-    POLY_BUILDINGS.craftsman,
-    POLY_BUILDINGS.splitLevel,
-    ...ALL_POLY_CHARACTER_PATHS,
-    POLY_TREES.tree,
-    POLY_TREES.palm,
-    POLY_TREES.coconutPalm,
-    POLY_TREES.bush,
-    POLY_UTILITIES.busShelter,
-    POLY_UTILITIES.carriage,
-    POLY_UTILITIES.crosswalk,
-    POLY_UTILITIES.drainCover,
-    POLY_UTILITIES.groundMarkingArrow,
-    POLY_UTILITIES.groundMarkingLine,
-    POLY_UTILITIES.groundTileDirt,
-    POLY_UTILITIES.groundTileGrass,
-    POLY_UTILITIES.groundTileGravel,
-    POLY_UTILITIES.pavingTile,
-    POLY_UTILITIES.speedBump,
-    POLY_UTILITIES.streetBench,
-    POLY_UTILITIES.trafficCone,
-    POLY_UTILITIES.trafficLight,
-    POLY_UTILITIES.triangleSignBoardWarning,
-    POLY_ANIMALS.cat,
-    ...ROAD_VEHICLE_PATHS,
-  ])
-);
-
-export const FREEROAM_POLY_ASSET_PATHS: readonly string[] = Array.from(
-  new Set<string>([
-    POLY_BUILDINGS.apartment,
-    POLY_BUILDINGS.cornerApartment,
-    POLY_BUILDINGS.convenienceStore,
-    POLY_BUILDINGS.factory,
-    POLY_BUILDINGS.hospital,
-    POLY_BUILDINGS.house,
-    POLY_BUILDINGS.largeBuilding,
-    POLY_BUILDINGS.pitGarage,
-    POLY_BUILDINGS.pitGarage2,
-    POLY_BUILDINGS.reedMarketStall,
-    POLY_BUILDINGS.streetKiosk,
-    POLY_BUILDINGS.ticketBooth,
-    POLY_BUILDINGS.capeCod,
-    POLY_BUILDINGS.cottage,
-    POLY_BUILDINGS.craftsman,
-    POLY_BUILDINGS.splitLevel,
-    ...ALL_POLY_CHARACTER_PATHS,
-    POLY_TREES.tree,
-    POLY_TREES.palm,
-    POLY_TREES.coconutPalm,
-    POLY_TREES.bush,
-    POLY_TREES.deadTree,
-    POLY_UTILITIES.bikeRack,
-    POLY_UTILITIES.busShelter,
-    POLY_UTILITIES.carriage,
-    POLY_UTILITIES.crosswalk,
-    POLY_UTILITIES.curbCorner,
-    POLY_UTILITIES.drainCover,
-    POLY_UTILITIES.groundMarkingArrow,
-    POLY_UTILITIES.groundMarkingLine,
-    POLY_UTILITIES.groundTileDirt,
-    POLY_UTILITIES.groundTileGrass,
-    POLY_UTILITIES.groundTileGravel,
-    POLY_UTILITIES.groundTileSand,
-    POLY_UTILITIES.groundTileWater,
-    POLY_UTILITIES.pavingTile,
-    POLY_UTILITIES.rock,
-    POLY_UTILITIES.speedBump,
-    POLY_UTILITIES.streetBench,
-    POLY_UTILITIES.trafficCone,
-    POLY_UTILITIES.trafficLight,
-    POLY_UTILITIES.triangleSignBoardWarning,
-    ...Object.values(POLY_ANIMALS),
-    ...ROAD_VEHICLE_PATHS,
-    ...Object.values(POLY_WATERCRAFT),
-  ])
+export const BOOT_POLY_ASSET_PATHS: readonly string[] = ALL_POLY_ASSET_PATHS.filter(
+  (p) => !DOWNHILL_ONLY_SET.has(p)
 );
 
 export async function preloadPolyAssets(
@@ -559,7 +466,7 @@ export interface PolyInstanceTransform {
   scaleZ?: number;
 }
 
-function addInstancedBucket(
+function buildStaticInstancedMesh(
   geo: THREE.BufferGeometry,
   material: THREE.Material | THREE.Material[],
   transforms: PolyInstanceTransform[],
@@ -567,6 +474,7 @@ function addInstancedBucket(
   parent: THREE.Object3D
 ): void {
   const inst = new THREE.InstancedMesh(geo, material, transforms.length);
+  inst.frustumCulled = false;
   for (let i = 0; i < transforms.length; i++) {
     const t = transforms[i];
     dummy.position.set(t.x, t.y, t.z);
@@ -577,87 +485,7 @@ function addInstancedBucket(
     inst.setMatrixAt(i, dummy.matrix);
   }
   inst.instanceMatrix.needsUpdate = true;
-  inst.computeBoundingBox();
-  inst.computeBoundingSphere();
-  inst.frustumCulled = true;
-  inst.matrixAutoUpdate = false;
-  inst.updateMatrix();
   parent.add(inst);
-}
-
-function buildStaticInstancedMesh(
-  geo: THREE.BufferGeometry,
-  material: THREE.Material | THREE.Material[],
-  transforms: PolyInstanceTransform[],
-  dummy: THREE.Object3D,
-  parent: THREE.Object3D
-): void {
-  if (transforms.length >= 24) {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (let i = 0; i < transforms.length; i++) {
-      const t = transforms[i];
-      if (t.x < minX) minX = t.x;
-      if (t.x > maxX) maxX = t.x;
-      if (t.z < minZ) minZ = t.z;
-      if (t.z > maxZ) maxZ = t.z;
-    }
-    if (Math.max(maxX - minX, maxZ - minZ) > 220) {
-      const buckets = new Map<string, PolyInstanceTransform[]>();
-      for (let i = 0; i < transforms.length; i++) {
-        const t = transforms[i];
-        const key = `${Math.floor(t.x / 180)}_${Math.floor(t.z / 180)}`;
-        let list = buckets.get(key);
-        if (!list) {
-          list = [];
-          buckets.set(key, list);
-        }
-        list.push(t);
-      }
-      for (const bucket of buckets.values()) {
-        addInstancedBucket(geo, material, bucket, dummy, parent);
-      }
-      return;
-    }
-  }
-  addInstancedBucket(geo, material, transforms, dummy, parent);
-}
-
-function dequantizeAttribute(
-  attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute
-): THREE.BufferAttribute {
-  const itemSize = attr.itemSize;
-  const count = attr.count;
-  const out = new Float32Array(count * itemSize);
-  for (let i = 0; i < count; i++) {
-    const base = i * itemSize;
-    if (itemSize >= 1) out[base] = attr.getX(i);
-    if (itemSize >= 2) out[base + 1] = attr.getY(i);
-    if (itemSize >= 3) out[base + 2] = attr.getZ(i);
-    if (itemSize >= 4) out[base + 3] = attr.getW(i);
-  }
-  return new THREE.BufferAttribute(out, itemSize, false);
-}
-
-function cloneBakedGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
-  const geo = mesh.geometry.clone();
-  for (const name of ['position', 'normal', 'uv'] as const) {
-    const attr = geo.getAttribute(name);
-    if (
-      attr &&
-      (attr.normalized ||
-        !(attr.array instanceof Float32Array) ||
-        (attr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute)
-    ) {
-      geo.setAttribute(name, dequantizeAttribute(attr));
-    }
-  }
-  geo.applyMatrix4(mesh.matrixWorld);
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-  return geo;
 }
 
 export function buildInstancedPolyModel(
@@ -695,13 +523,15 @@ export function buildInstancedPolyModel(
 
       for (const [mat, group] of singleMatBuckets) {
         if (group.length === 1) {
-          const geo = cloneBakedGeometry(group[0]);
+          const geo = group[0].geometry.clone();
+          geo.applyMatrix4(group[0].matrixWorld);
           buildStaticInstancedMesh(geo, mat, transforms, dummy, parent);
           continue;
         }
 
         const bakedGeos = group.map((m) => {
-          const cloned = cloneBakedGeometry(m);
+          const cloned = m.geometry.clone();
+          cloned.applyMatrix4(m.matrixWorld);
           return cloned.index ? cloned.toNonIndexed() : cloned;
         });
 
@@ -725,19 +555,20 @@ export function buildInstancedPolyModel(
         for (const g of normalizedGeos) g.dispose();
 
         if (merged) {
-          merged.computeBoundingBox();
           merged.computeBoundingSphere();
           buildStaticInstancedMesh(merged, mat, transforms, dummy, parent);
         } else {
           for (const m of group) {
-            const geo = cloneBakedGeometry(m);
+            const geo = m.geometry.clone();
+            geo.applyMatrix4(m.matrixWorld);
             buildStaticInstancedMesh(geo, mat, transforms, dummy, parent);
           }
         }
       }
 
       for (const mesh of multiMatMeshes) {
-        const geo = cloneBakedGeometry(mesh);
+        const geo = mesh.geometry.clone();
+        geo.applyMatrix4(mesh.matrixWorld);
         buildStaticInstancedMesh(geo, mesh.material, transforms, dummy, parent);
       }
     })

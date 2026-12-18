@@ -650,12 +650,6 @@ export class DownhillWorld {
     tapeInst.count = pIdx;
     postInst.instanceMatrix.needsUpdate = true;
     tapeInst.instanceMatrix.needsUpdate = true;
-    for (const inst of [postInst, tapeInst]) {
-      inst.computeBoundingSphere();
-      inst.frustumCulled = true;
-      inst.matrixAutoUpdate = false;
-      inst.updateMatrix();
-    }
     this.group.add(postInst, tapeInst);
   }
 

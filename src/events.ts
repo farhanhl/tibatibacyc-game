@@ -34,27 +34,13 @@ interface PotholeSlot {
   puddleMat: THREE.MeshBasicMaterial;
 }
 
-interface ParticleSlot {
-  active: boolean;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  rx: number;
-  ry: number;
+interface Particle {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
   life: number;
   maxLife: number;
   spin: number;
   gravity: number;
-}
-
-interface ParticlePool {
-  inst: THREE.InstancedMesh;
-  slots: ParticleSlot[];
-  cursor: number;
-  hadActive: boolean;
 }
 
 export interface StreetEventCallbacks {
@@ -70,13 +56,8 @@ export class StreetEvents {
   private readonly photographers: PhotographerSlot[] = [];
   private readonly cats: CatSlot[] = [];
   private readonly potholes: PotholeSlot[] = [];
+  private readonly particles: Particle[] = [];
   private readonly particleGroup = new THREE.Group();
-  private readonly particleDummy = new THREE.Object3D();
-  private readonly confettiRedPool: ParticlePool;
-  private readonly confettiWhitePool: ParticlePool;
-  private readonly splashPool: ParticlePool;
-  private readonly smokePool: ParticlePool;
-  private readonly particlePools: ParticlePool[];
   private readonly polyActors: Array<{
     group: THREE.Object3D;
     mixer: THREE.AnimationMixer;
@@ -102,95 +83,16 @@ export class StreetEvents {
   private readonly splashMat = new THREE.MeshBasicMaterial({ color: 0xbfdbfe, transparent: true, opacity: 0.8 });
   private readonly smokeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.6 });
 
-  private trackAttached = false;
-
-  constructor(particleParent: THREE.Object3D) {
-    this.confettiRedPool = this.createPool(this.confettiGeo, this.redMat, 80);
-    this.confettiWhitePool = this.createPool(this.confettiGeo, this.whiteMat, 80);
-    this.splashPool = this.createPool(this.dropGeo, this.splashMat, 64);
-    this.smokePool = this.createPool(this.puffGeo, this.smokeMat, 80);
-    this.particlePools = [this.confettiRedPool, this.confettiWhitePool, this.splashPool, this.smokePool];
-    particleParent.add(this.particleGroup);
-  }
-
-  attachTrack(
+  constructor(
     scene: THREE.Object3D,
     track: CityTrack,
-    isClearOfShortcuts: (x: number, z: number, extra: number) => boolean
-  ): void {
-    if (this.trackAttached) return;
-    this.trackAttached = true;
+    isClearOfShortcuts: (x: number, z: number, extra: number) => boolean,
+    particleParent: THREE.Object3D = scene
+  ) {
+    particleParent.add(this.particleGroup);
     this.buildPhotographers(scene, track, isClearOfShortcuts);
     this.buildCats(scene, track);
     this.buildPotholes(scene, track);
-    this.setWeather(this.isWet ? 'gerimis' : 'cerah');
-  }
-
-  private createPool(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number): ParticlePool {
-    const inst = new THREE.InstancedMesh(geo, mat, capacity);
-    inst.frustumCulled = false;
-    inst.count = 0;
-    this.particleGroup.add(inst);
-    const slots: ParticleSlot[] = [];
-    for (let i = 0; i < capacity; i++) {
-      slots.push({
-        active: false,
-        x: 0,
-        y: 0,
-        z: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        rx: 0,
-        ry: 0,
-        life: 0,
-        maxLife: 1,
-        spin: 0,
-        gravity: 0,
-      });
-    }
-    return { inst, slots, cursor: 0, hadActive: false };
-  }
-
-  private spawnSlot(
-    pool: ParticlePool,
-    x: number,
-    y: number,
-    z: number,
-    vx: number,
-    vy: number,
-    vz: number,
-    maxLife: number,
-    spin: number,
-    gravity: number
-  ): void {
-    const len = pool.slots.length;
-    let chosen: ParticleSlot | null = null;
-    for (let i = 0; i < len; i++) {
-      const idx = (pool.cursor + i) % len;
-      if (!pool.slots[idx].active) {
-        chosen = pool.slots[idx];
-        pool.cursor = (idx + 1) % len;
-        break;
-      }
-    }
-    if (!chosen) {
-      chosen = pool.slots[pool.cursor];
-      pool.cursor = (pool.cursor + 1) % len;
-    }
-    chosen.active = true;
-    chosen.x = x;
-    chosen.y = y;
-    chosen.z = z;
-    chosen.vx = vx;
-    chosen.vy = vy;
-    chosen.vz = vz;
-    chosen.rx = 0;
-    chosen.ry = 0;
-    chosen.life = 0;
-    chosen.maxLife = maxLife;
-    chosen.spin = spin;
-    chosen.gravity = gravity;
   }
 
   private buildPhotographers(
@@ -355,68 +257,69 @@ export class StreetEvents {
   }
 
   clearParticles(): void {
-    for (const pool of this.particlePools) {
-      for (const s of pool.slots) {
-        s.active = false;
-      }
-      pool.inst.count = 0;
-      pool.inst.instanceMatrix.needsUpdate = true;
-      pool.hadActive = false;
+    for (const pt of this.particles) {
+      this.particleGroup.remove(pt.mesh);
     }
+    this.particles.length = 0;
   }
 
   spawnConfetti(origin: THREE.Vector3): void {
     for (let i = 0; i < 110; i++) {
-      const pool = i % 2 === 0 ? this.confettiRedPool : this.confettiWhitePool;
-      const angle = Math.random() * Math.PI * 2;
-      const spd = 2.5 + Math.random() * 5.5;
-      this.spawnSlot(
-        pool,
+      const mesh = new THREE.Mesh(this.confettiGeo, i % 2 === 0 ? this.redMat : this.whiteMat);
+      mesh.position.set(
         origin.x + (Math.random() - 0.5) * 2.5,
         origin.y + 1.4 + Math.random() * 1.0,
-        origin.z + (Math.random() - 0.5) * 2.5,
-        Math.cos(angle) * spd,
-        5.5 + Math.random() * 6.5,
-        Math.sin(angle) * spd,
-        2.6 + Math.random() * 1.2,
-        (Math.random() - 0.5) * 14,
-        8.5
+        origin.z + (Math.random() - 0.5) * 2.5
       );
+      this.particleGroup.add(mesh);
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 2.5 + Math.random() * 5.5;
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(angle) * spd, 5.5 + Math.random() * 6.5, Math.sin(angle) * spd),
+        life: 0,
+        maxLife: 2.6 + Math.random() * 1.2,
+        spin: (Math.random() - 0.5) * 14,
+        gravity: 8.5,
+      });
     }
   }
 
   spawnSplash(origin: THREE.Vector3): void {
     for (let i = 0; i < 20; i++) {
+      const mesh = new THREE.Mesh(this.dropGeo, this.splashMat);
+      mesh.position.set(origin.x, origin.y + 0.15, origin.z);
+      this.particleGroup.add(mesh);
       const angle = Math.random() * Math.PI * 2;
       const spd = 1.4 + Math.random() * 2.8;
-      this.spawnSlot(
-        this.splashPool,
-        origin.x,
-        origin.y + 0.15,
-        origin.z,
-        Math.cos(angle) * spd,
-        2.8 + Math.random() * 2.8,
-        Math.sin(angle) * spd,
-        0.55 + Math.random() * 0.25,
-        0,
-        14.0
-      );
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(angle) * spd, 2.8 + Math.random() * 2.8, Math.sin(angle) * spd),
+        life: 0,
+        maxLife: 0.55 + Math.random() * 0.25,
+        spin: 0,
+        gravity: 14.0,
+      });
     }
   }
 
   spawnSkidPuff(origin: THREE.Vector3): void {
-    this.spawnSlot(
-      this.smokePool,
+    if (this.particles.length > 160) return;
+    const mesh = new THREE.Mesh(this.puffGeo, this.smokeMat);
+    mesh.position.set(
       origin.x + (Math.random() - 0.5) * 0.3,
       origin.y + 0.16,
-      origin.z + (Math.random() - 0.5) * 0.3,
-      (Math.random() - 0.5) * 0.8,
-      0.8 + Math.random() * 0.7,
-      (Math.random() - 0.5) * 0.8,
-      0.42,
-      0,
-      -0.5
+      origin.z + (Math.random() - 0.5) * 0.3
     );
+    this.particleGroup.add(mesh);
+    this.particles.push({
+      mesh,
+      vel: new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.8 + Math.random() * 0.7, (Math.random() - 0.5) * 0.8),
+      life: 0,
+      maxLife: 0.42,
+      spin: 0,
+      gravity: -0.5,
+    });
   }
 
   update(
@@ -557,36 +460,20 @@ export class StreetEvents {
   }
 
   updateParticles(dt: number): void {
-    const dummy = this.particleDummy;
-    for (const pool of this.particlePools) {
-      let activeCount = 0;
-      const slots = pool.slots;
-      for (let i = 0; i < slots.length; i++) {
-        const s = slots[i];
-        if (!s.active) continue;
-        s.life += dt;
-        if (s.life >= s.maxLife) {
-          s.active = false;
-          continue;
-        }
-        s.vy -= s.gravity * dt;
-        s.x += s.vx * dt;
-        s.y += s.vy * dt;
-        s.z += s.vz * dt;
-        if (s.spin !== 0) {
-          s.rx += s.spin * dt;
-          s.ry += s.spin * 0.7 * dt;
-        }
-        dummy.position.set(s.x, s.y, s.z);
-        dummy.rotation.set(s.rx, s.ry, 0);
-        dummy.updateMatrix();
-        pool.inst.setMatrixAt(activeCount++, dummy.matrix);
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life += dt;
+      if (pt.life >= pt.maxLife) {
+        this.particleGroup.remove(pt.mesh);
+        this.particles.splice(i, 1);
+        continue;
       }
-      pool.inst.count = activeCount;
-      if (activeCount > 0 || pool.hadActive) {
-        pool.inst.instanceMatrix.needsUpdate = true;
+      pt.vel.y -= pt.gravity * dt;
+      pt.mesh.position.addScaledVector(pt.vel, dt);
+      if (pt.spin !== 0) {
+        pt.mesh.rotation.x += pt.spin * dt;
+        pt.mesh.rotation.y += pt.spin * 0.7 * dt;
       }
-      pool.hadActive = activeCount > 0;
     }
   }
 }
