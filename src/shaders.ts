@@ -95,6 +95,7 @@ export function createRoadMaterial(trackLength: number): THREE.ShaderMaterial {
       uSunColor: { value: new THREE.Color('#fff4d6') },
       uSunDir: { value: new THREE.Vector3(-0.58, 0.28, -0.76).normalize() },
       uWetness: { value: 0.0 },
+      uNight: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -113,6 +114,7 @@ export function createRoadMaterial(trackLength: number): THREE.ShaderMaterial {
       uniform vec3 uSunColor;
       uniform vec3 uSunDir;
       uniform float uWetness;
+      uniform float uNight;
       varying vec2 vUv;
       varying vec3 vNormal;
       varying vec3 vWorldPos;
@@ -165,6 +167,7 @@ export function createRoadMaterial(trackLength: number): THREE.ShaderMaterial {
           col = mix(col, vec3(0.55, 0.64, 0.74), puddle * fres * 0.35 * uWetness);
         }
 
+        col *= mix(vec3(1.0), vec3(0.36, 0.42, 0.54), uNight);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -176,6 +179,8 @@ export function createSidewalkMaterial(): THREE.ShaderMaterial {
     side: THREE.DoubleSide,
     uniforms: {
       uSunColor: { value: new THREE.Color('#fff4d6') },
+      uNight: { value: 0.0 },
+      uEvening: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -186,6 +191,8 @@ export function createSidewalkMaterial(): THREE.ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uSunColor;
+      uniform float uNight;
+      uniform float uEvening;
       varying vec2 vUv;
 
       void main() {
@@ -207,6 +214,9 @@ export function createSidewalkMaterial(): THREE.ShaderMaterial {
         }
 
         vec3 col = paving * mix(vec3(1.0), uSunColor, 0.12);
+        vec3 lightTint = mix(vec3(1.0), vec3(0.86, 0.72, 0.60), uEvening);
+        lightTint = mix(lightTint, vec3(0.24, 0.30, 0.42), uNight);
+        col *= lightTint;
         gl_FragColor = vec4(col, 1.0);
       }
     `,

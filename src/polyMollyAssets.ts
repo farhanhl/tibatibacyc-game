@@ -99,6 +99,7 @@ export const POLY_UTILITIES = {
   sodaCup: 'utilities/soda-cup.glb',
   speedBump: 'utilities/speed-bump.glb',
   streetBench: 'utilities/street-bench.glb',
+  streetLamp: 'utilities/street-lamp.glb',
   trafficCone: 'utilities/traffic-cone.glb',
   trafficLight: 'utilities/traffic-light.glb',
   triangleSignBoardWarning: 'utilities/triangle-sign-board-warning.glb',
@@ -183,6 +184,44 @@ function normalizeMaterialForNoEnvMap(mat: THREE.Material): void {
   }
 }
 
+const polyWindowGlowMats = new Set<THREE.MeshStandardMaterial>();
+const polyLampGlowMats = new Set<THREE.MeshStandardMaterial>();
+let polyNightActive = false;
+let polyEveningActive = false;
+
+function applyPolyWindowGlow(mat: THREE.MeshStandardMaterial): void {
+  if (polyNightActive) {
+    mat.emissive.setHex(0xffc96b);
+    mat.emissiveIntensity = 0.72;
+  } else if (polyEveningActive) {
+    mat.emissive.setHex(0xffb85c);
+    mat.emissiveIntensity = 0.28;
+  } else {
+    mat.emissive.setHex(0x000000);
+    mat.emissiveIntensity = 0;
+  }
+}
+
+function applyPolyLampGlow(mat: THREE.MeshStandardMaterial): void {
+  if (polyNightActive) {
+    mat.emissive.setHex(0xffe49e);
+    mat.emissiveIntensity = 2.1;
+  } else if (polyEveningActive) {
+    mat.emissive.setHex(0xffca7a);
+    mat.emissiveIntensity = 0.7;
+  } else {
+    mat.emissive.setHex(0x000000);
+    mat.emissiveIntensity = 0;
+  }
+}
+
+export function setPolyNightMode(isNight: boolean, isEvening = false): void {
+  polyNightActive = isNight;
+  polyEveningActive = !isNight && isEvening;
+  for (const mat of polyWindowGlowMats) applyPolyWindowGlow(mat);
+  for (const mat of polyLampGlowMats) applyPolyLampGlow(mat);
+}
+
 export function loadPolyAsset(relPath: string): Promise<PolyAssetTemplate> {
   const existing = templateCache.get(relPath);
   if (existing) return existing;
@@ -208,6 +247,26 @@ export function loadPolyAsset(relPath: string): Promise<PolyAssetTemplate> {
                 if (obj instanceof THREE.Mesh) {
                   if (/^col_/i.test(obj.name)) {
                     obj.visible = false;
+                  }
+                  if (!Array.isArray(obj.material) && obj.material instanceof THREE.MeshStandardMaterial) {
+                    const isLampMesh =
+                      (relPath === POLY_UTILITIES.streetLamp && /^heads$/i.test(obj.name)) ||
+                      (relPath.startsWith('buildings/') && /^(lamp|lamps|lantern|lanterns)$/i.test(obj.name));
+                    const isWindowMesh =
+                      relPath.startsWith('buildings/') &&
+                      (/^(pm_glass|window)$/i.test(obj.material.name) ||
+                        /^(windows|windows_2|panes)$/i.test(obj.name));
+                    if (isLampMesh) {
+                      const glowMat = obj.material.clone();
+                      obj.material = glowMat;
+                      polyLampGlowMats.add(glowMat);
+                      applyPolyLampGlow(glowMat);
+                    } else if (isWindowMesh) {
+                      const winMat = obj.material.clone();
+                      obj.material = winMat;
+                      polyWindowGlowMats.add(winMat);
+                      applyPolyWindowGlow(winMat);
+                    }
                   }
                   if (Array.isArray(obj.material)) {
                     obj.material.forEach(normalizeMaterialForNoEnvMap);

@@ -62,6 +62,7 @@ import {
   CYCLIST_CATALOG,
   DOWNHILL_POLY_ASSET_PATHS,
   preloadPolyAssets,
+  setPolyNightMode,
 } from './polyMollyAssets';
 import { createInitialRacers, RaceCallbacks, RaceSimulation } from './race';
 import { CityTrack } from './track';
@@ -1672,7 +1673,12 @@ function main(): void {
       bloomPass
     );
     const isNight = timeOfDay === 'malam';
+    const isEvening = timeOfDay === 'sore';
     setVehicleNightMode(isNight);
+    setPolyNightMode(isNight, isEvening);
+    track.roadMat.uniforms.uNight.value = isNight ? 1.0 : 0.0;
+    track.sidewalkMat.uniforms.uNight.value = isNight ? 1.0 : 0.0;
+    track.sidewalkMat.uniforms.uEvening.value = isEvening ? 1.0 : 0.0;
     city.setTimeOfDay(timeOfDay);
     freeRoamWorld?.setTimeOfDay(timeOfDay);
     cyclistMeshes.forEach((m) => m.setHeadlightActive(isNight));

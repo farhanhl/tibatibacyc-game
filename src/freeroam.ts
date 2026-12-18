@@ -597,7 +597,10 @@ function makeTJunctionTexture(): THREE.CanvasTexture {
 
 function makeWorldSidewalkMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: {},
+    uniforms: {
+      uNight: { value: 0.0 },
+      uEvening: { value: 0.0 },
+    },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
@@ -615,6 +618,8 @@ function makeWorldSidewalkMaterial(): THREE.ShaderMaterial {
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform float uNight;
+      uniform float uEvening;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       void main() {
@@ -630,6 +635,9 @@ function makeWorldSidewalkMaterial(): THREE.ShaderMaterial {
           ? atan(vWorldPos.z + 280.0, vWorldPos.x) * 44.0
           : (vWorldPos.x + vWorldPos.z);
 
+        vec3 lightTint = mix(vec3(1.0), vec3(0.86, 0.72, 0.60), uEvening);
+        lightTint = mix(lightTint, vec3(0.24, 0.30, 0.42), uNight);
+
         if (n.y > 0.65) {
           vec3 col = vec3(0.66, 0.63, 0.58);
 
@@ -637,11 +645,11 @@ function makeWorldSidewalkMaterial(): THREE.ShaderMaterial {
             float kanstin = step(0.5, fract(coord * 0.45));
             col = mix(vec3(0.14, 0.16, 0.20), vec3(0.92, 0.94, 0.96), kanstin);
           }
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(col * lightTint, 1.0);
         } else {
           float stripe = step(0.5, fract(coord * 0.45));
           vec3 curb = mix(vec3(0.14, 0.16, 0.20), vec3(0.92, 0.94, 0.96), stripe);
-          gl_FragColor = vec4(curb * 0.88, 1.0);
+          gl_FragColor = vec4(curb * 0.88 * lightTint, 1.0);
         }
       }
     `,
@@ -804,7 +812,9 @@ export class FreeRoamWorld {
   private readonly shopFronts: Array<{ x: number; z: number; fx: number; fz: number }> = [];
   private readonly sidewalkBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
   private readonly shopGlassMats: THREE.MeshStandardMaterial[] = [];
-  private lampHeadMat: THREE.MeshBasicMaterial | null = null;
+  private sidewalkMat: THREE.ShaderMaterial | null = null;
+  private lampLensMat: THREE.MeshBasicMaterial | null = null;
+  private lampLensInst: THREE.InstancedMesh | null = null;
   private lampPoolMat: THREE.MeshBasicMaterial | null = null;
   private lampPoolsInst: THREE.InstancedMesh | null = null;
   private readonly smokePuffs: Array<{
@@ -912,6 +922,7 @@ export class FreeRoamWorld {
     });
 
     const sidewalkMat = makeWorldSidewalkMaterial();
+    this.sidewalkMat = sidewalkMat;
 
     // Core Infrastructure
     this.buildRoadGrid(baseRoadTex, plazaMat, sidewalkMat, conblockMat);
@@ -5789,53 +5800,78 @@ export class FreeRoamWorld {
   }
 
   private buildPolesAndWires(): void {
-    const poleGeo = new THREE.CylinderGeometry(0.13, 0.19, 8.6, 6);
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.85 });
-    const headGeo = new THREE.BoxGeometry(0.95, 0.24, 0.45);
-    this.lampHeadMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe });
-    const poolGeo = new THREE.CircleGeometry(6.8, 12);
+    const cv = document.createElement('canvas');
+    cv.width = 64;
+    cv.height = 64;
+    const ctx = cv.getContext('2d')!;
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+    grad.addColorStop(0.0, 'rgba(255,244,205,0.95)');
+    grad.addColorStop(0.45, 'rgba(255,220,145,0.45)');
+    grad.addColorStop(1.0, 'rgba(255,210,120,0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    const poolTex = new THREE.CanvasTexture(cv);
+    poolTex.needsUpdate = true;
+
+    const lensGeo = new THREE.BoxGeometry(0.28, 0.06, 0.56);
+    this.lampLensMat = new THREE.MeshBasicMaterial({ color: 0xfff0be });
+    const poolGeo = new THREE.PlaneGeometry(12, 12);
     poolGeo.rotateX(-Math.PI / 2);
     this.lampPoolMat = new THREE.MeshBasicMaterial({
-      color: 0xffd28a,
+      color: 0xffdf9e,
+      map: poolTex,
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.34,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
 
-    const positions: Array<[number, number]> = [];
+    const placements: Array<{ x: number; z: number; inX: number; inZ: number }> = [];
     for (let p = -240; p <= 240; p += 60) {
       if (Math.abs(p) < 20) continue;
-      positions.push([p, 11.5], [p, -11.5], [11.5, p], [-11.5, p], [p, 271.5]);
+      placements.push(
+        { x: p, z: 10.2, inX: 0, inZ: -1 },
+        { x: p, z: -10.2, inX: 0, inZ: 1 },
+        { x: 10.2, z: p, inX: -1, inZ: 0 },
+        { x: -10.2, z: p, inX: 1, inZ: 0 },
+        { x: p, z: 270.2, inX: 0, inZ: -1 }
+      );
     }
 
-    const inst = new THREE.InstancedMesh(poleGeo, poleMat, positions.length);
-    const headsInst = new THREE.InstancedMesh(headGeo, this.lampHeadMat, positions.length);
-    this.lampPoolsInst = new THREE.InstancedMesh(poolGeo, this.lampPoolMat, positions.length);
-    inst.frustumCulled = false;
-    headsInst.frustumCulled = false;
+    const streetLampTransforms: PolyInstanceTransform[] = [];
+    this.lampLensInst = new THREE.InstancedMesh(lensGeo, this.lampLensMat, placements.length);
+    this.lampPoolsInst = new THREE.InstancedMesh(poolGeo, this.lampPoolMat, placements.length);
+    this.lampLensInst.frustumCulled = false;
     this.lampPoolsInst.frustumCulled = false;
+    this.lampLensInst.visible = false;
     this.lampPoolsInst.visible = false;
 
-    positions.forEach(([x, z], idx) => {
-      this.dummy.position.set(x, 4.0, z);
-      this.dummy.rotation.set(0, 0, 0);
+    const scale = 0.96;
+    placements.forEach(({ x, z, inX, inZ }, idx) => {
+      const rotY = Math.atan2(inX, inZ);
+      streetLampTransforms.push({
+        x: x + inX * 0.915 * scale,
+        y: 0.02,
+        z: z + inZ * 0.915 * scale,
+        rotY,
+        scale,
+      });
+
+      this.dummy.position.set(x + inX * 1.70 * scale, 0.02 + 7.82 * scale, z + inZ * 1.70 * scale);
+      this.dummy.rotation.set(0, rotY, 0);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
-      inst.setMatrixAt(idx, this.dummy.matrix);
+      this.lampLensInst!.setMatrixAt(idx, this.dummy.matrix);
 
-      this.dummy.position.set(x, 8.25, z);
-      this.dummy.updateMatrix();
-      headsInst.setMatrixAt(idx, this.dummy.matrix);
-
-      this.dummy.position.set(x, 0.08, z);
+      this.dummy.position.set(x + inX * 2.15 * scale, 0.08, z + inZ * 2.15 * scale);
+      this.dummy.rotation.set(0, 0, 0);
       this.dummy.updateMatrix();
       this.lampPoolsInst!.setMatrixAt(idx, this.dummy.matrix);
     });
-    inst.instanceMatrix.needsUpdate = true;
-    headsInst.instanceMatrix.needsUpdate = true;
+    this.lampLensInst.instanceMatrix.needsUpdate = true;
     this.lampPoolsInst.instanceMatrix.needsUpdate = true;
-    this.group.add(inst, headsInst, this.lampPoolsInst);
+    buildInstancedPolyModel(POLY_UTILITIES.streetLamp, streetLampTransforms, this.group);
+    this.group.add(this.lampLensInst, this.lampPoolsInst);
   }
 
   private buildSegments(): void {
@@ -6197,14 +6233,21 @@ export class FreeRoamWorld {
     const isNight = tod === 'malam';
     this.isNightMode = isNight;
     const isEvening = tod === 'sore';
+    if (this.sidewalkMat) {
+      this.sidewalkMat.uniforms.uNight.value = isNight ? 1.0 : 0.0;
+      this.sidewalkMat.uniforms.uEvening.value = isEvening ? 1.0 : 0.0;
+    }
     if (this.lampPoolsInst) {
       this.lampPoolsInst.visible = isNight || isEvening;
     }
     if (this.lampPoolMat) {
       this.lampPoolMat.opacity = isNight ? 0.34 : 0.10;
     }
-    if (this.lampHeadMat) {
-      this.lampHeadMat.color.setHex(isNight ? 0xffe4a0 : isEvening ? 0xffd199 : 0xdbeafe);
+    if (this.lampLensInst) {
+      this.lampLensInst.visible = isNight || isEvening;
+    }
+    if (this.lampLensMat) {
+      this.lampLensMat.color.setHex(isNight ? 0xfff0be : 0xffd199);
     }
     for (const gm of this.shopGlassMats) {
       gm.emissiveIntensity = isNight ? 1.05 : isEvening ? 0.65 : 0.32;

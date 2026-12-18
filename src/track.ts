@@ -28,6 +28,7 @@ export class CityTrack {
   readonly minimapPoints: Array<[number, number]> = [];
   readonly boostMat: THREE.ShaderMaterial;
   readonly roadMat: THREE.ShaderMaterial;
+  readonly sidewalkMat: THREE.ShaderMaterial;
   private readonly shortcutClearPts: THREE.Vector3[] = [];
 
   private readonly minX: number;
@@ -55,6 +56,7 @@ export class CityTrack {
     this.length = this.curve.getLength();
     this.boostMat = createBoostPadMaterial();
     this.roadMat = createRoadMaterial(this.length);
+    this.sidewalkMat = createSidewalkMaterial();
 
     let peakY = -Infinity;
     let peakS = this.length * 0.36;
@@ -354,7 +356,7 @@ export class CityTrack {
     walkGeo.setAttribute('uv', new THREE.Float32BufferAttribute(walkUvs, 2));
     walkGeo.setIndex(walkIndices);
     walkGeo.computeVertexNormals();
-    scene.add(new THREE.Mesh(walkGeo, createSidewalkMaterial()));
+    scene.add(new THREE.Mesh(walkGeo, this.sidewalkMat));
 
     const parapetGeo = new THREE.BufferGeometry();
     parapetGeo.setAttribute('position', new THREE.Float32BufferAttribute(parapetVerts, 3));

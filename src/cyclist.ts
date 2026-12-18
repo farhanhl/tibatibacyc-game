@@ -92,8 +92,8 @@ function makeBeamAlphaTexture(): THREE.CanvasTexture {
   return tex;
 }
 const BEAM_ALPHA_TEX = makeBeamAlphaTexture();
-const BEAM_GEO = new THREE.ConeGeometry(1.15, 7.5, 14, 1, true);
-BEAM_GEO.translate(0, -3.75, 0);
+const BEAM_GEO = new THREE.ConeGeometry(0.38, 3.0, 10, 1, true);
+BEAM_GEO.translate(0, -1.5, 0);
 BEAM_GEO.rotateX(-Math.PI / 2);
 const DEEP_RIM_GEO = new THREE.TorusGeometry(0.34, 0.052, 8, 22);
 DEEP_RIM_GEO.rotateY(Math.PI / 2);
@@ -773,14 +773,14 @@ export class CyclistMesh {
         color: 0xfff3c4,
         alphaMap: BEAM_ALPHA_TEX,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.07,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         side: THREE.FrontSide,
       })
     );
-    this.headlightBeam.position.set(0, 0.98, 0.12);
-    this.headlightBeam.rotation.x = 0.14;
+    this.headlightBeam.position.set(0, 0.88, 0.28);
+    this.headlightBeam.rotation.x = 0.26;
     this.headlightBeam.visible = false;
     this.ownedMaterials.push(this.headlightBeam.material as THREE.Material);
     this.frontForkPivot.add(headL, this.headlightBeam);

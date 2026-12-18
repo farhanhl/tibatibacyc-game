@@ -319,17 +319,10 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   buildInstancedPolyModel(POLY_BUILDINGS.pitGarage2, racePitGarage2, scene);
   buildInstancedPolyModel(POLY_BUILDINGS.pitGarage, racePitGarage1, scene);
 
-  // 4. Streetlamps (Daytime metallic poles along curb + night emissive/light pools)
+  // 4. Streetlamps (PolyMolly street-lamp.glb along curb + night lens & light pools)
   const lampCount = 96;
-  const poleGeo = new THREE.CylinderGeometry(0.11, 0.15, 7.0, 6);
-  const headGeo = new THREE.BoxGeometry(0.85, 0.22, 0.4);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x647080, roughness: 0.45, metalness: 0.4 });
-  const headMat = new THREE.MeshStandardMaterial({
-    color: 0xdfe6ee,
-    roughness: 0.3,
-    emissive: new THREE.Color(0xffe4a0),
-    emissiveIntensity: 0,
-  });
+  const lampLensGeo = new THREE.BoxGeometry(0.26, 0.06, 0.54);
+  const lampLensMat = new THREE.MeshBasicMaterial({ color: 0xfff0be });
   const lampPoolGeo = new THREE.PlaneGeometry(11, 11);
   lampPoolGeo.rotateX(-Math.PI / 2);
   const lampPoolMat = new THREE.MeshBasicMaterial({
@@ -341,14 +334,15 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     blending: THREE.AdditiveBlending,
   });
 
-  const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, lampCount);
-  const headInst = new THREE.InstancedMesh(headGeo, headMat, lampCount);
+  const lampTransforms: PolyInstanceTransform[] = [];
+  const lampLensInst = new THREE.InstancedMesh(lampLensGeo, lampLensMat, lampCount);
   const lampPoolInst = new THREE.InstancedMesh(lampPoolGeo, lampPoolMat, lampCount);
-  poleInst.frustumCulled = false;
-  headInst.frustumCulled = false;
+  lampLensInst.frustumCulled = false;
   lampPoolInst.frustumCulled = false;
+  lampLensInst.visible = false;
   lampPoolInst.visible = false;
 
+  const lampScale = 0.92;
   let lIdx = 0;
   for (let i = 0; i < 48 && lIdx < lampCount; i++) {
     const s = (i / 48) * track.length;
@@ -361,38 +355,46 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
       if (side === 1 && !track.isClearOfShortcuts(lx, lz, 4.5)) continue;
       const ly = sample.pos.y;
       const baseLift = onFlyover ? 0.9 : -0.1;
+      const baseY = ly + baseLift;
+      const inX = -sample.right.x * side;
+      const inZ = -sample.right.z * side;
+      const rotY = Math.atan2(inX, inZ);
 
-      dummy.position.set(lx, ly + 3.5 + baseLift, lz);
-      dummy.rotation.set(0, Math.atan2(sample.tangent.x, sample.tangent.z), 0);
+      lampTransforms.push({
+        x: lx + inX * 0.915 * lampScale,
+        y: baseY,
+        z: lz + inZ * 0.915 * lampScale,
+        rotY,
+        scale: lampScale,
+      });
+
+      dummy.position.set(
+        lx + inX * 1.70 * lampScale,
+        baseY + 7.82 * lampScale,
+        lz + inZ * 1.70 * lampScale
+      );
+      dummy.rotation.set(0, rotY, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      poleInst.setMatrixAt(lIdx, dummy.matrix);
+      lampLensInst.setMatrixAt(lIdx, dummy.matrix);
 
       dummy.position.set(
-        lx - sample.right.x * side * 0.42,
-        ly + 7.0 + baseLift,
-        lz - sample.right.z * side * 0.42
-      );
-      dummy.updateMatrix();
-      headInst.setMatrixAt(lIdx, dummy.matrix);
-
-      dummy.position.set(
-        lx - sample.right.x * side * 1.4,
+        lx + inX * 2.15 * lampScale,
         ly + (onFlyover ? 0.96 : 0.06),
-        lz - sample.right.z * side * 1.4
+        lz + inZ * 2.15 * lampScale
       );
+      dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
       lampPoolInst.setMatrixAt(lIdx, dummy.matrix);
       lIdx++;
     }
   }
-  poleInst.count = lIdx;
-  headInst.count = lIdx;
+  lampLensInst.count = lIdx;
   lampPoolInst.count = lIdx;
-  poleInst.instanceMatrix.needsUpdate = true;
-  headInst.instanceMatrix.needsUpdate = true;
+  lampLensInst.instanceMatrix.needsUpdate = true;
   lampPoolInst.instanceMatrix.needsUpdate = true;
-  scene.add(poleInst, headInst, lampPoolInst);
+  buildInstancedPolyModel(POLY_UTILITIES.streetLamp, lampTransforms, scene);
+  scene.add(lampLensInst, lampPoolInst);
 
   // 5. Lush PolyMolly Tropical Boulevard Trees + Tree Contact Shadows
   const treeCount = 86;
@@ -511,6 +513,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   const flagCount = 24;
   const fPoleGeo = new THREE.CylinderGeometry(0.05, 0.06, 4.6, 5);
   const fHalfGeo = new THREE.BoxGeometry(0.06, 0.48, 1.15);
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x647080, roughness: 0.45, metalness: 0.4 });
   const fPoleInst = new THREE.InstancedMesh(fPoleGeo, poleMat, flagCount);
   const fRedInst = new THREE.InstancedMesh(
     fHalfGeo,
@@ -569,8 +572,8 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     setTimeOfDay: (tod: TimeOfDay) => {
       const isNight = tod === 'malam';
       const isEvening = tod === 'sore';
-      headMat.emissiveIntensity = isNight ? 1.6 : isEvening ? 0.55 : 0;
-      headMat.color.setHex(isNight ? 0xffe8b0 : isEvening ? 0xffd59e : 0xdfe6ee);
+      lampLensInst.visible = isNight || isEvening;
+      lampLensMat.color.setHex(isNight ? 0xfff0be : 0xffd199);
       lampPoolInst.visible = isNight || isEvening;
       lampPoolMat.opacity = isNight ? 0.30 : 0.10;
     },
