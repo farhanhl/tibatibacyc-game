@@ -118,10 +118,10 @@ export function buildCoffeeShops(scene: THREE.Object3D, track: CityTrack): ShopF
   const bikeMat = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.4, metalness: 0.5 });
 
   // Cache sign textures per brand
-  const signMaterials: Record<CoffeeBrand, THREE.MeshBasicMaterial> = {
-    tuku: new THREE.MeshBasicMaterial({ map: createShopSignTexture(BRANDS.tuku) }),
-    mattea: new THREE.MeshBasicMaterial({ map: createShopSignTexture(BRANDS.mattea) }),
-    kopitagram: new THREE.MeshBasicMaterial({ map: createShopSignTexture(BRANDS.kopitagram) }),
+  const signMaterials: Record<CoffeeBrand, THREE.MeshStandardMaterial> = {
+    tuku: new THREE.MeshStandardMaterial({ map: createShopSignTexture(BRANDS.tuku), roughness: 0.78, metalness: 0.04 }),
+    mattea: new THREE.MeshStandardMaterial({ map: createShopSignTexture(BRANDS.mattea), roughness: 0.78, metalness: 0.04 }),
+    kopitagram: new THREE.MeshStandardMaterial({ map: createShopSignTexture(BRANDS.kopitagram), roughness: 0.78, metalness: 0.04 }),
   };
 
   for (const p of placements) {

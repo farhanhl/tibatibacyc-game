@@ -713,6 +713,10 @@ function makeSignTexture(
   return tex;
 }
 
+function makeLitSignMat(map: THREE.Texture): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.78, metalness: 0.04 });
+}
+
 function makeRppjTexture(badge: string, main: string, next: string): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
   cv.width = 768;
@@ -838,7 +842,7 @@ export class FreeRoamWorld {
   private cfdGroup: THREE.Group | null = null;
   private readonly cfdMixers: THREE.AnimationMixer[] = [];
   private cfdAccum = 0;
-  private planetTempMat: THREE.MeshBasicMaterial | null = null;
+  private planetTempMat: THREE.MeshStandardMaterial | null = null;
   private readonly nightWarmMats: THREE.MeshStandardMaterial[] = [];
   private readonly polyActors: Array<{
     group: THREE.Object3D;
@@ -2142,18 +2146,18 @@ export class FreeRoamWorld {
     }
     const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.52, 6), darkMat);
     signPost.position.set(-3.6, 0.96, 1.3);
+    const jSignMat = makeLitSignMat(
+      makeSignTexture(
+        'WISATA KALIMALANG',
+        'SPEED BOAT · BANANA BOAT · KAPAL',
+        '#0c4a6e',
+        '#ffffff',
+        '#facc15'
+      )
+    );
     const jSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.2, 0.9),
-      new THREE.MeshBasicMaterial({
-        map: makeSignTexture(
-          'WISATA KALIMALANG',
-          'SPEED BOAT · BANANA BOAT · KAPAL',
-          '#0c4a6e',
-          '#ffffff',
-          '#facc15'
-        ),
-        side: THREE.DoubleSide,
-      })
+      new THREE.BoxGeometry(3.2, 0.9, 0.06),
+      [darkMat, darkMat, darkMat, darkMat, jSignMat, jSignMat]
     );
     jSign.position.set(-3.6, 2.15, 1.34);
     const buoy = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.08, 8, 14), orangeVestMat);
@@ -2589,9 +2593,9 @@ export class FreeRoamWorld {
         stGroup.add(col);
       }
     }
-    const stSignMat = new THREE.MeshBasicMaterial({
-      map: makeSignTexture('STASIUN LRT BEKASI BARAT', 'LRT JABODEBEK', '#111827', '#ffffff', '#c83e37'),
-    });
+    const stSignMat = makeLitSignMat(
+      makeSignTexture('STASIUN LRT BEKASI BARAT', 'LRT JABODEBEK', '#111827', '#ffffff', '#c83e37')
+    );
     const stSignN = new THREE.Mesh(new THREE.PlaneGeometry(24, 2.4), stSignMat);
     stSignN.position.set(0, 4.6, -7.3);
     stSignN.rotation.y = Math.PI;
@@ -2898,7 +2902,7 @@ export class FreeRoamWorld {
       entranceGlass.position.set(0, 2.2, d * 0.5 + 0.15);
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(w * 0.6, 5.4),
-        new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, signBg, signFg, signAcc) })
+        makeLitSignMat(makeSignTexture(title, sub, signBg, signFg, signAcc))
       );
       sign.position.set(0, h - 5.2, d * 0.5 + 0.35);
       grp.add(body, roofTrim, canopy, entranceGlass, sign);
@@ -3066,9 +3070,9 @@ export class FreeRoamWorld {
 
     const gapRed = new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.55 });
     const gapWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
-    const signMat = new THREE.MeshBasicMaterial({
-      map: makeSignTexture('GANG HARAPAN', 'JALAN TIKUS BEKASI', '#0b6e4f', '#ffffff', '#facc15'),
-    });
+    const signMat = makeLitSignMat(
+      makeSignTexture('GANG HARAPAN', 'JALAN TIKUS BEKASI', '#0b6e4f', '#ffffff', '#facc15')
+    );
 
     for (const [gx, lookX] of [
       [18, -1],
@@ -3136,9 +3140,9 @@ export class FreeRoamWorld {
       fascia.position.set(0, 4.6, 5.6);
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(11.5, 2.2),
-        new THREE.MeshBasicMaterial({
-          map: makeSignTexture('KOPDES MERAH PUTIH', 'KOPERASI DESA · SEMBAKO & UMKM', '#b91c1c', '#ffffff', '#facc15'),
-        })
+        makeLitSignMat(
+          makeSignTexture('KOPDES MERAH PUTIH', 'KOPERASI DESA · SEMBAKO & UMKM', '#b91c1c', '#ffffff', '#facc15')
+        )
       );
       sign.position.set(0, 6.9, 5.4);
       const door = new THREE.Mesh(
@@ -3191,9 +3195,9 @@ export class FreeRoamWorld {
       vent.position.set(0, 6.5, -1.5);
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(12.4, 2.3),
-        new THREE.MeshBasicMaterial({
-          map: makeSignTexture('DAPUR MBG', 'MAKAN BERGIZI GRATIS · SPPG BEKASI', '#1e3a8a', '#ffffff', '#22c55e'),
-        })
+        makeLitSignMat(
+          makeSignTexture('DAPUR MBG', 'MAKAN BERGIZI GRATIS · SPPG BEKASI', '#1e3a8a', '#ffffff', '#22c55e')
+        )
       );
       sign.position.set(0, 7.1, 5.6);
       const win = new THREE.Mesh(
@@ -3235,9 +3239,9 @@ export class FreeRoamWorld {
       trim.position.set(0, 6.9, 0);
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(18, 2.2),
-        new THREE.MeshBasicMaterial({
-          map: makeSignTexture('GT BEKASI BARAT', 'TOL JAKARTA - CIKAMPEK · E-TOLL', '#065f46', '#ffffff', '#facc15'),
-        })
+        makeLitSignMat(
+          makeSignTexture('GT BEKASI BARAT', 'TOL JAKARTA - CIKAMPEK · E-TOLL', '#065f46', '#ffffff', '#facc15')
+        )
       );
       sign.position.set(0, 6.2, 4.55);
       const signBack = sign.clone();
@@ -3377,24 +3381,24 @@ export class FreeRoamWorld {
       }
 
       // Bekasi Municipal Signage (North & South faces)
-      const mainSignMat = new THREE.MeshBasicMaterial({
-        map: makeSignTexture(
+      const mainSignMat = makeLitSignMat(
+        makeSignTexture(
           'JPO AHMAD YANI',
           'PEMERINTAH KOTA BEKASI · KOTA PATRIOT',
           '#0c2d57',
           '#ffffff',
           '#2dd4bf'
-        ),
-      });
-      const plaqueMat = new THREE.MeshBasicMaterial({
-        map: makeSignTexture(
+        )
+      );
+      const plaqueMat = makeLitSignMat(
+        makeSignTexture(
           'DISHUB KOTA BEKASI',
           'UTAMAKAN PENYEBERANG JALAN',
           '#0f3b6e',
           '#ffffff',
           '#facc15'
-        ),
-      });
+        )
+      );
       const signFrameGeo = new THREE.BoxGeometry(12.2, 1.28, 0.08);
       const signFaceGeo = new THREE.PlaneGeometry(11.8, 1.14);
       const plaqueFrameGeo = new THREE.BoxGeometry(4.3, 1.0, 0.08);
@@ -3542,9 +3546,9 @@ export class FreeRoamWorld {
       plinth.rotation.y = Math.PI * 0.25;
       const monSign = new THREE.Mesh(
         new THREE.PlaneGeometry(11.5, 3.0),
-        new THREE.MeshBasicMaterial({
-          map: makeSignTexture('BEKASI', 'PATRIOT CITY · TIBA-TIBA.CYC', '#c83e37', '#ffffff', '#facc15'),
-        })
+        makeLitSignMat(
+          makeSignTexture('BEKASI', 'PATRIOT CITY · TIBA-TIBA.CYC', '#c83e37', '#ffffff', '#facc15')
+        )
       );
       monSign.position.set(-24, 2.4, 24);
       monSign.rotation.y = Math.PI * 0.25;
@@ -3555,9 +3559,9 @@ export class FreeRoamWorld {
 
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 4.32, 8), darkSteelMat);
       pole.position.set(-15, 2.16, 18);
-      this.planetTempMat = new THREE.MeshBasicMaterial({
-        map: makeSignTexture('31°C PAGI', 'BEKASI CERAH · GOWES SANTAI', '#090b10', '#22c55e', '#facc15'),
-      });
+      this.planetTempMat = makeLitSignMat(
+        makeSignTexture('31°C PAGI', 'BEKASI CERAH · GOWES SANTAI', '#090b10', '#22c55e', '#facc15')
+      );
       const ledBoard = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.6, 0.32), darkSteelMat);
       ledBoard.position.set(-15, 5.1, 18);
       ledBoard.rotation.y = Math.PI * 0.25;
@@ -3587,7 +3591,7 @@ export class FreeRoamWorld {
       grp.rotation.y = rotY;
       const banner = new THREE.Mesh(
         new THREE.PlaneGeometry(5.2, 1.05),
-        new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, '#ffffff', '#b91c1c', '#1d4ed8') })
+        makeLitSignMat(makeSignTexture(title, sub, '#ffffff', '#b91c1c', '#1d4ed8'))
       );
       banner.position.set(0, 3.25, 2.05);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), warmBulbMat);
@@ -3675,7 +3679,7 @@ export class FreeRoamWorld {
       roof.position.set(0, 2.55, 0);
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(6.2, 1.0),
-        new THREE.MeshBasicMaterial({ map: makeSignTexture('PANGKALAN OJOL', 'GOJEK · GRAB · BEKASI', '#065f46', '#ffffff', '#4ade80') })
+        makeLitSignMat(makeSignTexture('PANGKALAN OJOL', 'GOJEK · GRAB · BEKASI', '#065f46', '#ffffff', '#4ade80'))
       );
       sign.position.set(0, 2.55, 1.64);
       grp.add(roof, sign);
@@ -3794,10 +3798,10 @@ export class FreeRoamWorld {
       this.aabbs.push({ minX: 246.2, maxX: 249.8, minZ: -134.8, maxZ: -131.2 });
     }
 
-    // 13. SPANDUK PINGGIR JALAN KHAS INDONESIA
+    // 13. SPANDUK PINGGIR JALAN KHAS INDONESIA (2-sided non-mirrored BoxGeometry, lit)
     const spandukSpecs: Array<[string, string, number, number, number, string]> = [
-      ['SEDOT WC BEKASI', 'MURAH · CEPAT · 0812-XXXX', 13, 32, Math.PI * 0.5, '#facc15'],
-      ['SERVICE AC 24 JAM', 'DINGIN KEMBALI · GARANSI', -13, -52, -Math.PI * 0.5, '#38bdf8'],
+      ['SEDOT WC BEKASI', 'MURAH · CEPAT · 0812-XXXX', 13, 32, -Math.PI * 0.5, '#facc15'],
+      ['SERVICE AC 24 JAM', 'DINGIN KEMBALI · GARANSI', -13, -52, Math.PI * 0.5, '#38bdf8'],
       ['JUAL KAVLING SYARIAH', 'DP 0% · BEBAS BANJIR (AMIN)', 293, -45, -Math.PI * 0.5, '#22c55e'],
       ['AWAS BANYAK ANAK', 'PELAN-PELAN DI GANG', 45, -136.5, 0, '#ef4444'],
       ['KOST PUTRA/PUTRI AC', 'FREE WIFI · PARKIR SEPEDA', -293, 62, Math.PI * 0.5, '#a855f7'],
@@ -3812,9 +3816,10 @@ export class FreeRoamWorld {
         post.position.set(px, 0.97, 0);
         grp.add(post);
       }
+      const spMat = makeLitSignMat(makeSignTexture(t, s, '#ffffff', '#111827', acc));
       const sp = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.6, 1.05),
-        new THREE.MeshBasicMaterial({ map: makeSignTexture(t, s, '#ffffff', '#111827', acc), side: THREE.DoubleSide })
+        new THREE.BoxGeometry(3.6, 1.05, 0.06),
+        [woodMat, woodMat, woodMat, woodMat, spMat, spMat]
       );
       sp.position.set(0, 2.45, 0);
       grp.add(sp);
@@ -3869,9 +3874,9 @@ export class FreeRoamWorld {
       hPlot.rotation.y = Math.PI;
       const hSign = new THREE.Mesh(
         new THREE.PlaneGeometry(14, 2.4),
-        new THREE.MeshBasicMaterial({
-          map: makeSignTexture('RSUD KOTA BEKASI', 'IGD 24 JAM · AMBULANS', '#ffffff', '#dc2626', '#0ea5e9'),
-        })
+        makeLitSignMat(
+          makeSignTexture('RSUD KOTA BEKASI', 'IGD 24 JAM · AMBULANS', '#ffffff', '#dc2626', '#0ea5e9')
+        )
       );
       hSign.position.set(0, 4.2, 13.5);
       hPlot.add(hSign);
@@ -3930,7 +3935,7 @@ export class FreeRoamWorld {
         .catch(() => { });
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(isSuper ? 6.8 : 4.2, isSuper ? 1.5 : 1.05),
-        new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, bg, fg, acc) })
+        makeLitSignMat(makeSignTexture(title, sub, bg, fg, acc))
       );
       sign.position.set(0, isSuper ? 4.55 : 4.35, isSuper ? 3.65 : 1.95);
       grp.add(sign);
@@ -3971,7 +3976,7 @@ export class FreeRoamWorld {
       patio.position.set(0, 0.27, 4.8);
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(7.8, 1.42),
-        new THREE.MeshBasicMaterial({ map: makeSignTexture(title, sub, bg, fg, acc) })
+        makeLitSignMat(makeSignTexture(title, sub, bg, fg, acc))
       );
       sign.position.set(0, 4.35, 4.04);
       grp.add(body, roof, glassWin, awning, patio, sign);
@@ -4791,9 +4796,9 @@ export class FreeRoamWorld {
     gBar.position.set(0, 4.3, 0);
     const gSign = new THREE.Mesh(
       new THREE.PlaneGeometry(5.6, 1.25),
-      new THREE.MeshBasicMaterial({
-        map: makeSignTexture('HUTAN KOTA BEKASI', 'GRAVEL PARK · SUNGAI · SATWA', '#14532d', '#ffffff', '#facc15'),
-      })
+      makeLitSignMat(
+        makeSignTexture('HUTAN KOTA BEKASI', 'GRAVEL PARK · SUNGAI · SATWA', '#14532d', '#ffffff', '#facc15')
+      )
     );
     gSign.position.set(0, 4.3, 0.25);
     gap.add(gBar, gSign);
@@ -5386,9 +5391,9 @@ export class FreeRoamWorld {
       const beam = new THREE.Mesh(beamGeo, steelMat);
       beam.position.set(0, 7.1, 0);
 
-      const signMat = new THREE.MeshBasicMaterial({
-        map: makeSignTexture('BATAS KOTA BEKASI', pt.sub, '#065f46', '#ffffff', '#facc15'),
-      });
+      const signMat = makeLitSignMat(
+        makeSignTexture('BATAS KOTA BEKASI', pt.sub, '#065f46', '#ffffff', '#facc15')
+      );
       const signF = new THREE.Mesh(new THREE.PlaneGeometry(16.4, 2.3), signMat);
       signF.position.set(0, 6.9, 0.42);
       const signB = new THREE.Mesh(new THREE.PlaneGeometry(16.4, 2.3), signMat);
@@ -5714,7 +5719,7 @@ export class FreeRoamWorld {
       signBack.position.set(0, 9.6, 0);
       const signFace = new THREE.Mesh(
         new THREE.PlaneGeometry(11.1, 2.25),
-        new THREE.MeshBasicMaterial({ map: makeRppjTexture(sp.badge, sp.main, sp.next) })
+        makeLitSignMat(makeRppjTexture(sp.badge, sp.main, sp.next))
       );
       signFace.position.set(0, 9.6, -0.1);
       signFace.rotation.y = Math.PI;
@@ -6004,9 +6009,9 @@ export class FreeRoamWorld {
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.6 });
     const rackRedMat = new THREE.MeshStandardMaterial({ color: 0xc83e37, roughness: 0.4 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.85 });
-    const rackSignMat = new THREE.MeshBasicMaterial({
-      map: makeSignTexture('RAK SEPEDA', 'TEKAN [E] TUKAR SEPEDA', '#0f172a', '#ffffff', '#38bdf8'),
-    });
+    const rackSignMat = makeLitSignMat(
+      makeSignTexture('RAK SEPEDA', 'TEKAN [E] TUKAR SEPEDA', '#0f172a', '#ffffff', '#38bdf8')
+    );
 
     const rackSpecs: Array<{ name: string; x: number; z: number; rotY: number }> = [
       { name: 'Rak Sepeda Alun-Alun', x: -126, z: 146, rotY: Math.PI },
@@ -6047,9 +6052,9 @@ export class FreeRoamWorld {
       this.circles.push({ x: rk.x, z: rk.z, r: 1.5 });
     }
 
-    const missionSignMat = new THREE.MeshBasicMaterial({
-      map: makeSignTexture('MISI GOWES', 'TEKAN [E] MULAI TANTANGAN', '#7f1d1d', '#ffffff', '#facc15'),
-    });
+    const missionSignMat = makeLitSignMat(
+      makeSignTexture('MISI GOWES', 'TEKAN [E] MULAI TANTANGAN', '#7f1d1d', '#ffffff', '#facc15')
+    );
     const boardSpecs: Array<{ name: string; x: number; z: number; rotY: number }> = [
       { name: 'Pos Tantangan Alun-Alun', x: -140, z: 108, rotY: 0 },
       { name: 'Pos Tantangan Tuku', x: 262, z: 128, rotY: Math.PI * 0.5 },
@@ -6304,8 +6309,10 @@ export class FreeRoamWorld {
       const oldMap = this.planetTempMat.map;
       if (tod === 'pagi') {
         this.planetTempMat.map = makeSignTexture('31°C PAGI', 'BEKASI CERAH · GOWES SANTAI', '#090b10', '#22c55e', '#facc15');
-      } else if (tod === 'sore') {
+      } else if (tod === 'siang') {
         this.planetTempMat.map = makeSignTexture('42°C PLANET BEKASI!', 'PANAS TERIK · MINUM ES TEH', '#090b10', '#ef4444', '#facc15');
+      } else if (tod === 'sore') {
+        this.planetTempMat.map = makeSignTexture('33°C SORE SENJA', 'BEKASI SYAHDU · GOWES SORE', '#090b10', '#f59e0b', '#facc15');
       } else {
         this.planetTempMat.map = makeSignTexture('28°C MALAM ADEM', 'NIGHT RIDE BEKASI · NYAMAN', '#090b10', '#38bdf8', '#22c55e');
       }

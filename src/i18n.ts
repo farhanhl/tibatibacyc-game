@@ -355,6 +355,7 @@ const EN = {
   weather_rain: 'Weather: Post-Rain (Wet Asphalt)',
   weather_clear: 'Weather: Clear',
   time_pagi: 'Time: Morning 06:45 WIB',
+  time_siang: 'Time: Midday 12:30 WIB',
   time_sore: 'Time: Bekasi Sunset',
   time_malam: 'Time: Bekasi Night Ride',
 
@@ -947,6 +948,7 @@ const ID: Record<TranslationKey, string> = {
   weather_rain: 'Cuaca: Habis Hujan (Aspal Basah)',
   weather_clear: 'Cuaca: Cerah',
   time_pagi: 'Waktu: Pagi 06:45 WIB',
+  time_siang: 'Waktu: Siang 12:30 WIB',
   time_sore: 'Waktu: Sore Senja Bekasi',
   time_malam: 'Waktu: Night Ride Bekasi',
 

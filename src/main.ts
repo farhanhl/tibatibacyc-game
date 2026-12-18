@@ -877,6 +877,17 @@ function main(): void {
     camOrbitIdleTimer = 0;
   };
   let timeOfDay: TimeOfDay = 'pagi';
+  const TIME_OF_DAY_ORDER: readonly TimeOfDay[] = ['pagi', 'siang', 'sore', 'malam'];
+  const FREEROAM_PHASE_SEC = 60; // 60s per phase => 4-minute full day cycle
+  let freeRoamClockSec = 0;
+  const getTimeOfDayToast = (tod: TimeOfDay): string =>
+    tod === 'pagi'
+      ? t('time_pagi')
+      : tod === 'siang'
+        ? t('time_siang')
+        : tod === 'sore'
+          ? t('time_sore')
+          : t('time_malam');
   let countdownTimer = 0;
   let lastBeep = 4;
   let save = loadSave();
@@ -1581,6 +1592,14 @@ function main(): void {
     audio.stopFinish();
     audio.setBgmTrack('freeroam', true);
     const isOnline = multiplayer.isConnected();
+    if (isOnline) {
+      const idx = Math.floor(Date.now() / (FREEROAM_PHASE_SEC * 1000)) % TIME_OF_DAY_ORDER.length;
+      timeOfDay = TIME_OF_DAY_ORDER[idx];
+      applyAtmosphereNow();
+      hud.setTimeOfDay(timeOfDay);
+    } else {
+      freeRoamClockSec = Math.max(0, TIME_OF_DAY_ORDER.indexOf(timeOfDay)) * FREEROAM_PHASE_SEC;
+    }
     if (freeRoamSim && freeRoamWorld) {
       freeRoamSim.isOnline = isOnline;
       freeRoamWorld.setOfflineClubHubsVisible(!isOnline);
@@ -2165,16 +2184,11 @@ function main(): void {
 
   const cycleTimeOfDay = (): void => {
     if (phase === 'shop_garage') return;
-    const order: TimeOfDay[] = ['pagi', 'sore', 'malam'];
-    timeOfDay = order[(order.indexOf(timeOfDay) + 1) % order.length];
+    timeOfDay = TIME_OF_DAY_ORDER[(TIME_OF_DAY_ORDER.indexOf(timeOfDay) + 1) % TIME_OF_DAY_ORDER.length];
+    freeRoamClockSec = Math.max(0, TIME_OF_DAY_ORDER.indexOf(timeOfDay)) * FREEROAM_PHASE_SEC;
     applyAtmosphereNow();
     hud.setTimeOfDay(timeOfDay);
-    const label: Record<TimeOfDay, string> = {
-      pagi: t('time_pagi'),
-      sore: t('time_sore'),
-      malam: t('time_malam'),
-    };
-    hud.showToast(label[timeOfDay], 2.0);
+    hud.showToast(getTimeOfDayToast(timeOfDay), 2.0);
   };
 
   const input = new InputController({
@@ -4150,7 +4164,7 @@ function main(): void {
     pitchSlope = 0,
     scale = 1
   ): void => {
-    if (!active || timeOfDay === 'pagi') {
+    if (!active || timeOfDay === 'pagi' || timeOfDay === 'siang') {
       playerHeadlight.intensity = 0;
       playerNightFill.intensity = 0;
       return;
@@ -4297,6 +4311,23 @@ function main(): void {
           setTimeout(() => hud.setCountdownText(null), 650);
         }
       } else if (phase === 'racing') {
+        if (gameMode === 'freeroam') {
+          let nextTod: TimeOfDay;
+          if (multiplayer.isConnected()) {
+            const idx = Math.floor(Date.now() / (FREEROAM_PHASE_SEC * 1000)) % TIME_OF_DAY_ORDER.length;
+            nextTod = TIME_OF_DAY_ORDER[idx];
+          } else {
+            freeRoamClockSec = (freeRoamClockSec + dt) % (FREEROAM_PHASE_SEC * TIME_OF_DAY_ORDER.length);
+            const idx = Math.floor(freeRoamClockSec / FREEROAM_PHASE_SEC) % TIME_OF_DAY_ORDER.length;
+            nextTod = TIME_OF_DAY_ORDER[idx];
+          }
+          if (nextTod !== timeOfDay) {
+            timeOfDay = nextTod;
+            applyAtmosphereNow();
+            hud.setTimeOfDay(timeOfDay);
+            hud.showToast(getTimeOfDayToast(timeOfDay), 2.0);
+          }
+        }
         const roamInput = ticketModalOpen
           ? { steer: 0, pedal: false, brake: false, sprint: false, hop: false, wheelie: false, bell: false }
           : input.sample();

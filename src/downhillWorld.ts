@@ -560,7 +560,11 @@ export class DownhillWorld {
       }
       const board = new THREE.Mesh(
         new THREE.BoxGeometry(11.2, 1.5, 0.35),
-        new THREE.MeshBasicMaterial({ map: makeTrailSignTexture(title, sub, '#14161c', '#ffffff', color) })
+        new THREE.MeshStandardMaterial({
+          map: makeTrailSignTexture(title, sub, '#14161c', '#ffffff', color),
+          roughness: 0.78,
+          metalness: 0.04,
+        })
       );
       board.position.set(0, 5.2, 0);
       g.add(board);
@@ -585,7 +589,11 @@ export class DownhillWorld {
       pole.position.y = 1.08;
       const face = new THREE.Mesh(
         new THREE.BoxGeometry(2.6, 0.9, 0.1),
-        new THREE.MeshBasicMaterial({ map: makeTrailSignTexture(title, sub, bg, fg, acc) })
+        new THREE.MeshStandardMaterial({
+          map: makeTrailSignTexture(title, sub, bg, fg, acc),
+          roughness: 0.78,
+          metalness: 0.04,
+        })
       );
       face.position.y = 2.6;
       g.add(pole, face);

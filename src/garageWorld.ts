@@ -253,15 +253,13 @@ export class GarageWorld {
       this.group.add(slat);
     }
 
-    // Single glowing TIBA-TIBA CYCLING signboard on back wall
+    // Single lit TIBA-TIBA CYCLING signboard on back wall
     const signTex = makeGarageSignTexture();
     this.disposableTextures.push(signTex);
     const signMat = new THREE.MeshStandardMaterial({
       map: signTex,
-      emissiveMap: signTex,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.65,
-      roughness: 0.3,
+      roughness: 0.65,
+      metalness: 0.08,
     });
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.1), signMat);
     sign.position.set(0, 3.65, -4.32);

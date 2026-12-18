@@ -544,7 +544,7 @@ export class CityTrack {
       { main: 'HARAPAN INDAH · NGOPI  ↑', next: 'FINIS AHMAD YANI  →', badge: 'BEKASI 03' },
     ];
 
-    const createHighwaySignMat = (spec: { main: string; next: string; badge: string }): THREE.MeshBasicMaterial => {
+    const createHighwaySignMat = (spec: { main: string; next: string; badge: string }): THREE.MeshStandardMaterial => {
       const cv = document.createElement('canvas');
       cv.width = 768;
       cv.height = 160;
@@ -574,7 +574,7 @@ export class CityTrack {
 
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
-      return new THREE.MeshBasicMaterial({ map: tex });
+      return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78, metalness: 0.04 });
     };
 
     gantryRatios.forEach((r, idx) => {
@@ -665,9 +665,10 @@ export class CityTrack {
     ctx.fillText('KOM FLYOVER', cv.width / 2, cv.height / 2);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
+    const faceMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75, metalness: 0.05 });
     const face = new THREE.Mesh(
-      new THREE.PlaneGeometry(8.6, 1.85),
-      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+      new THREE.BoxGeometry(8.6, 1.85, 0.08),
+      [komMat, komMat, komMat, komMat, faceMat, faceMat]
     );
     face.position.set(0, 7.15, 0);
     grp.add(face);
@@ -951,7 +952,7 @@ export class CityTrack {
     sctx.fillText('JALAN TIKUS ↗', 192, 48);
     const signTex = new THREE.CanvasTexture(signCv);
     signTex.colorSpace = THREE.SRGBColorSpace;
-    const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.78, metalness: 0.04 });
 
     // Directional yellow road chevrons angled right toward Jalan Tikus
     const arrowCv = document.createElement('canvas');

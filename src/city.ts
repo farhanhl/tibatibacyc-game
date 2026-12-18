@@ -761,7 +761,7 @@ function buildBillboards(
     ctx.fillText(c.sub, 256, 138);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    return new THREE.MeshBasicMaterial({ map: tex });
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78, metalness: 0.04 });
   });
 
   const ratios = [0.08, 0.17, 0.28, 0.69, 0.77, 0.86, 0.95];
@@ -910,7 +910,7 @@ function makeLandmarkSignMat(
   bg: string,
   fg: string,
   acc: string
-): THREE.MeshBasicMaterial {
+): THREE.MeshStandardMaterial {
   const cv = document.createElement('canvas');
   cv.width = 512;
   cv.height = 112;
@@ -927,7 +927,7 @@ function makeLandmarkSignMat(
   ctx.fillText(title, 256, 56);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshBasicMaterial({ map: tex });
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78, metalness: 0.04 });
 }
 
 function buildRaceBekasiLandmarks(scene: THREE.Object3D): void {

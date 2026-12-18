@@ -424,10 +424,8 @@ export class CoastalGravelWorld {
     const bannerTex = makeStartBannerTex();
     const bannerMat = new THREE.MeshStandardMaterial({
       map: bannerTex,
-      emissiveMap: bannerTex,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.3,
-      roughness: 0.4,
+      roughness: 0.75,
+      metalness: 0.04,
     });
     const banner = new THREE.Mesh(new THREE.BoxGeometry(10.1, 1.25, 0.24), bannerMat);
     banner.position.set(0, 4.42, 0);

@@ -354,7 +354,7 @@ export class HudController {
   }
 
   setTimeOfDay(tod: TimeOfDay): void {
-    this.timePagiEl?.toggleAttribute('hidden', tod !== 'pagi');
+    this.timePagiEl?.toggleAttribute('hidden', tod !== 'pagi' && tod !== 'siang');
     this.timeSoreEl?.toggleAttribute('hidden', tod !== 'sore');
     this.timeMalamEl?.toggleAttribute('hidden', tod !== 'malam');
   }

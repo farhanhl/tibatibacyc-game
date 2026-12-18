@@ -75,7 +75,9 @@ export function buildIndonesianProps(
   ];
 
   const signMats = {
-    mart: new THREE.MeshBasicMaterial({
+    mart: new THREE.MeshStandardMaterial({
+      roughness: 0.78,
+      metalness: 0.04,
       map: makeLocalSignTexture(
         'BEKASI MART',
         'MINIMARKET • ATM • KOPI DINGIN',
@@ -85,7 +87,9 @@ export function buildIndonesianProps(
         '#facc15'
       ),
     }),
-    warmindo: new THREE.MeshBasicMaterial({
+    warmindo: new THREE.MeshStandardMaterial({
+      roughness: 0.78,
+      metalness: 0.04,
       map: makeLocalSignTexture(
         'WARMINDO 24 JAM',
         'INDOMIE • GORENGAN • ES TEH',
@@ -95,7 +99,9 @@ export function buildIndonesianProps(
         '#ef4444'
       ),
     }),
-    tambal: new THREE.MeshBasicMaterial({
+    tambal: new THREE.MeshStandardMaterial({
+      roughness: 0.78,
+      metalness: 0.04,
       map: makeLocalSignTexture(
         'TAMBAL BAN',
         'ISI ANGIN • TUBELESS • 24 JAM',
@@ -474,6 +480,27 @@ export class WeatherController {
         scene.fog.density = isRain ? 0.0011 : 0.00085;
       }
       if (bloomPass) bloomPass.strength = 0.28;
+      return;
+    }
+
+    if (timeOfDay === 'siang') {
+      if (u?.uNight) u.uNight.value = 0.0;
+      if (u?.uZenith) u.uZenith.value.set(isRain ? '#455b75' : '#1d68c4');
+      if (u?.uMid) u.uMid.value.set(isRain ? '#7e97b0' : '#60b4e8');
+      if (u?.uHorizon) u.uHorizon.value.set(isRain ? '#c5d1dc' : '#dceeff');
+      if (u?.uSunColor) u.uSunColor.value.set(isRain ? '#dde8f2' : '#ffffff');
+      if (u?.uCloudCover) u.uCloudCover.value = isRain ? 0.80 : 0.34;
+      if (ru?.uSunColor) ru.uSunColor.value.set('#ffffff');
+      hemi.color.set(isRain ? '#b5cce0' : '#d6eeff');
+      hemi.groundColor.set('#748272');
+      hemi.intensity = isRain ? 1.10 : 1.38;
+      sun.color.set(isRain ? '#e2ecf5' : '#fffdf5');
+      sun.intensity = isRain ? 1.45 : 2.55;
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.set(isRain ? '#b4c4d2' : '#d8ecf8');
+        scene.fog.density = isRain ? 0.00098 : 0.00056;
+      }
+      if (bloomPass) bloomPass.strength = 0.16;
       return;
     }
 
