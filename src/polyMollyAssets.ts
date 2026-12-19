@@ -176,6 +176,7 @@ export const CYCLIST_CATALOG = [
 ] as const;
 
 export const POLY_VEHICLES = {
+  bus: 'vehicles/bus.glb',
   carBody: 'vehicles/car-body.glb',
   chopper: 'vehicles/chopper-motorcycle.glb',
   companyCar: 'vehicles/company-car.glb',
@@ -504,6 +505,7 @@ export const GARAGE_POLY_ASSET_PATHS: readonly string[] = Array.from(
 export const FREEROAM_POLY_ASSET_PATHS: readonly string[] = Array.from(
   new Set<string>([
     ...RACE_POLY_ASSET_PATHS,
+    POLY_VEHICLES.bus,
     POLY_ANIMALS.cat,
     POLY_ANIMALS.chicken,
     POLY_ANIMALS.crocodile,

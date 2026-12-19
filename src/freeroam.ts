@@ -322,6 +322,28 @@ interface ForestWildlife {
   group: THREE.Group;
 }
 
+export interface CityBusState {
+  id: number;
+  group: THREE.Group;
+  wheels: THREE.Object3D[];
+  doorsFront: Array<{ node: THREE.Object3D; baseZ: number }>;
+  doorsRear: Array<{ node: THREE.Object3D; baseZ: number }>;
+  s: number;
+  speed: number;
+  maxSpeed: number;
+  wheelAngle: number;
+  stopTimer: number;
+  doorOpen: number;
+  lastStopIdx: number;
+  x: number;
+  z: number;
+  yaw: number;
+  halfW: number;
+  halfL: number;
+  hitCooldown: number;
+  closeCallCooldown: number;
+}
+
 interface FreeRoamPed {
   axis: 'x' | 'z';
   dir: 1 | -1;
@@ -814,6 +836,10 @@ export class FreeRoamWorld {
   readonly aabbs: AABBCollider[] = [];
   readonly circles: CircleCollider[] = [];
   readonly vehicles: FreeRoamVehicle[] = [];
+  readonly cityBuses: CityBusState[] = [];
+  private readonly cityBusRoutePts: Array<{ x: number; z: number; s: number; yaw: number }> = [];
+  private cityBusTotalLen = 0;
+  private readonly cityBusStopS: number[] = [];
   private readonly peds: FreeRoamPed[] = [];
   private readonly shopFronts: Array<{ x: number; z: number; fx: number; fz: number }> = [];
   private readonly sidewalkBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
@@ -967,6 +993,7 @@ export class FreeRoamWorld {
 
     // Bustling Traffic, Pedestrians, Crowds & Morning Birds
     this.buildAmbientTraffic();
+    this.buildCityBuses();
     this.buildStaticCrowds();
     buildInstancedPolyModel(POLY_UTILITIES.pavingTile, this.pavingTileTransforms, this.group);
     buildInstancedPolyModel(POLY_UTILITIES.groundTileGrass, this.groundGrassTransforms, this.group);
@@ -3421,6 +3448,8 @@ export class FreeRoamWorld {
       [14.5, 98, -Math.PI * 0.5],
       [-85, 274, Math.PI],
       [85, -295, 0],
+      [294.5, 45, -Math.PI * 0.5],
+      [-294.5, 45, Math.PI * 0.5],
     ];
     const busShelters: PolyInstanceTransform[] = busShelterSpecs.map(([bx, bz, rotY]) => {
       const swapped = Math.abs(Math.sin(rotY)) > 0.5;
@@ -6211,7 +6240,6 @@ export class FreeRoamWorld {
     }> = [
         { axis: 'x', dir: 1, fixedCoord: -2.6, minPos: -272, maxPos: 340, variant: 'ojol' },
         { axis: 'x', dir: -1, fixedCoord: 2.6, minPos: -272, maxPos: 340, variant: 'angkot' },
-        { axis: 'x', dir: 1, fixedCoord: -3.5, minPos: -272, maxPos: 340, variant: 'transpatriot' },
         { axis: 'x', dir: -1, fixedCoord: 3.5, minPos: -272, maxPos: 340, variant: 'mpv' },
         { axis: 'x', dir: 1, fixedCoord: 257.4, minPos: -340, maxPos: 340, variant: 'angkot' },
         { axis: 'x', dir: -1, fixedCoord: 262.6, minPos: -340, maxPos: 340, variant: 'emak' },
@@ -6227,7 +6255,6 @@ export class FreeRoamWorld {
         { axis: 'z', dir: -1, fixedCoord: 276.5, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
         { axis: 'z', dir: 1, fixedCoord: -277.4, minPos: -320, maxPos: 250, variant: 'angkot' },
         { axis: 'z', dir: -1, fixedCoord: -282.6, minPos: -320, maxPos: 250, variant: 'cfd_bike' },
-        { axis: 'z', dir: 1, fixedCoord: -276.5, minPos: -320, maxPos: 250, variant: 'transpatriot' },
         { axis: 'z', dir: -1, fixedCoord: -283.5, minPos: -320, maxPos: 250, variant: 'ojol' },
         { axis: 'x', dir: 1, fixedCoord: -282.6, minPos: -340, maxPos: -60, variant: 'ojol' },
         { axis: 'x', dir: -1, fixedCoord: -277.4, minPos: 60, maxPos: 340, variant: 'mpv' },
@@ -6319,6 +6346,281 @@ export class FreeRoamWorld {
         blinkerR: vis.blinkerR,
       });
     });
+  }
+
+  private buildCityBuses(): void {
+    // Closed Indonesian left-hand-traffic city loop visiting all 6 Halte Trans Bekasi:
+    // Jl. Ahmad Yani (S) -> Kalimalang (W) -> West Ring (N) -> Summarecon (E) ->
+    // East Ring / Galaxy (S) -> KH Noer Ali (W) -> Jl. Ahmad Yani (N) -> Bundaran Piramida -> repeat
+    const rawPts: Array<{ x: number; z: number }> = [];
+    const pushLine = (x0: number, z0: number, x1: number, z1: number, step = 4): void => {
+      const dist = Math.hypot(x1 - x0, z1 - z0);
+      const n = Math.max(1, Math.round(dist / step));
+      for (let i = 0; i < n; i++) {
+        const t = i / n;
+        rawPts.push({ x: THREE.MathUtils.lerp(x0, x1, t), z: THREE.MathUtils.lerp(z0, z1, t) });
+      }
+    };
+    const pushCorner = (x0: number, z0: number, cx: number, cz: number, x1: number, z1: number, n = 6): void => {
+      for (let i = 0; i < n; i++) {
+        const t = i / n;
+        const omt = 1 - t;
+        rawPts.push({
+          x: omt * omt * x0 + 2 * omt * t * cx + t * t * x1,
+          z: omt * omt * z0 + 2 * omt * t * cz + t * t * z1,
+        });
+      }
+    };
+
+    // 1. Jl. Ahmad Yani Southbound (Halte Alun-Alun Timur at z=98)
+    pushLine(4.8, -242, 4.8, 250);
+    pushCorner(4.8, 250, 4.8, 264.8, -10, 264.8);
+    // 2. Jl. Kalimalang Westbound (Halte Kalimalang Selatan at x=-85)
+    pushLine(-10, 264.8, -270, 264.8);
+    pushCorner(-270, 264.8, -284.8, 264.8, -284.8, 250);
+    // 3. West Ring Northbound (Halte Hutan Kota Barat at z=45)
+    pushLine(-284.8, 250, -284.8, -270);
+    pushCorner(-284.8, -270, -284.8, -284.8, -270, -284.8);
+    // 4. Jl. Summarecon Eastbound + Bundaran North Arc (Halte Summarecon Utara at x=85)
+    pushLine(-270, -284.8, -42, -284.8);
+    for (let i = 0; i < 12; i++) {
+      const a = Math.PI - (i / 12) * Math.PI; // West -> North -> East
+      rawPts.push({ x: Math.cos(a) * 39, z: -280 - Math.sin(a) * 39 });
+    }
+    pushLine(42, -284.8, 270, -284.8);
+    pushCorner(270, -284.8, 284.8, -284.8, 284.8, -270);
+    // 5. East Ring / Galaxy Southbound (Halte Grand Galaxy Timur at z=45)
+    pushLine(284.8, -270, 284.8, -10);
+    pushCorner(284.8, -10, 284.8, 4.8, 270, 4.8);
+    // 6. Jl. KH Noer Ali Westbound (passes under Flyover at x=140)
+    pushLine(270, 4.8, 10, 4.8);
+    pushCorner(10, 4.8, -4.8, 4.8, -4.8, -10);
+    // 7. Jl. Ahmad Yani Northbound (Halte Stadion Barat at z=-55)
+    pushLine(-4.8, -10, -4.8, -242);
+    // 8. Bundaran Piramida Loop back to (4.8, -242)
+    pushCorner(-4.8, -242, -38, -262, -38, -280, 6);
+    for (let i = 0; i < 12; i++) {
+      const a = Math.PI - (i / 12) * Math.PI;
+      rawPts.push({ x: Math.cos(a) * 38, z: -280 - Math.sin(a) * 38 });
+    }
+    pushCorner(38, -280, 38, -262, 4.8, -242, 6);
+
+    let totalS = 0;
+    for (let i = 0; i < rawPts.length; i++) {
+      const p0 = rawPts[i];
+      const p1 = rawPts[(i + 1) % rawPts.length];
+      const segLen = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+      if (segLen < 0.05) continue;
+      this.cityBusRoutePts.push({
+        x: p0.x,
+        z: p0.z,
+        s: totalS,
+        yaw: Math.atan2(p1.x - p0.x, p1.z - p0.z),
+      });
+      totalS += segLen;
+    }
+    this.cityBusTotalLen = totalS;
+
+    // Project each of the 6 Halte stops onto exact closest route s
+    const halteTargets: Array<[number, number]> = [
+      [-5.4, -55],   // Halte Stadion / Ahmad Yani Barat
+      [5.4, 98],     // Halte Alun-Alun / Ahmad Yani Timur
+      [-85, 265.4],  // Halte Kalimalang Selatan
+      [85, -285.4],  // Halte Summarecon Utara
+      [285.4, 45],   // Halte Grand Galaxy Timur
+      [-285.4, 45],  // Halte Hutan Kota Barat
+    ];
+    for (const [hx, hz] of halteTargets) {
+      let bestS = 0;
+      let bestD = Infinity;
+      for (const pt of this.cityBusRoutePts) {
+        const d = (pt.x - hx) * (pt.x - hx) + (pt.z - hz) * (pt.z - hz);
+        if (d < bestD) {
+          bestD = d;
+          bestS = pt.s;
+        }
+      }
+      this.cityBusStopS.push(bestS);
+    }
+
+    const busCount = 3;
+    const driverChars = [POLY_CHARACTERS.maleTraveller, POLY_CHARACTERS.constructionWorker, POLY_CHARACTERS.deliveryMan];
+    for (let i = 0; i < busCount; i++) {
+      const s0 = (i * this.cityBusTotalLen) / busCount;
+      const sample = this.sampleCityBusRoute(s0);
+      const busHolder = new THREE.Group();
+      busHolder.position.set(sample.x, 0.04, sample.z);
+      busHolder.rotation.y = sample.yaw;
+      this.group.add(busHolder);
+
+      const state: CityBusState = {
+        id: i,
+        group: busHolder,
+        wheels: [],
+        doorsFront: [],
+        doorsRear: [],
+        s: s0,
+        speed: 9.2,
+        maxSpeed: 10.2,
+        wheelAngle: 0,
+        stopTimer: 0,
+        doorOpen: 0,
+        lastStopIdx: -1,
+        x: sample.x,
+        z: sample.z,
+        yaw: sample.yaw,
+        halfW: 1.15,
+        halfL: 5.2,
+        hitCooldown: 0,
+        closeCallCooldown: 0,
+      };
+      this.cityBuses.push(state);
+
+      const driverChar = driverChars[i % driverChars.length];
+      void loadPolyAsset(POLY_VEHICLES.bus)
+        .then((tpl) => {
+          const busScene = tpl.scene.clone(true);
+          busScene.scale.setScalar(0.88);
+          busScene.traverse((obj) => {
+            if (/^wheel_\d+$/i.test(obj.name)) {
+              state.wheels.push(obj);
+            } else if (/^door_\d+_f$/i.test(obj.name)) {
+              state.doorsFront.push({ node: obj, baseZ: obj.position.z });
+            } else if (/^door_\d+_r$/i.test(obj.name)) {
+              state.doorsRear.push({ node: obj, baseZ: obj.position.z });
+            }
+          });
+          busHolder.add(busScene);
+          attachSeatedPolyCharacter(busHolder, {
+            charPath: driverChar,
+            clip: 'sit',
+            pos: [0.616, 0.72, 4.31],
+            scale: 0.88,
+          });
+        })
+        .catch(() => { });
+    }
+  }
+
+  private sampleCityBusRoute(s: number): { x: number; z: number; yaw: number } {
+    const pts = this.cityBusRoutePts;
+    if (pts.length === 0 || this.cityBusTotalLen <= 0) return { x: 0, z: 0, yaw: 0 };
+    const wrapped = ((s % this.cityBusTotalLen) + this.cityBusTotalLen) % this.cityBusTotalLen;
+    let lo = 0;
+    let hi = pts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (pts[mid].s <= wrapped) lo = mid;
+      else hi = mid - 1;
+    }
+    const p0 = pts[lo];
+    const p1 = pts[(lo + 1) % pts.length];
+    const segLen = lo + 1 < pts.length ? p1.s - p0.s : this.cityBusTotalLen - p0.s;
+    const u = segLen > 0.001 ? Math.min(1, Math.max(0, (wrapped - p0.s) / segLen)) : 0;
+    const x = THREE.MathUtils.lerp(p0.x, p1.x, u);
+    const z = THREE.MathUtils.lerp(p0.z, p1.z, u);
+    const dx = p1.x - p0.x;
+    const dz = p1.z - p0.z;
+    const yaw = Math.hypot(dx, dz) > 0.001 ? Math.atan2(dx, dz) : p0.yaw;
+    return { x, z, yaw };
+  }
+
+  private updateCityBuses(
+    dt: number,
+    excludePos?: { x: number; z: number },
+    onTrafficHorn?: () => void
+  ): void {
+    if (this.cityBusTotalLen <= 0) return;
+    const L = this.cityBusTotalLen;
+
+    for (const bus of this.cityBuses) {
+      if (bus.hitCooldown > 0) bus.hitCooldown = Math.max(0, bus.hitCooldown - dt);
+      if (bus.closeCallCooldown > 0) bus.closeCallCooldown = Math.max(0, bus.closeCallCooldown - dt);
+
+      // Find nearest Halte ahead along loop
+      let nextStopIdx = -1;
+      let minAhead = Infinity;
+      for (let i = 0; i < this.cityBusStopS.length; i++) {
+        const d = (this.cityBusStopS[i] - bus.s + L) % L;
+        if (d < minAhead) {
+          minAhead = d;
+          nextStopIdx = i;
+        }
+      }
+      if (bus.lastStopIdx >= 0) {
+        const distSinceLast = (bus.s - this.cityBusStopS[bus.lastStopIdx] + L) % L;
+        if (distSinceLast > 18 && distSinceLast < L - 18) {
+          bus.lastStopIdx = -1;
+        }
+      }
+
+      let desiredSpeed = bus.maxSpeed;
+      if (bus.stopTimer > 0) {
+        bus.stopTimer = Math.max(0, bus.stopTimer - dt);
+        desiredSpeed = 0;
+        const targetDoor = bus.stopTimer > 0.85 ? 1 : 0;
+        bus.doorOpen += (targetDoor - bus.doorOpen) * Math.min(1, 6.0 * dt);
+      } else {
+        bus.doorOpen += (0 - bus.doorOpen) * Math.min(1, 7.0 * dt);
+        if (nextStopIdx >= 0 && nextStopIdx !== bus.lastStopIdx) {
+          if (minAhead < 2.2) {
+            bus.stopTimer = 5.5;
+            bus.lastStopIdx = nextStopIdx;
+            desiredSpeed = 0;
+          } else if (minAhead < 26) {
+            desiredSpeed = Math.max(1.8, bus.maxSpeed * (minAhead / 26));
+          }
+        }
+      }
+
+      // Yield to another city bus ahead
+      if (desiredSpeed > 0.5) {
+        for (const other of this.cityBuses) {
+          if (other.id === bus.id) continue;
+          const gap = (other.s - bus.s + L) % L;
+          if (gap > 0.5 && gap < 15) {
+            desiredSpeed = Math.min(desiredSpeed, Math.max(0, other.speed * 0.7));
+            break;
+          }
+        }
+      }
+
+      // Yield to player cyclist directly in front of the bus
+      if (excludePos && desiredSpeed > 0.5) {
+        const dx = excludePos.x - bus.x;
+        const dz = excludePos.z - bus.z;
+        const fwd = dx * Math.sin(bus.yaw) + dz * Math.cos(bus.yaw);
+        const side = dx * Math.cos(bus.yaw) - dz * Math.sin(bus.yaw);
+        if (fwd > bus.halfL && fwd < bus.halfL + 7.5 && Math.abs(side) < bus.halfW + 1.2) {
+          desiredSpeed = 0;
+          if (this.trafficHornCooldown <= 0) {
+            this.trafficHornCooldown = 3.5;
+            onTrafficHorn?.();
+          }
+        }
+      }
+
+      bus.speed += (desiredSpeed - bus.speed) * Math.min(1, 2.8 * dt);
+      bus.s = (bus.s + bus.speed * dt) % L;
+      bus.wheelAngle += (bus.speed / 0.44) * dt;
+
+      const sample = this.sampleCityBusRoute(bus.s);
+      bus.x = sample.x;
+      bus.z = sample.z;
+      bus.yaw = sample.yaw;
+      bus.group.position.set(sample.x, 0.04, sample.z);
+      bus.group.rotation.y = sample.yaw;
+
+      for (const w of bus.wheels) {
+        w.rotation.x = bus.wheelAngle;
+      }
+      for (const d of bus.doorsFront) {
+        d.node.position.z = d.baseZ + bus.doorOpen * 0.42;
+      }
+      for (const d of bus.doorsRear) {
+        d.node.position.z = d.baseZ - bus.doorOpen * 0.42;
+      }
+    }
   }
 
   private attachPolyMollyEnhancements(): void {
@@ -6691,6 +6993,12 @@ export class FreeRoamWorld {
         reacted++;
       }
     }
+    for (const b of this.cityBuses) {
+      if (Math.hypot(b.x - px, b.z - pz) < 40) {
+        telolet = true;
+        reacted++;
+      }
+    }
     for (const po of this.pakOgahList) {
       if (Math.hypot(po.x - px, po.z - pz) < 28) {
         po.waveTimer = 3.0;
@@ -7009,6 +7317,8 @@ export class FreeRoamWorld {
         v.blinkerR.visible = pulse && emakFakeRight;
       }
     }
+
+    this.updateCityBuses(dt, excludePos, onTrafficHorn);
 
     // Update Gang Harapan Polisi Tidur, Kucing Oren, CFD Photographers & Roaming Peloton
     for (const gb of this.gangBumps) {
@@ -8372,11 +8682,13 @@ export class FreeRoamSimulation {
         ? 1.24
         : r.bikeType === 'mtb'
           ? 1.18
-          : r.bikeType === 'fixie'
-            ? 1.12
-            : r.bikeType === 'gravel'
+          : r.bikeType === 'commuter'
+            ? 1.16
+            : r.bikeType === 'fixie'
               ? 1.12
-              : 1.0) * (this.courierMode && r.bikeType === 'seli' ? 1.15 : 1.0);
+              : r.bikeType === 'gravel'
+                ? 1.12
+                : 1.0) * (this.courierMode && r.bikeType === 'seli' ? 1.15 : 1.0);
     const bikeHopVel =
       r.bikeType === 'seli'
         ? 8.2
@@ -8384,9 +8696,11 @@ export class FreeRoamSimulation {
           ? 7.8
           : r.bikeType === 'gravel'
             ? 7.4
-            : r.bikeType === 'fixie'
-              ? 6.9
-              : 6.7;
+            : r.bikeType === 'commuter'
+              ? 7.3
+              : r.bikeType === 'fixie'
+                ? 6.9
+                : 6.7;
 
     if (input.bell && r.bellCooldown <= 0) {
       r.bellCooldown = 0.6;
@@ -8568,9 +8882,11 @@ export class FreeRoamSimulation {
             ? { pMult: 1.04, cdaMult: 0.96, climbMult: 3.5, rollAsph: 0.34, topFlat: 25.8 }
             : r.bikeType === 'mtb'
               ? { pMult: 1.08, cdaMult: 1.04, climbMult: 3.1, rollAsph: 0.36, topFlat: 25.2 }
-              : r.bikeType === 'fixie'
-                ? { pMult: 1.06, cdaMult: 1.0, climbMult: 4.4, rollAsph: 0.32, topFlat: 25.4 }
-                : { pMult: 0.96, cdaMult: 1.12, climbMult: 3.8, rollAsph: 0.36, topFlat: 24.0 };
+              : r.bikeType === 'commuter'
+                ? { pMult: 1.03, cdaMult: 1.02, climbMult: 3.4, rollAsph: 0.33, topFlat: 25.1 }
+                : r.bikeType === 'fixie'
+                  ? { pMult: 1.06, cdaMult: 1.0, climbMult: 4.4, rollAsph: 0.32, topFlat: 25.4 }
+                  : { pMult: 0.96, cdaMult: 1.12, climbMult: 3.8, rollAsph: 0.36, topFlat: 24.0 };
 
       let driveEff = 1.0;
       let roll = bikeProf.rollAsph + (isWet ? 0.09 : 0);
@@ -8872,6 +9188,43 @@ export class FreeRoamSimulation {
         const missKind = v.variant === 'emak' ? 'emak' : v.kind;
         this.addCombo(missKind === 'emak' ? t('combo_emak') : t('combo_near_miss'), 0.14, 0.85, callbacks);
         callbacks.onNearMiss(missKind, this.comboCount);
+      }
+    }
+
+    for (const bus of world.cityBuses) {
+      if (this.onFlyover) continue;
+      const dx = this.x - bus.x;
+      const dz = this.z - bus.z;
+      const fwd = dx * Math.sin(bus.yaw) + dz * Math.cos(bus.yaw);
+      const side = dx * Math.cos(bus.yaw) - dz * Math.sin(bus.yaw);
+      const adSide = Math.abs(side);
+      const adFwd = Math.abs(fwd);
+      if (bus.hitCooldown <= 0 && adSide < bus.halfW + 0.55 && adFwd < bus.halfL + 0.55 && r.hopY < 0.7) {
+        bus.hitCooldown = 1.2;
+        if (!this.onFoot && preSpeed >= 10.5) {
+          this.triggerCrash(callbacks, preSpeed);
+          return;
+        }
+        r.speed *= 0.65;
+        r.wobbleTimer = 0.45;
+        this.comboCount = 0;
+        this.comboTimer = 0;
+        callbacks.onTrafficBump('car');
+      } else if (
+        !this.onFoot &&
+        r.speed > 9 &&
+        bus.closeCallCooldown <= 0 &&
+        bus.hitCooldown <= 0 &&
+        adSide < bus.halfW + 1.45 &&
+        adFwd < bus.halfL + 1.45
+      ) {
+        bus.closeCallCooldown = 2.6;
+        this.stats.nearMisses++;
+        if (this.activeMission?.kind === 'nearmiss') {
+          this.missionProgress++;
+        }
+        this.addCombo(t('combo_near_miss'), 0.14, 0.85, callbacks);
+        callbacks.onNearMiss('car', this.comboCount);
       }
     }
 

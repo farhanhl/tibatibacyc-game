@@ -281,6 +281,9 @@ interface Palette {
   mtbKashima: THREE.Material;
   mtbAccent: THREE.Material;
   mtbRim: THREE.Material;
+  commuterSilver: THREE.Material;
+  commuterTan: THREE.Material;
+  commuterWood: THREE.Material;
 }
 
 function createPalette(): Palette {
@@ -312,6 +315,9 @@ function createPalette(): Palette {
     mtbKashima: new THREE.MeshStandardMaterial({ color: 0xd4a029, metalness: 0.72, roughness: 0.22 }),
     mtbAccent: new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.42, roughness: 0.3 }),
     mtbRim: new THREE.MeshStandardMaterial({ color: 0x1e242d, metalness: 0.48, roughness: 0.34 }),
+    commuterSilver: new THREE.MeshStandardMaterial({ color: 0xd8dce2, metalness: 0.58, roughness: 0.28 }),
+    commuterTan: new THREE.MeshStandardMaterial({ color: 0xb87344, metalness: 0.06, roughness: 0.72 }),
+    commuterWood: new THREE.MeshStandardMaterial({ color: 0xc69358, metalness: 0.05, roughness: 0.76 }),
   };
 }
 
@@ -343,6 +349,7 @@ function buildAllBikeTemplates(scene: THREE.Object3D): AllBikeTemplates {
     seli: buildSeli(rawMeshes, pal),
     gravel: buildGravel(rawMeshes, rawMainFrame, rawFork, pal),
     mtb: buildMtb(rawMeshes, rawMainFrame, pal),
+    commuter: buildCommuter(rawMeshes, rawMainFrame, rawFork, pal),
   };
 
   for (const g of rawMeshes.values()) g.dispose();
@@ -609,6 +616,7 @@ function buildRoadbike(
     jockeyLowerPos: lowerPos,
   };
 }
+
 
 function addRearDerailleurAssembly(
   frameParts: BakedPart[],
@@ -1526,6 +1534,7 @@ function buildGravel(
   };
 }
 
+
 // ============================================================================
 // 5. MTB (29" Full-Suspension: Kashima Fork, Coil Shock, 203mm Discs, 1x12 Eagle)
 // ============================================================================
@@ -1859,6 +1868,267 @@ function buildMtb(
   };
 }
 
+// ============================================================================
+// 6. COMMUTER (Silver Steel Federal + Tan Saddle/Grips + Front Porteur Rack)
+// ============================================================================
+function buildCommuter(
+  rawMeshes: Map<string, THREE.BufferGeometry>,
+  rawMainFrame: THREE.BufferGeometry,
+  rawFork: THREE.BufferGeometry,
+  pal: Palette
+): BikeModelTemplate {
+  const glbToBike = makeGlbToBikeMatrix(0.455, 0.38, -0.04, -0.01);
+  const rearWheelPos = new THREE.Vector3(0, 0.365, -0.659);
+  const frontWheelLocalPos = new THREE.Vector3(0, 0.365, 0.245);
+  const frontWheelWorld = new THREE.Vector3(0, 0.365, 0.685);
+  const crankPos = new THREE.Vector3(0, 0.369, -0.057);
+  const pedalROffset = new THREE.Vector3(-0.198, 0.163, 0);
+  const pedalLOffset = new THREE.Vector3(0.186, -0.1618, 0);
+  const pedalRWorld = crankPos.clone().add(pedalROffset);
+  const pedalLWorld = crankPos.clone().add(pedalLOffset);
+
+  const spec: BikeRigSpec = {
+    rearWheelPos,
+    frontWheelLocalPos,
+    crankPos,
+    crankR: 0.162,
+    pedalROffset,
+    pedalLOffset,
+    hipX: 0.16,
+    hipY: 1.07,
+    hipZ: -0.21,
+    pelvisOffsetY: 0.02,
+    torsoExtraTuck: 0.08,
+    grips: [new THREE.Vector3(-0.29, 1.11, 0.06), new THREE.Vector3(0.29, 1.11, 0.06)],
+    blurRadius: 0.34,
+  };
+
+  const frameParts: BakedPart[] = [
+    { geometry: bakeGlbToPivot(rawMainFrame.clone(), ZERO_PIVOT, glbToBike), material: pal.commuterSilver },
+  ];
+  const forkParts: BakedPart[] = [
+    { geometry: bakeGlbToPivot(rawFork.clone(), FORK_PIVOT_WORLD, glbToBike), material: pal.commuterSilver },
+  ];
+  const frontWheelParts: BakedPart[] = [];
+  const rearWheelParts: BakedPart[] = [];
+  const crankParts: BakedPart[] = [];
+  const pedalRParts: BakedPart[] = [];
+  const pedalLParts: BakedPart[] = [];
+
+  const skip = new Set([
+    'Frame',
+    'BrakeF',
+    'BrakeB',
+    'BrakePadsF',
+    'BrakePadsB',
+    'BrakeDetailF',
+    'BrakeDetailB',
+    'BrakeCableF',
+    'BrakeCableB',
+    'Cassette',
+    'CockpitStem',
+    'CockpitHandlebar',
+  ]);
+
+  const widenCommuterTire = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    g.translate(0, 0, -0.005);
+    g.scale(1, 1, 1.12);
+    g.translate(0, 0, 0.005);
+    return g;
+  };
+
+  for (const [name, raw] of rawMeshes) {
+    if (skip.has(name)) continue;
+    const g = raw.clone();
+    if (name === 'TireF' || name === 'RimF' || name === 'RimInnerF') {
+      const mat = name === 'TireF' ? pal.rubber : pal.mtbRim;
+      frontWheelParts.push({ geometry: bakeGlbToPivot(widenCommuterTire(g), frontWheelWorld, glbToBike), material: mat });
+    } else if (name === 'TireB' || name === 'RimB' || name === 'RimInnerB') {
+      const mat = name === 'TireB' ? pal.rubber : pal.mtbRim;
+      rearWheelParts.push({ geometry: bakeGlbToPivot(widenCommuterTire(g), rearWheelPos, glbToBike), material: mat });
+    } else if (name === 'SpokesF' || name === 'HubF') {
+      frontWheelParts.push({
+        geometry: bakeGlbToPivot(g, frontWheelWorld, glbToBike),
+        material: name === 'SpokesF' ? pal.metalSilver : pal.darkMetal,
+        isSpoke: name === 'SpokesF',
+      });
+    } else if (name === 'SpokesB' || name === 'HubB') {
+      rearWheelParts.push({
+        geometry: bakeGlbToPivot(g, rearWheelPos, glbToBike),
+        material: name === 'SpokesB' ? pal.metalSilver : pal.darkMetal,
+        isSpoke: name === 'SpokesB',
+      });
+    } else if (name === 'FasteningF') {
+      forkParts.push({ geometry: bakeGlbToPivot(g, FORK_PIVOT_WORLD, glbToBike), material: pal.darkMetal });
+    } else if (name === 'CrankArm' || name === 'ChainringsCover') {
+      crankParts.push({
+        geometry: bakeGlbToPivot(g, crankPos, glbToBike),
+        material: pal.gsDark,
+      });
+    } else if (name === 'PedalR' || name === 'PedalGripR') {
+      pedalRParts.push({ geometry: bakeGlbToPivot(g, pedalRWorld, glbToBike), material: pal.rubber });
+    } else if (name === 'PedalL' || name === 'PedalGripL') {
+      pedalLParts.push({ geometry: bakeGlbToPivot(g, pedalLWorld, glbToBike), material: pal.rubber });
+    } else {
+      const mat = name === 'Seat' ? pal.commuterTan : pal.darkMetal;
+      frameParts.push({ geometry: bakeGlbToPivot(g, ZERO_PIVOT, glbToBike), material: mat });
+    }
+  }
+
+  // Classic 7-speed rear cassette + bashguard crankset + rear derailleur
+  const hubX = -1.425;
+  const hubY = 0.882;
+  const cCogs = [0.24, 0.21, 0.185, 0.16, 0.138, 0.118, 0.098];
+  const cTeeth = [32, 28, 24, 21, 18, 15, 13];
+  for (let i = 0; i < cCogs.length; i++) {
+    const z = 0.11 + i * 0.011;
+    const cog = createToothedDiscGeometry(cCogs[i], Math.max(0.04, cCogs[i] * 0.56), cTeeth[i], 0.005);
+    cog.translate(hubX, hubY, z);
+    rearWheelParts.push({
+      geometry: bakeGlbToPivot(cog, rearWheelPos, glbToBike),
+      material: i === 0 ? pal.gsDark : pal.gsChrome,
+    });
+  }
+  const bbX = -0.104;
+  const bbY = 0.89;
+  const bashguard = createToothedDiscGeometry(0.248, 0.19, 36, 0.012);
+  bashguard.translate(bbX, bbY, 0.175);
+  crankParts.push({ geometry: bakeGlbToPivot(bashguard, crankPos, glbToBike), material: pal.gsDark });
+
+  const { upperPos, lowerPos, upperParts, lowerParts } = addRearDerailleurAssembly(
+    frameParts,
+    pal,
+    glbToBike,
+    true
+  );
+
+  // Quill stem + swept-back commuter flat bar + tan leather grips + brake levers
+  const quill = createCylBetween([0.99, 2.26, 0.005], [1.06, 2.52, 0.005], 0.044, 0.042, 10);
+  const stemExt = createCylBetween([1.06, 2.52, 0.005], [1.18, 2.53, 0.005], 0.042, 0.042, 10);
+  forkParts.push(
+    { geometry: bakeGlbToPivot(quill, FORK_PIVOT_WORLD, glbToBike), material: pal.metalSilver },
+    { geometry: bakeGlbToPivot(stemExt, FORK_PIVOT_WORLD, glbToBike), material: pal.darkMetal }
+  );
+
+  for (const side of [-1, 1]) {
+    const sweepBar = createTubePart(
+      [
+        [1.18, 2.53, 0.005],
+        [1.16, 2.54, side * 0.28],
+        [1.06, 2.56, side * 0.58],
+        [0.95, 2.56, side * 0.82],
+      ],
+      0.036,
+      14,
+      8
+    );
+    const tanGrip = createCylBetween(
+      [1.06, 2.56, side * 0.58],
+      [0.95, 2.56, side * 0.82],
+      0.046,
+      0.046,
+      10
+    );
+    const lever = new THREE.BoxGeometry(0.14, 0.036, 0.06);
+    lever.rotateY(side * -0.25);
+    lever.translate(1.13, 2.52, side * 0.50);
+    const cable = createTubePart(
+      [
+        [1.17, 2.50, side * 0.45],
+        [1.22, 2.34, side * 0.22],
+        [1.12, 2.12, side * 0.07],
+      ],
+      0.011,
+      10,
+      6
+    );
+    forkParts.push(
+      { geometry: bakeGlbToPivot(sweepBar, FORK_PIVOT_WORLD, glbToBike), material: pal.darkMetal },
+      { geometry: bakeGlbToPivot(tanGrip, FORK_PIVOT_WORLD, glbToBike), material: pal.commuterTan },
+      { geometry: bakeGlbToPivot(lever, FORK_PIVOT_WORLD, glbToBike), material: pal.gsDark },
+      { geometry: bakeGlbToPivot(cable, FORK_PIVOT_WORLD, glbToBike), material: pal.gsCable }
+    );
+  }
+
+  // Signature Front Porteur Cargo Rack (black tubular basket + wooden slats + fork struts)
+  // Built directly in fork-pivot-local bike space so it steers cleanly with the front wheel
+  const bakeRackLocal = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    g.computeBoundingSphere();
+    return g;
+  };
+  const rY0 = 0.745;
+  const rY1 = 0.815;
+  const rZ0 = 0.11; // behind front axle in fork-pivot space (front wheel is at z = +0.245)
+  const rZ1 = 0.40;
+  const rW = 0.15;
+  const railR = 0.0085;
+  const rackLoop = (y: number): void => {
+    const segs: Array<[[number, number, number], [number, number, number]]> = [
+      [[-rW, y, rZ0], [rW, y, rZ0]],
+      [[rW, y, rZ0], [rW, y, rZ1]],
+      [[rW, y, rZ1], [-rW, y, rZ1]],
+      [[-rW, y, rZ1], [-rW, y, rZ0]],
+    ];
+    for (const [a, b] of segs) {
+      forkParts.push({
+        geometry: bakeRackLocal(createCylBetween(a, b, railR, railR, 6)),
+        material: pal.darkMetal,
+      });
+    }
+  };
+  rackLoop(rY0);
+  rackLoop(rY1);
+  for (const sx of [-rW, rW]) {
+    for (const sz of [rZ0, rZ1]) {
+      forkParts.push({
+        geometry: bakeRackLocal(createCylBetween([sx, rY0, sz], [sx, rY1, sz], railR, railR, 6)),
+        material: pal.darkMetal,
+      });
+    }
+    // Fork axle diagonal support struts & fork crown bracket
+    forkParts.push({
+      geometry: bakeRackLocal(createCylBetween([sx * 0.92, rY0, (rZ0 + rZ1) * 0.5], [sx * 0.36, 0.37, 0.245], 0.007, 0.007, 6)),
+      material: pal.darkMetal,
+    });
+  }
+  forkParts.push({
+    geometry: bakeRackLocal(createCylBetween([0, rY0, rZ0], [0, 0.69, 0.04], 0.009, 0.009, 6)),
+    material: pal.darkMetal,
+  });
+
+  // Wooden deck slats inside the front porteur rack
+  for (const sx of [-0.095, -0.032, 0.032, 0.095]) {
+    const slat = new THREE.BoxGeometry(0.048, 0.012, rZ1 - rZ0 - 0.025);
+    slat.translate(sx, rY0 + 0.006, (rZ0 + rZ1) * 0.5);
+    forkParts.push({ geometry: bakeRackLocal(slat), material: pal.commuterWood });
+  }
+
+  // Downtube bottle cage accent
+  const cage = new THREE.BoxGeometry(0.065, 0.14, 0.065);
+  cage.rotateX(-0.72);
+  cage.translate(0, 0.60, 0.11);
+  frameParts.push({ geometry: bakeRackLocal(cage), material: pal.darkMetal });
+  const cageClip = new THREE.BoxGeometry(0.072, 0.025, 0.03);
+  cageClip.rotateX(-0.72);
+  cageClip.translate(0, 0.61, 0.12);
+  frameParts.push({ geometry: bakeRackLocal(cageClip), material: pal.mtbAccent });
+
+  return {
+    spec,
+    frameParts,
+    forkParts,
+    frontWheelParts,
+    rearWheelParts,
+    crankParts,
+    pedalRParts,
+    pedalLParts,
+    jockeyUpperParts: upperParts,
+    jockeyLowerParts: lowerParts,
+    jockeyUpperPos: upperPos,
+    jockeyLowerPos: lowerPos,
+  };
+}
+
 function buildGroupFromParts(
   parts: BakedPart[],
   isPlayer: boolean,
@@ -1918,7 +2188,7 @@ export function instantiateBikeModel(
   };
 }
 
-const SKIP_LIVERY_HEX = new Set([0x181b22, 0x151820, 0x262a33, 0x383e4a, 0x3b2a20, 0x1f2630]);
+const SKIP_LIVERY_HEX = new Set([0x181b22, 0x151820, 0x262a33, 0x383e4a, 0x3b2a20, 0x1f2630, 0xb87344, 0xc69358]);
 
 export function applyBikeLivery(
   inst: BikeModelInstance | null,

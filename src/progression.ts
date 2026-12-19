@@ -72,6 +72,7 @@ export const HELMET_COLOR_CATALOG: readonly HelmetColorSpec[] = [
 
 export const BIKE_SHOP_CATALOG: readonly BikeShopSpec[] = [
   { id: 'seli', cost: 0 },
+  { id: 'commuter', cost: 200 },
   { id: 'fixie', cost: 250 },
   { id: 'roadbike', cost: 350 },
   { id: 'gravel', cost: 450 },

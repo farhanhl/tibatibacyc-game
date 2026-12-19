@@ -99,11 +99,13 @@ const EN = {
   bike_tag_seli: '20" Folding',
   bike_tag_gravel: '700×45c Trail',
   bike_tag_mtb: '29" Full-Sus',
+  bike_tag_commuter: '26" Porteur',
   bike_desc_roadbike: 'Aero roadbike with 2×11-speed groupset & rim brakes. Highest top speed on Jl. Ahmad Yani straights & Flyover descents.',
   bike_desc_fixie: 'Brakeless fixed-gear with 3-spoke & 80mm deep rims, bullhorn bars & foot straps. Hold Brake (S) + Steer (A/D) to skid.',
   bike_desc_seli: '20" folding bike with CNC hinge, 9-speed drivetrain, fenders & rear rack. Most agile with the highest bunnyhop.',
   bike_desc_gravel: '700×45c tanwall tires, 1×12 mullet drivetrain, hydraulic disc brakes, and bikepacking bags. Stable on City Forest gravel and mud.',
   bike_desc_mtb: '29" full-suspension MTB with Kashima fork, 203mm rotors, and 1×12 Eagle. Built for mud, rocks, bunnyhops, and steep trails.',
+  bike_desc_commuter: 'Classic silver steel commuter with swept-back bars, tan leather saddle & grips, and a wooden-deck front porteur rack. Agile in traffic and steady for cargo shifts.',
 
   // Free Roam Online / Multiplayer
   net_aria: 'Select Connection Mode',
@@ -471,7 +473,7 @@ const EN = {
   prompt_ticket: '[E] Buy Kalimalang Water Park Ticket',
   prompt_board_boat: '[E] Board {boat} (Ticket Active)',
   prompt_pier_need_ticket: '[E] Water Park Pier: buy a ticket at the booth first',
-  prompt_bike_rack: '[E] Swap Bike (Roadbike / Fixie / Folding / Gravel)',
+  prompt_bike_rack: '[E] Swap Bike (Roadbike / Fixie / Folding / Gravel / Commuter)',
   prompt_lift_bike: '[F] Lift & Ride Bike',
   prompt_shop: '[E] Order {item} · {shop}',
   prompt_mission: '[E] Mission: {title}',
@@ -727,11 +729,13 @@ const ID: Record<TranslationKey, string> = {
   bike_tag_seli: '20" Lipat',
   bike_tag_gravel: '700×45c Jelajah',
   bike_tag_mtb: '29" Suspensi Penuh',
+  bike_tag_commuter: '26" Rak Depan',
   bike_desc_roadbike: 'Aero roadbike full groupset 2×11-speed & rim brake. Top speed tertinggi di trek lurus Jl. Ahmad Yani & turunan Flyover.',
   bike_desc_fixie: 'Fixed-gear brakeless 3-spoke & velg 80mm, stang bullhorn & foot strap. Tahan Rem (S) + Belok (A/D) untuk skid.',
   bike_desc_seli: 'Sepeda lipat 20" engsel CNC, drivetrain 9-speed, fender & rak belakang. Paling lincah dengan lompatan tertinggi.',
   bike_desc_gravel: 'Ban 700×45c tanwall, drivetrain 1×12 mullet, rem cakram hidrolik, dan tas bikepacking. Stabil di jalur kerikil dan lumpur Hutan Kota.',
   bike_desc_mtb: 'MTB 29" suspensi penuh dengan fork Kashima, cakram 203mm, dan 1×12 Eagle. Tangguh untuk lumpur, batu, lompatan, dan turunan curam.',
+  bike_desc_commuter: 'Sepeda commuter besi silver klasik dengan stang santai, sadel & grip kulit cokelat, serta rak keranjang depan berlapis kayu. Lincah di kota dan stabil bawa paket.',
 
   // Free Roam Online / Multiplayer
   net_aria: 'Pilih Mode Koneksi',
@@ -1099,7 +1103,7 @@ const ID: Record<TranslationKey, string> = {
   prompt_ticket: '[E] Beli Tiket Wisata Air Kalimalang',
   prompt_board_boat: '[E] Naik {boat} (Tiket Aktif)',
   prompt_pier_need_ticket: '[E] Dermaga Wisata Air: beli tiket dulu di loket',
-  prompt_bike_rack: '[E] Tukar Sepeda (Roadbike / Fixie / Seli / Gravel)',
+  prompt_bike_rack: '[E] Tukar Sepeda (Roadbike / Fixie / Seli / Gravel / Commuter)',
   prompt_lift_bike: '[F] Berdirikan & Naik Sepeda',
   prompt_shop: '[E] Pesan {item} · {shop}',
   prompt_mission: '[E] Misi: {title}',
@@ -1516,6 +1520,7 @@ export function localizeBikeLabel(bike: BikeType): string {
   if (bike === 'fixie') return 'Fixie';
   if (bike === 'gravel') return currentLang === 'id' ? 'Sepeda Gravel' : 'Gravel Bike';
   if (bike === 'mtb') return currentLang === 'id' ? 'Sepeda Gunung' : 'Mountain Bike';
+  if (bike === 'commuter') return currentLang === 'id' ? 'Sepeda Commuter' : 'Commuter Bike';
   return currentLang === 'id' ? 'Sepeda Lipat' : 'Folding Bike';
 }
 

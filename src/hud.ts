@@ -762,6 +762,13 @@ export class HudController {
         hop: 94,
         agile: 93,
       },
+      commuter: {
+        desc: t('bike_desc_commuter'),
+        speed: 85,
+        accel: 86,
+        hop: 84,
+        agile: 92,
+      },
     };
     const s = specs[bikeType];
     if (this.statSpeedEl) this.statSpeedEl.style.width = `${s.speed}%`;
@@ -780,6 +787,7 @@ export class HudController {
       seli: { desc: t('bike_desc_seli'), speed: 80, accel: 88, hop: 98, agile: 98 },
       gravel: { desc: t('bike_desc_gravel'), speed: 89, accel: 88, hop: 86, agile: 90 },
       mtb: { desc: t('bike_desc_mtb'), speed: 84, accel: 92, hop: 94, agile: 93 },
+      commuter: { desc: t('bike_desc_commuter'), speed: 85, accel: 86, hop: 84, agile: 92 },
     };
     const s = specs[bikeType];
     this.shopStatSpeedEl.style.width = `${s.speed}%`;

@@ -50,6 +50,7 @@ const SURFACE_MULT: Record<BikeType, Record<CoastalSurface, number>> = {
   seli: { asphalt: 0.93, wood_pier: 1.0, gravel: 0.90, sand: 0.82, mud_water: 0.78 },
   fixie: { asphalt: 0.98, wood_pier: 0.98, gravel: 0.86, sand: 0.76, mud_water: 0.74 },
   roadbike: { asphalt: 1.05, wood_pier: 1.02, gravel: 0.84, sand: 0.72, mud_water: 0.68 },
+  commuter: { asphalt: 0.96, wood_pier: 1.0, gravel: 0.94, sand: 0.86, mud_water: 0.82 },
 };
 
 export function createCoastalRacers(

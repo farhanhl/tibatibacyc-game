@@ -479,19 +479,19 @@ export class CourierRushController {
 
   public onTrafficBump(bikeType: BikeType, callbacks: CourierCallbacks): void {
     if (!this.activeOrder) return;
-    const dmg = bikeType === 'mtb' ? 0.12 : 0.24;
+    const dmg = bikeType === 'mtb' ? 0.12 : bikeType === 'commuter' ? 0.15 : 0.24;
     this.applyConditionDamage(dmg, callbacks);
   }
 
   public onSpeedBumpHit(bikeType: BikeType, callbacks: CourierCallbacks): void {
     if (!this.activeOrder) return;
-    const dmg = bikeType === 'mtb' ? 0.06 : 0.12;
+    const dmg = bikeType === 'mtb' ? 0.06 : bikeType === 'commuter' ? 0.07 : 0.12;
     this.applyConditionDamage(dmg, callbacks);
   }
 
   public onCatHit(bikeType: BikeType, callbacks: CourierCallbacks): void {
     if (!this.activeOrder) return;
-    const dmg = bikeType === 'mtb' ? 0.05 : 0.10;
+    const dmg = bikeType === 'mtb' ? 0.05 : bikeType === 'commuter' ? 0.06 : 0.10;
     this.applyConditionDamage(dmg, callbacks);
   }
 
@@ -553,7 +553,7 @@ export class CourierRushController {
     const cSlot = CONSTRUCTION_SLOTS[this.constructionSlotIdx];
     if (!onFlyover && this.constructionCooldown <= 0 && Math.hypot(px - cSlot.x, pz - cSlot.z) < 2.6) {
       this.constructionCooldown = 1.8;
-      this.applyConditionDamage(bikeType === 'mtb' ? 0.08 : 0.16, callbacks);
+      this.applyConditionDamage(bikeType === 'mtb' ? 0.08 : bikeType === 'commuter' ? 0.10 : 0.16, callbacks);
       callbacks.onConeHit();
     }
 

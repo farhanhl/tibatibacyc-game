@@ -17,7 +17,7 @@ export type WeatherMode = 'cerah' | 'gerimis';
 export type TimeOfDay = 'pagi' | 'siang' | 'sore' | 'malam';
 export type QualityPreset = 'ringan' | 'standar' | 'tinggi';
 export type Language = 'en' | 'id';
-export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel' | 'mtb';
+export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel' | 'mtb' | 'commuter';
 export type BikeLiveryId =
   | 'default'
   | 'merah_putih'

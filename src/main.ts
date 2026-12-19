@@ -2359,12 +2359,13 @@ function main(): void {
     multiplayer.leave();
   });
 
-  const BIKE_CATALOG: ReadonlyArray<{ id: BikeType; name: string; tagKey: 'bike_tag_roadbike' | 'bike_tag_fixie' | 'bike_tag_seli' | 'bike_tag_gravel' | 'bike_tag_mtb' }> = [
+  const BIKE_CATALOG: ReadonlyArray<{ id: BikeType; name: string; tagKey: 'bike_tag_roadbike' | 'bike_tag_fixie' | 'bike_tag_seli' | 'bike_tag_gravel' | 'bike_tag_mtb' | 'bike_tag_commuter' }> = [
     { id: 'roadbike', name: 'ROADBIKE', tagKey: 'bike_tag_roadbike' },
     { id: 'fixie', name: 'FIXIE', tagKey: 'bike_tag_fixie' },
     { id: 'seli', name: 'SELI', tagKey: 'bike_tag_seli' },
     { id: 'gravel', name: 'GRAVEL', tagKey: 'bike_tag_gravel' },
     { id: 'mtb', name: 'MTB', tagKey: 'bike_tag_mtb' },
+    { id: 'commuter', name: 'COMMUTER', tagKey: 'bike_tag_commuter' },
   ];
 
   const bikeSlideEl = document.getElementById('bike-slide');
