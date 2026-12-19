@@ -27,6 +27,7 @@ export const CROWD_CHEER_AUDIO_URL = './assets/sound/crowd-cheer.mp3';
 export const DRINK_AUDIO_URL = './assets/sound/drink.mp3';
 export const EAT_AUDIO_URL = './assets/sound/eat.mp3';
 export const MOTORCYCLE_HORN_AUDIO_URL = './assets/sound/motorcycle-horn.mp3';
+export const NOT_ENOUGH_COIN_AUDIO_URL = './assets/object/vehicles/not-enough-coin.mp3';
 export const OCEAN_WAVES_AUDIO_URL = './assets/sound/ocean-waves.mp3';
 export const ORDER_DING_AUDIO_URL = './assets/sound/order-ding.mp3';
 export const TELOLET_AUDIO_URL = './assets/sound/telolet.mp3';
@@ -67,6 +68,7 @@ type SfxKey =
   | 'drink'
   | 'eat'
   | 'moto_horn'
+  | 'not_enough_coin'
   | 'order_ding'
   | 'telolet'
   | 'water_splash';
@@ -80,6 +82,7 @@ const SFX_URLS: Record<SfxKey, string> = {
   drink: DRINK_AUDIO_URL,
   eat: EAT_AUDIO_URL,
   moto_horn: MOTORCYCLE_HORN_AUDIO_URL,
+  not_enough_coin: NOT_ENOUGH_COIN_AUDIO_URL,
   order_ding: ORDER_DING_AUDIO_URL,
   telolet: TELOLET_AUDIO_URL,
   water_splash: WATER_SPLASH_AUDIO_URL,
@@ -1643,6 +1646,12 @@ export class ProceduralAudio {
     if (this.playClip('coin', { volume: 0.78, cooldownMs: 140 })) return;
     this.tone(987.77, 'sine', 0.08, 0.09);
     setTimeout(() => this.tone(1318.51, 'sine', 0.09, 0.14), 70);
+  }
+
+  playNotEnoughCoin(): void {
+    if (this.muted) return;
+    if (this.playClip('not_enough_coin', { volume: 0.82, cooldownMs: 250 })) return;
+    this.playHazardBump();
   }
 
   playCarHornShort(): void {

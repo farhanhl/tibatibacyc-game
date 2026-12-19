@@ -2702,7 +2702,7 @@ function main(): void {
       }
       syncBellUI();
     } else {
-      audio.playHazardBump();
+      audio.playNotEnoughCoin();
       hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
     }
   });
@@ -3318,7 +3318,7 @@ function main(): void {
         hud.updateGarageStats(shopViewedBike);
         syncShopGarageUI();
       } else {
-        audio.playHazardBump();
+        audio.playNotEnoughCoin();
         hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
       }
     } else if (shopActiveTab === 'char') {
@@ -3341,7 +3341,7 @@ function main(): void {
         syncCyclistCarouselUI(0);
         syncShopGarageUI();
       } else {
-        audio.playHazardBump();
+        audio.playNotEnoughCoin();
         hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
       }
     } else if (shopActiveTab === 'helmet') {
@@ -3365,7 +3365,7 @@ function main(): void {
           syncHelmetUI();
           syncShopGarageUI();
         } else {
-          audio.playHazardBump();
+          audio.playNotEnoughCoin();
           hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
         }
       } else if (shopViewedHelmet !== 'supreme') {
@@ -3382,7 +3382,7 @@ function main(): void {
           syncHelmetUI();
           syncShopGarageUI();
         } else {
-          audio.playHazardBump();
+          audio.playNotEnoughCoin();
           hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
         }
       }
@@ -3398,7 +3398,7 @@ function main(): void {
         syncLiveryUI();
         syncShopGarageUI();
       } else {
-        audio.playHazardBump();
+        audio.playNotEnoughCoin();
         hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
       }
     }
