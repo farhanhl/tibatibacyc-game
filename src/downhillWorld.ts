@@ -547,26 +547,37 @@ export class DownhillWorld {
       }
     }
 
-    // Start & Finish Wooden Arch Gantries
+    // Start & Finish Gantries (PolyMolly start-and-finish.glb)
     const buildGantry = (s: number, title: string, sub: string, color: string): void => {
       this.track.samplePose(s, 0, this.tmpSample);
       const g = new THREE.Group();
       g.position.copy(this.tmpSample.pos);
       g.rotation.y = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
-      for (const sx of [-5.2, 5.2]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.46, 0.45), darkWoodMat);
-        post.position.set(sx, 2.23, 0);
-        g.add(post);
-      }
+
+      this.sampleTerrainPos(s, -6.1, this.tmpSampleB);
+      const leftY = this.tmpSampleB.pos.y;
+      this.sampleTerrainPos(s, 6.1, this.tmpSampleB);
+      const rightY = this.tmpSampleB.pos.y;
+      const baseOffY = Math.min(leftY, rightY, this.tmpSample.pos.y) - this.tmpSample.pos.y - 0.15;
+
+      void loadPolyAsset(POLY_UTILITIES.startAndFinish)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 0.8);
+          inst.group.position.y = baseOffY;
+          inst.group.rotation.y = Math.PI;
+          g.add(inst.group);
+        })
+        .catch(() => {});
+
       const board = new THREE.Mesh(
-        new THREE.BoxGeometry(11.2, 1.5, 0.35),
+        new THREE.BoxGeometry(9.6, 1.25, 0.24),
         new THREE.MeshStandardMaterial({
           map: makeTrailSignTexture(title, sub, '#14161c', '#ffffff', color),
           roughness: 0.78,
           metalness: 0.04,
         })
       );
-      board.position.set(0, 5.2, 0);
+      board.position.set(0, baseOffY + 6.55, 0);
       g.add(board);
       this.group.add(g);
     };

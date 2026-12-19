@@ -89,23 +89,37 @@ import {
   CYCLIST_SHOP_CATALOG,
   getBikeCost,
   getCyclistCost,
+  getEffectiveHelmet,
   getGowesCoins,
   getSelectedBell,
   getSelectedBike,
   getSelectedCyclist,
+  getSelectedHelmet,
+  getSelectedHelmetColor,
   getSelectedLivery,
+  getShowHelmet,
+  getHelmetColorCost,
+  getHelmetCost,
   getUnlockedBikes,
   getUnlockedCyclists,
+  getUnlockedHelmets,
   getUnlockedLiveries,
+  HELMET_CATALOG,
+  HELMET_COLOR_CATALOG,
   isBellUnlocked,
   isBikeUnlocked,
   isCyclistUnlocked,
+  isHelmetColorUnlocked,
+  isHelmetUnlocked,
   isLiveryUnlocked,
   LIVERY_CATALOG,
   loadProgression,
+  setShowHelmet,
   unlockOrSelectBell,
   unlockOrSelectBike,
   unlockOrSelectCyclist,
+  unlockOrSelectHelmet,
+  unlockOrSelectHelmetColor,
   unlockOrSelectLivery,
 } from './progression';
 import {
@@ -118,6 +132,8 @@ import {
   DownhillSample,
   GameMode,
   GamePhase,
+  HelmetColorId,
+  HelmetId,
   Language,
   QualityPreset,
   RacerState,
@@ -435,6 +451,7 @@ function main(): void {
   let racers = createInitialRacers(selectedBike, selectedCyclist);
   const cyclistMeshes = racers.map((r) => new CyclistMesh(raceWorldGroup, r));
   let player = racers.find((r) => r.isPlayer)!;
+  cyclistMeshes[player.id]?.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
   const raceGarageWalkerMesh = new WalkingRiderMesh(raceWorldGroup, player);
   raceGarageWalkerMesh.root.visible = false;
   const garageWalkerPosTmp = new THREE.Vector3();
@@ -1188,6 +1205,7 @@ function main(): void {
         freeRoamPlayerMesh.setBikeType(selectedBike);
         freeRoamPlayerMesh.setCyclistId(selectedCyclist);
         freeRoamPlayerMesh.setLivery(getSelectedLivery());
+        freeRoamPlayerMesh.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
         freeRoamWalkerMesh?.setCyclistId(selectedCyclist);
       }
       if (mode === 'courier') {
@@ -1284,6 +1302,7 @@ function main(): void {
       }
     });
     raceGarageWalkerMesh.setCyclistId(selectedCyclist);
+    raceGarageWalkerMesh.setPreviewHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
     raceGarageWalkerMesh.triggerEmote('wave', 1.8);
     if (freeRoamSim && freeRoamPlayerMesh) {
       freeRoamSim.player.bikeType = selectedBike;
@@ -1310,6 +1329,7 @@ function main(): void {
         }
       });
       downhillGarageWalkerMesh?.setCyclistId(selectedCyclist);
+      downhillGarageWalkerMesh?.setPreviewHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
       downhillGarageWalkerMesh?.triggerEmote('wave', 1.8);
     }
     if (coastalPlayer && coastalMeshes.length > 0) {
@@ -1325,6 +1345,7 @@ function main(): void {
         }
       });
       coastalGarageWalkerMesh?.setCyclistId(selectedCyclist);
+      coastalGarageWalkerMesh?.setPreviewHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
       coastalGarageWalkerMesh?.triggerEmote('wave', 1.8);
     }
     hud.setDismounted(false);
@@ -1335,6 +1356,7 @@ function main(): void {
     syncCyclistCarouselUI(0);
     syncCareerModeTabsUI(0);
     syncLiveryUI();
+    syncHelmetUI();
     syncCareerModeTabsUI();
     hud.updateGarageStats(selectedBike);
     updateRoamNetUI();
@@ -1344,7 +1366,7 @@ function main(): void {
   let savedOutdoorFog: THREE.Fog | THREE.FogExp2 | null = null;
   const ensureGarageWorld = (): GarageWorld => {
     if (!garageWorld) {
-      garageWorld = new GarageWorld(selectedBike, selectedCyclist, getSelectedLivery());
+      garageWorld = new GarageWorld(selectedBike, selectedCyclist, getSelectedLivery(), getEffectiveHelmet(), getSelectedHelmetColor());
       garageWorld.group.visible = false;
       scene.add(garageWorld.group);
     }
@@ -1549,6 +1571,7 @@ function main(): void {
     closeExitScreen();
     resetCameraOrbit();
     resetLiveryPreviewToEquipped();
+    resetHelmetPreviewToEquipped();
     restoreOutdoorSceneFromShop();
     if (gameMode !== 'race') {
       applyGameMode('race');
@@ -1620,6 +1643,7 @@ function main(): void {
       freeRoamSim.reset(selectedBike, freeRoamWorld);
       freeRoamPlayerMesh.setBikeType(selectedBike);
       freeRoamPlayerMesh.setLivery(getSelectedLivery());
+      freeRoamPlayerMesh.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
       freeRoamPlayerMesh.setRiderVisible(true);
       if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
       hud.setDismounted(false);
@@ -1770,6 +1794,7 @@ function main(): void {
   const launchPlay = (): void => {
     if (phase !== 'garage' && phase !== 'title') return;
     resetLiveryPreviewToEquipped();
+    resetHelmetPreviewToEquipped();
     closeSettingsModal();
     resetCameraOrbit();
     snapCameraNextFrame = true;
@@ -1788,6 +1813,7 @@ function main(): void {
         freeRoamPlayerMesh.setBikeType(selectedBike);
         freeRoamPlayerMesh.setCyclistId(selectedCyclist);
         freeRoamPlayerMesh.setLivery(getSelectedLivery());
+        freeRoamPlayerMesh.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
         freeRoamPlayerMesh.setRiderVisible(true);
         if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
         hud.setDismounted(false);
@@ -1835,7 +1861,10 @@ function main(): void {
           m.setRiderVisible(true);
           m.setBikeType(coastalRacers[i].bikeType);
           if (coastalRacers[i].cyclistId) m.setCyclistId(coastalRacers[i].cyclistId);
-          if (coastalRacers[i].isPlayer) m.setLivery(getSelectedLivery());
+          if (coastalRacers[i].isPlayer) {
+            m.setLivery(getSelectedLivery());
+            m.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
+          }
         });
         hud.initCoastalMinimap(coastalTrack, coastalRacers);
       }
@@ -1876,7 +1905,10 @@ function main(): void {
           m.setRiderVisible(true);
           m.setBikeType(downhillRacers[i].bikeType);
           if (downhillRacers[i].cyclistId) m.setCyclistId(downhillRacers[i].cyclistId);
-          if (downhillRacers[i].isPlayer) m.setLivery(getSelectedLivery());
+          if (downhillRacers[i].isPlayer) {
+            m.setLivery(getSelectedLivery());
+            m.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
+          }
         });
         hud.initDownhillMinimap(downhillTrack, downhillRacers);
       }
@@ -1914,7 +1946,10 @@ function main(): void {
       m.root.visible = true;
       m.setRiderVisible(true);
       m.setBikeType(racers[i].bikeType);
-      if (racers[i].isPlayer) m.setLivery(getSelectedLivery());
+      if (racers[i].isPlayer) {
+        m.setLivery(getSelectedLivery());
+        m.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
+      }
     });
     audio.stopFinish();
     audio.stopCountdown();
@@ -1946,6 +1981,7 @@ function main(): void {
         freeRoamPlayerMesh.setBikeType(selectedBike);
         freeRoamPlayerMesh.setCyclistId(selectedCyclist);
         freeRoamPlayerMesh.setLivery(getSelectedLivery());
+        freeRoamPlayerMesh.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
         freeRoamPlayerMesh.setRiderVisible(true);
         if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
         hud.setDismounted(false);
@@ -1970,6 +2006,7 @@ function main(): void {
         freeRoamSim.reset(selectedBike, freeRoamWorld);
         freeRoamPlayerMesh.setBikeType(selectedBike);
         freeRoamPlayerMesh.setLivery(getSelectedLivery());
+        freeRoamPlayerMesh.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
         freeRoamPlayerMesh.setRiderVisible(true);
         if (freeRoamWalkerMesh) freeRoamWalkerMesh.root.visible = false;
         hud.setDismounted(false);
@@ -1996,7 +2033,10 @@ function main(): void {
           m.setRiderVisible(true);
           m.setBikeType(coastalRacers[i].bikeType);
           if (coastalRacers[i].cyclistId) m.setCyclistId(coastalRacers[i].cyclistId);
-          if (coastalRacers[i].isPlayer) m.setLivery(getSelectedLivery());
+          if (coastalRacers[i].isPlayer) {
+            m.setLivery(getSelectedLivery());
+            m.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
+          }
         });
         hud.initCoastalMinimap(coastalTrack, coastalRacers);
       }
@@ -2021,7 +2061,10 @@ function main(): void {
           m.setRiderVisible(true);
           m.setBikeType(downhillRacers[i].bikeType);
           if (downhillRacers[i].cyclistId) m.setCyclistId(downhillRacers[i].cyclistId);
-          if (downhillRacers[i].isPlayer) m.setLivery(getSelectedLivery());
+          if (downhillRacers[i].isPlayer) {
+            m.setLivery(getSelectedLivery());
+            m.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
+          }
         });
         hud.initDownhillMinimap(downhillTrack, downhillRacers);
       }
@@ -2041,7 +2084,10 @@ function main(): void {
       m.setRiderVisible(true);
       m.setBikeType(racers[i].bikeType);
       if (racers[i].cyclistId) m.setCyclistId(racers[i].cyclistId);
-      if (racers[i].isPlayer) m.setLivery(getSelectedLivery());
+      if (racers[i].isPlayer) {
+        m.setLivery(getSelectedLivery());
+        m.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
+      }
     });
     sim.setTotalLaps(selectedRaceLaps);
     sim.reset(selectedBike);
@@ -2397,6 +2443,12 @@ function main(): void {
     return list.length > 0 ? list : [LIVERY_CATALOG[0]];
   };
 
+  const getOwnedHelmetEntries = () => {
+    const owned = new Set(getUnlockedHelmets());
+    const list = HELMET_CATALOG.filter((h) => owned.has(h.id));
+    return list.length > 0 ? list : [HELMET_CATALOG[0]];
+  };
+
   const syncBikeCarouselUI = (dir: -1 | 0 | 1 = 0): void => {
     const entries = getOwnedBikeEntries();
     const idx = Math.max(0, entries.findIndex((b) => b.id === selectedBike));
@@ -2509,6 +2561,74 @@ function main(): void {
   bindCarouselSwipe(liverySlideEl, (delta) => {
     audio.playMenuClick();
     stepOwnedLivery(delta);
+  });
+
+  // Helmet Carousel (Career menu — owned helmets only)
+  const helmetNameEl = document.getElementById('helmet-name');
+  const helmetCounterEl = document.getElementById('helmet-counter');
+  const helmetSlideEl = document.getElementById('helmet-slide');
+  const helmetDotsEl = document.getElementById('helmet-dots');
+  let helmetDotBtns: HTMLButtonElement[] = [];
+
+  const syncHelmetUI = (): void => {
+    const entries = getOwnedHelmetEntries();
+    const equippedId = getSelectedHelmet();
+    const idx = Math.max(0, entries.findIndex((h) => h.id === equippedId));
+    const spec = entries[idx];
+    if (helmetNameEl) helmetNameEl.textContent = t(`helmet_${spec.id}` as Parameters<typeof t>[0]);
+    if (helmetCounterEl) helmetCounterEl.textContent = `${idx + 1} / ${entries.length}`;
+    if (helmetDotBtns.length !== entries.length) {
+      helmetDotBtns = renderCarouselDots(helmetDotsEl, entries.length, (i) => {
+        const picked = getOwnedHelmetEntries()[i];
+        if (!picked) return;
+        unlockOrSelectHelmet(picked.id);
+        applyHelmetPreview(picked.id);
+        syncHelmetUI();
+      });
+    }
+    helmetDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
+  };
+  syncHelmetUI();
+
+  const applyHelmetPreview = (id: HelmetId | null, colorId: HelmetColorId = getSelectedHelmetColor()): void => {
+    cyclistMeshes[player.id]?.setHelmet(id, colorId);
+    freeRoamPlayerMesh?.setHelmet(id, colorId);
+    raceGarageWalkerMesh.setPreviewHelmet(id, colorId);
+    downhillGarageWalkerMesh?.setPreviewHelmet(id, colorId);
+    coastalGarageWalkerMesh?.setPreviewHelmet(id, colorId);
+    const dhIdx = downhillRacers.findIndex((r) => r.isPlayer);
+    if (dhIdx >= 0) downhillMeshes[dhIdx]?.setHelmet(id, colorId);
+    const cgIdx = coastalRacers.findIndex((r) => r.isPlayer);
+    if (cgIdx >= 0) coastalMeshes[cgIdx]?.setHelmet(id, colorId);
+  };
+
+  function resetHelmetPreviewToEquipped(): void {
+    const equipped = getEffectiveHelmet();
+    applyHelmetPreview(equipped, getSelectedHelmetColor());
+    syncHelmetUI();
+  }
+
+  const stepOwnedHelmet = (delta: -1 | 1): void => {
+    const entries = getOwnedHelmetEntries();
+    const cur = Math.max(0, entries.findIndex((h) => h.id === getSelectedHelmet()));
+    const nextIdx = (cur + delta + entries.length) % entries.length;
+    const spec = entries[nextIdx];
+    unlockOrSelectHelmet(spec.id);
+    applyHelmetPreview(spec.id);
+    syncHelmetUI();
+  };
+
+  document.getElementById('helmet-prev-btn')?.addEventListener('click', () => {
+    audio.playMenuClick();
+    stepOwnedHelmet(-1);
+  });
+  document.getElementById('helmet-next-btn')?.addEventListener('click', () => {
+    audio.playMenuClick();
+    stepOwnedHelmet(1);
+  });
+  bindCarouselSwipe(helmetSlideEl, (delta) => {
+    audio.playMenuClick();
+    stepOwnedHelmet(delta);
   });
 
   document.querySelectorAll<HTMLButtonElement>('#race-laps-row .lap-pill').forEach((btn) => {
@@ -2792,11 +2912,13 @@ function main(): void {
     selectLangByIndex(cur + delta, delta);
   });
 
-  type ShopTab = 'bike' | 'char' | 'livery';
+  type ShopTab = 'bike' | 'char' | 'helmet' | 'livery';
   let shopReturnTo: 'title' | 'garage' = 'title';
   let shopActiveTab: ShopTab = 'bike';
   let shopViewedBike: BikeType = getSelectedBike();
   let shopViewedCyclist: CyclistId = getSelectedCyclist();
+  let shopViewedHelmet: HelmetId = getSelectedHelmet();
+  let shopViewedHelmetColor: HelmetColorId = getSelectedHelmetColor();
   let shopViewedLivery: BikeLiveryId = getSelectedLivery();
   const shopCamTarget = new THREE.Vector3(0.4, 0.72, 0);
   let shopCamDist = 3.1;
@@ -2811,6 +2933,17 @@ function main(): void {
   const shopCharCounterEl = document.getElementById('shop-char-counter');
   const shopCharSlideEl = document.getElementById('shop-char-slide');
   const shopCharDotsEl = document.getElementById('shop-char-dots');
+  const shopHelmetNameEl = document.getElementById('shop-helmet-name');
+  const shopHelmetCounterEl = document.getElementById('shop-helmet-counter');
+  const shopHelmetSlideEl = document.getElementById('shop-helmet-slide');
+  const shopHelmetDotsEl = document.getElementById('shop-helmet-dots');
+  const shopHelmetColorBlockEl = document.getElementById('shop-helmet-color-block');
+  const shopHelmetColorNameEl = document.getElementById('shop-helmet-color-name');
+  const shopHelmetColorSwatchEl = document.getElementById('shop-helmet-color-swatch');
+  const shopHelmetColorCounterEl = document.getElementById('shop-helmet-color-counter');
+  const shopHelmetColorSlideEl = document.getElementById('shop-helmet-color-slide');
+  const shopHelmetColorDotsEl = document.getElementById('shop-helmet-color-dots');
+  const shopHelmetToggleBtn = document.getElementById('shop-helmet-toggle') as HTMLButtonElement | null;
   const shopLiveryNameEl = document.getElementById('shop-livery-name');
   const shopLiverySwatchEl = document.getElementById('shop-livery-swatch');
   const shopLiveryCounterEl = document.getElementById('shop-livery-counter');
@@ -2820,6 +2953,8 @@ function main(): void {
 
   let shopBikeDotBtns: HTMLButtonElement[] = [];
   let shopCharDotBtns: HTMLButtonElement[] = [];
+  let shopHelmetDotBtns: HTMLButtonElement[] = [];
+  let shopHelmetColorDotBtns: HTMLButtonElement[] = [];
   let shopLiveryDotBtns: HTMLButtonElement[] = [];
 
   const syncShopGarageUI = (): void => {
@@ -2842,6 +2977,32 @@ function main(): void {
     if (shopCharCounterEl) shopCharCounterEl.textContent = `${cIdx + 1} / ${CYCLIST_SHOP_CATALOG.length}`;
     shopCharDotBtns.forEach((d, i) => d.classList.toggle('active', i === cIdx));
 
+    const hIdx = Math.max(0, HELMET_CATALOG.findIndex((h) => h.id === shopViewedHelmet));
+    const hSpec = HELMET_CATALOG[hIdx];
+    const hUnlocked = isHelmetUnlocked(hSpec.id);
+    const hEquipped = getSelectedHelmet() === hSpec.id;
+    const isSupreme = hSpec.id === 'supreme';
+    if (shopHelmetNameEl) shopHelmetNameEl.textContent = t(`helmet_${hSpec.id}` as Parameters<typeof t>[0]);
+    if (shopHelmetCounterEl) shopHelmetCounterEl.textContent = `${hIdx + 1} / ${HELMET_CATALOG.length}`;
+    shopHelmetDotBtns.forEach((d, i) => d.classList.toggle('active', i === hIdx));
+    if (shopHelmetColorBlockEl) shopHelmetColorBlockEl.hidden = isSupreme;
+
+    const hcIdx = Math.max(0, HELMET_COLOR_CATALOG.findIndex((c) => c.id === shopViewedHelmetColor));
+    const hcSpec = HELMET_COLOR_CATALOG[hcIdx];
+    const hcUnlocked = isHelmetColorUnlocked(hcSpec.id);
+    const hcEquipped = getSelectedHelmetColor() === hcSpec.id;
+    if (shopHelmetColorNameEl) shopHelmetColorNameEl.textContent = t(`helmet_color_${hcSpec.id}` as Parameters<typeof t>[0]);
+    if (shopHelmetColorSwatchEl) shopHelmetColorSwatchEl.style.background = hcSpec.swatchCss;
+    if (shopHelmetColorCounterEl) shopHelmetColorCounterEl.textContent = `${hcIdx + 1} / ${HELMET_COLOR_CATALOG.length}`;
+    shopHelmetColorDotBtns.forEach((d, i) => d.classList.toggle('active', i === hcIdx));
+
+    if (shopHelmetToggleBtn) {
+      const shown = getShowHelmet();
+      shopHelmetToggleBtn.classList.toggle('active', shown);
+      shopHelmetToggleBtn.setAttribute('aria-checked', shown ? 'true' : 'false');
+      shopHelmetToggleBtn.textContent = shown ? t('toggle_on') : t('toggle_off');
+    }
+
     const lIdx = Math.max(0, LIVERY_CATALOG.findIndex((l) => l.id === shopViewedLivery));
     const lSpec = LIVERY_CATALOG[lIdx];
     const lUnlocked = isLiveryUnlocked(lSpec.id);
@@ -2863,6 +3024,28 @@ function main(): void {
         equipped = cEquipped;
         unlocked = cUnlocked;
         cost = getCyclistCost(shopViewedCyclist);
+      } else if (shopActiveTab === 'helmet') {
+        if (!hUnlocked) {
+          equipped = false;
+          unlocked = false;
+          cost = getHelmetCost(shopViewedHelmet);
+        } else if (!hEquipped) {
+          equipped = false;
+          unlocked = true;
+          cost = 0;
+        } else if (!isSupreme && !hcUnlocked) {
+          equipped = false;
+          unlocked = false;
+          cost = getHelmetColorCost(shopViewedHelmetColor);
+        } else if (!isSupreme && !hcEquipped) {
+          equipped = false;
+          unlocked = true;
+          cost = 0;
+        } else {
+          equipped = true;
+          unlocked = true;
+          cost = 0;
+        }
       } else {
         equipped = lEquipped;
         unlocked = lUnlocked;
@@ -2886,9 +3069,11 @@ function main(): void {
     });
     const bikePanel = document.getElementById('shop-tab-bike');
     const charPanel = document.getElementById('shop-tab-char');
+    const helmetPanel = document.getElementById('shop-tab-helmet');
     const liveryPanel = document.getElementById('shop-tab-livery');
     if (bikePanel) bikePanel.hidden = tab !== 'bike';
     if (charPanel) charPanel.hidden = tab !== 'char';
+    if (helmetPanel) helmetPanel.hidden = tab !== 'helmet';
     if (liveryPanel) liveryPanel.hidden = tab !== 'livery';
 
     if (tab === 'char') {
@@ -2896,16 +3081,25 @@ function main(): void {
       shopCamDist = 2.9;
       shopDefaultYaw = -0.25;
       shopDefaultPitch = 0.12;
+      garageWorld?.setPreviewHelmet(null);
+    } else if (tab === 'helmet') {
+      shopCamTarget.set(-0.85, 1.48, 0.15);
+      shopCamDist = 1.45;
+      shopDefaultYaw = -0.32;
+      shopDefaultPitch = 0.08;
+      garageWorld?.setPreviewHelmet(getShowHelmet() ? shopViewedHelmet : null, shopViewedHelmetColor);
     } else if (tab === 'livery') {
       shopCamTarget.set(0.4, 0.72, 0);
       shopCamDist = 2.45;
       shopDefaultYaw = 0.95;
       shopDefaultPitch = 0.14;
+      garageWorld?.setPreviewHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
     } else {
       shopCamTarget.set(0.4, 0.72, 0);
       shopCamDist = 3.1;
       shopDefaultYaw = 0.45;
       shopDefaultPitch = 0.16;
+      garageWorld?.setPreviewHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
     }
     camOrbitYaw = shopDefaultYaw;
     camOrbitPitch = shopDefaultPitch;
@@ -2930,6 +3124,24 @@ function main(): void {
     syncShopGarageUI();
   };
 
+  const stepShopHelmet = (delta: -1 | 1, dir?: -1 | 0 | 1): void => {
+    const cur = HELMET_CATALOG.findIndex((h) => h.id === shopViewedHelmet);
+    const next = (cur + delta + HELMET_CATALOG.length) % HELMET_CATALOG.length;
+    shopViewedHelmet = HELMET_CATALOG[next].id;
+    garageWorld?.setPreviewHelmet(getShowHelmet() ? shopViewedHelmet : null, shopViewedHelmetColor);
+    triggerSlideAnim(shopHelmetSlideEl, dir ?? delta);
+    syncShopGarageUI();
+  };
+
+  const stepShopHelmetColor = (delta: -1 | 1, dir?: -1 | 0 | 1): void => {
+    const cur = HELMET_COLOR_CATALOG.findIndex((c) => c.id === shopViewedHelmetColor);
+    const next = (cur + delta + HELMET_COLOR_CATALOG.length) % HELMET_COLOR_CATALOG.length;
+    shopViewedHelmetColor = HELMET_COLOR_CATALOG[next].id;
+    garageWorld?.setPreviewHelmet(getShowHelmet() ? shopViewedHelmet : null, shopViewedHelmetColor);
+    triggerSlideAnim(shopHelmetColorSlideEl, dir ?? delta);
+    syncShopGarageUI();
+  };
+
   const stepShopLivery = (delta: -1 | 1, dir?: -1 | 0 | 1): void => {
     const cur = LIVERY_CATALOG.findIndex((l) => l.id === shopViewedLivery);
     const next = (cur + delta + LIVERY_CATALOG.length) % LIVERY_CATALOG.length;
@@ -2951,6 +3163,20 @@ function main(): void {
     shopViewedCyclist = CYCLIST_SHOP_CATALOG[i].id;
     garageWorld?.setPreviewCyclist(shopViewedCyclist);
     triggerSlideAnim(shopCharSlideEl, i >= cur ? 1 : -1);
+    syncShopGarageUI();
+  });
+  shopHelmetDotBtns = renderCarouselDots(shopHelmetDotsEl, HELMET_CATALOG.length, (i) => {
+    const cur = HELMET_CATALOG.findIndex((h) => h.id === shopViewedHelmet);
+    shopViewedHelmet = HELMET_CATALOG[i].id;
+    garageWorld?.setPreviewHelmet(getShowHelmet() ? shopViewedHelmet : null, shopViewedHelmetColor);
+    triggerSlideAnim(shopHelmetSlideEl, i >= cur ? 1 : -1);
+    syncShopGarageUI();
+  });
+  shopHelmetColorDotBtns = renderCarouselDots(shopHelmetColorDotsEl, HELMET_COLOR_CATALOG.length, (i) => {
+    const cur = HELMET_COLOR_CATALOG.findIndex((c) => c.id === shopViewedHelmetColor);
+    shopViewedHelmetColor = HELMET_COLOR_CATALOG[i].id;
+    garageWorld?.setPreviewHelmet(getShowHelmet() ? shopViewedHelmet : null, shopViewedHelmetColor);
+    triggerSlideAnim(shopHelmetColorSlideEl, i >= cur ? 1 : -1);
     syncShopGarageUI();
   });
   shopLiveryDotBtns = renderCarouselDots(shopLiveryDotsEl, LIVERY_CATALOG.length, (i) => {
@@ -2985,9 +3211,12 @@ function main(): void {
 
     shopViewedBike = getSelectedBike();
     shopViewedCyclist = getSelectedCyclist();
+    shopViewedHelmet = getSelectedHelmet();
+    shopViewedHelmetColor = getSelectedHelmetColor();
     shopViewedLivery = getSelectedLivery();
     gw.setPreviewBike(shopViewedBike, shopViewedLivery);
     gw.setPreviewCyclist(shopViewedCyclist);
+    gw.setPreviewHelmet(getEffectiveHelmet(), shopViewedHelmetColor);
 
     shopReturnTo = returnTo;
     phase = 'shop_garage';
@@ -3001,6 +3230,7 @@ function main(): void {
     selectedBike = getSelectedBike();
     selectedCyclist = getSelectedCyclist();
     resetLiveryPreviewToEquipped();
+    resetHelmetPreviewToEquipped();
     restoreOutdoorSceneFromShop();
     if (shopReturnTo === 'garage') {
       phase = 'title';
@@ -3014,7 +3244,7 @@ function main(): void {
   document.querySelectorAll<HTMLButtonElement>('#shop-tabs .shop-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tab = btn.dataset.shopTab as ShopTab | undefined;
-      if (tab === 'bike' || tab === 'char' || tab === 'livery') {
+      if (tab === 'bike' || tab === 'char' || tab === 'helmet' || tab === 'livery') {
         setShopTab(tab);
       }
     });
@@ -3026,6 +3256,21 @@ function main(): void {
   document.getElementById('shop-char-prev')?.addEventListener('click', () => stepShopChar(-1));
   document.getElementById('shop-char-next')?.addEventListener('click', () => stepShopChar(1));
   bindCarouselSwipe(shopCharSlideEl, (d) => stepShopChar(d));
+
+  document.getElementById('shop-helmet-prev')?.addEventListener('click', () => stepShopHelmet(-1));
+  document.getElementById('shop-helmet-next')?.addEventListener('click', () => stepShopHelmet(1));
+  bindCarouselSwipe(shopHelmetSlideEl, (d) => stepShopHelmet(d));
+  document.getElementById('shop-helmet-color-prev')?.addEventListener('click', () => stepShopHelmetColor(-1));
+  document.getElementById('shop-helmet-color-next')?.addEventListener('click', () => stepShopHelmetColor(1));
+  bindCarouselSwipe(shopHelmetColorSlideEl, (d) => stepShopHelmetColor(d));
+  shopHelmetToggleBtn?.addEventListener('click', () => {
+    const nextShow = !getShowHelmet();
+    setShowHelmet(nextShow);
+    audio.playMenuClick();
+    applyHelmetPreview(getEffectiveHelmet(), getSelectedHelmetColor());
+    garageWorld?.setPreviewHelmet(nextShow ? shopViewedHelmet : null, shopViewedHelmetColor);
+    syncShopGarageUI();
+  });
 
   document.getElementById('shop-livery-prev')?.addEventListener('click', () => stepShopLivery(-1));
   document.getElementById('shop-livery-next')?.addEventListener('click', () => stepShopLivery(1));
@@ -3076,6 +3321,48 @@ function main(): void {
         audio.playHazardBump();
         hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
       }
+    } else if (shopActiveTab === 'helmet') {
+      const hUnlocked = isHelmetUnlocked(shopViewedHelmet);
+      const hEquipped = getSelectedHelmet() === shopViewedHelmet;
+      if (!hUnlocked || !hEquipped) {
+        const res = unlockOrSelectHelmet(shopViewedHelmet);
+        if (res.ok) {
+          setShowHelmet(true);
+          if (shopViewedHelmet !== 'supreme' && isHelmetColorUnlocked(shopViewedHelmetColor)) {
+            unlockOrSelectHelmetColor(shopViewedHelmetColor);
+          }
+          const colorToApply = getSelectedHelmetColor();
+          applyHelmetPreview(shopViewedHelmet, colorToApply);
+          garageWorld?.setPreviewHelmet(shopViewedHelmet, shopViewedHelmetColor);
+          if (res.purchased) {
+            syncCoinsUI();
+            audio.playCoinEarned();
+            hud.showToast(t('toast_unlocked', { name: t(`helmet_${shopViewedHelmet}` as Parameters<typeof t>[0]) }), 1.8);
+          }
+          syncHelmetUI();
+          syncShopGarageUI();
+        } else {
+          audio.playHazardBump();
+          hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
+        }
+      } else if (shopViewedHelmet !== 'supreme') {
+        const res = unlockOrSelectHelmetColor(shopViewedHelmetColor);
+        if (res.ok) {
+          setShowHelmet(true);
+          applyHelmetPreview(shopViewedHelmet, shopViewedHelmetColor);
+          garageWorld?.setPreviewHelmet(shopViewedHelmet, shopViewedHelmetColor);
+          if (res.purchased) {
+            syncCoinsUI();
+            audio.playCoinEarned();
+            hud.showToast(t('toast_unlocked', { name: t(`helmet_color_${shopViewedHelmetColor}` as Parameters<typeof t>[0]) }), 1.8);
+          }
+          syncHelmetUI();
+          syncShopGarageUI();
+        } else {
+          audio.playHazardBump();
+          hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
+        }
+      }
     } else {
       const res = unlockOrSelectLivery(shopViewedLivery);
       if (res.ok) {
@@ -3104,6 +3391,7 @@ function main(): void {
     syncQualityCarouselUI(0);
     syncLangCarouselUI(0);
     syncLiveryUI();
+    syncHelmetUI();
     syncBellUI();
     syncShopGarageUI();
     hud.refreshLanguage();
@@ -3987,7 +4275,7 @@ function main(): void {
     },
     onLapComplete: (newLap, totalLaps) => {
       audio.playSegmentStart();
-      hud.showToast(`LAP ${newLap} / ${totalLaps}`, 1.6);
+      hud.showToast(t('hud_lap', { lap: newLap, total: totalLaps }), 1.6);
     },
     onFinish: (playerRank, finishTime) => {
       if (!coastalSim || !coastalPlayer) return;

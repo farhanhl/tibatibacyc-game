@@ -26,6 +26,8 @@ export type BikeLiveryId =
   | 'neon_mint'
   | 'sunset_coral';
 export type BellStyleId = 'classic' | 'double_ding' | 'mini_telolet';
+export type HelmetId = 'standard' | 'chill' | 'aero' | 'supreme';
+export type HelmetColorId = 'white' | 'black' | 'gray' | 'red' | 'blue' | 'pink' | 'gold' | 'mint';
 export type CyclistId =
   | 'cyclist-1'
   | 'cyclist-2'

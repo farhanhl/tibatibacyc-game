@@ -10,7 +10,7 @@ import {
   POLY_UTILITIES,
   PolyCharacterInstance,
 } from './polyMollyAssets';
-import { BikeLiveryId, BikeType, CyclistId, RacerState } from './types';
+import { BikeLiveryId, BikeType, CyclistId, HelmetColorId, HelmetId, RacerState } from './types';
 
 function makeDummyRacerState(
   bikeType: BikeType,
@@ -130,7 +130,13 @@ export class GarageWorld {
   private dustBaseY: Float32Array | null = null;
   private dustPhase = 0;
 
-  constructor(initialBike: BikeType, initialCyclist: CyclistId, initialLivery: BikeLiveryId) {
+  constructor(
+    initialBike: BikeType,
+    initialCyclist: CyclistId,
+    initialLivery: BikeLiveryId,
+    initialHelmet: HelmetId | null = 'standard',
+    initialHelmetColor: HelmetColorId = 'white'
+  ) {
     this.bikeState = makeDummyRacerState(initialBike, initialCyclist);
     this.riderState = makeDummyRacerState(initialBike, initialCyclist);
 
@@ -149,6 +155,7 @@ export class GarageWorld {
 
     this.riderMesh = new WalkingRiderMesh(this.group, this.riderState);
     this.riderMesh.setCyclistId(initialCyclist);
+    this.riderMesh.setPreviewHelmet(initialHelmet, initialHelmetColor);
     this.riderMesh.update(this.riderPos, this.riderYaw, 0, 0, 0, false);
 
     void this.loadWorkshopProps();
@@ -719,6 +726,10 @@ export class GarageWorld {
       // Left roller cabinet + toolbox
       { path: POLY_UTILITIES.rollerCabinet, pos: [-1.85, 0, -3.75], rotY: 0, scale: 1.0 },
       { path: POLY_UTILITIES.toolbox, pos: [-1.85, 0.96, -3.75], rotY: -0.1, scale: 0.88 },
+      // Pit Data Station beneath the TIBA-TIBA CYCLING signboard
+      { path: POLY_UTILITIES.pitDataStation, pos: [0.65, 0, -3.65], rotY: 0, scale: 1.0 },
+      // Extinguisher cart in right-bay safety slot
+      { path: POLY_UTILITIES.extinguisherCart, pos: [2.55, 0, -2.65], rotY: -0.5, scale: 1.0 },
       // Bike rack behind display bikes
       { path: POLY_UTILITIES.bikeRack, pos: [3.55, 0, -3.85], rotY: 0, scale: 1.0 },
       // Lounge bench & side table drinks
@@ -738,9 +749,9 @@ export class GarageWorld {
       { path: POLY_UTILITIES.trafficCone, pos: [-4.85, 0, -2.2], rotY: 0, scale: 1.0 },
       { path: POLY_UTILITIES.trafficCone, pos: [4.85, 0, -2.2], rotY: 0, scale: 1.0 },
       // Display helmets on right-wall upper shelf (y = 1.94)
-      { path: POLY_UTILITIES.helmet, pos: [5.38, 1.94, 0.1], rotY: -Math.PI * 0.5, scale: 0.55 },
-      { path: POLY_UTILITIES.helmet, pos: [5.38, 1.94, 0.6], rotY: -Math.PI * 0.5, scale: 0.55 },
-      { path: POLY_UTILITIES.helmet, pos: [5.38, 1.94, 1.1], rotY: -Math.PI * 0.5, scale: 0.55 },
+      { path: POLY_UTILITIES.chillHelmet, pos: [5.38, 1.94, 0.1], rotY: -Math.PI * 0.5, scale: 0.011 },
+      { path: POLY_UTILITIES.aeroHelmet, pos: [5.38, 1.94, 0.6], rotY: -Math.PI * 0.5, scale: 0.34 },
+      { path: POLY_UTILITIES.supremeHelmet, pos: [5.38, 1.94, 1.1], rotY: -Math.PI * 0.5, scale: 0.27 },
     ];
 
     await Promise.all(
@@ -855,6 +866,10 @@ export class GarageWorld {
     this.riderState.cyclistId = cyclistId;
     this.riderMesh.setCyclistId(cyclistId);
     this.riderMesh.triggerEmote('wave', 1.8);
+  }
+
+  public setPreviewHelmet(helmetId: HelmetId | null, colorId?: HelmetColorId): void {
+    this.riderMesh.setPreviewHelmet(helmetId, colorId);
   }
 
   public update(dt: number): void {

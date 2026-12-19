@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { instantiatePolyStatic, loadPolyAsset, POLY_TREES } from './polyMollyAssets';
+import { instantiatePolyStatic, loadPolyAsset, POLY_BUILDINGS, POLY_TREES } from './polyMollyAssets';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { TrackSample } from './types';
 
@@ -106,14 +106,7 @@ export function buildCoffeeShops(scene: THREE.Object3D, track: CityTrack): ShopF
   ];
 
   // Shared patio materials
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x3b536b,
-    emissive: 0xffd7a3,
-    emissiveIntensity: 0.32,
-    roughness: 0.15,
-    metalness: 0.5,
-  });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.72 });
+  const signPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.45 });
   const plantPotMat = new THREE.MeshStandardMaterial({ color: 0xb85c38, roughness: 0.8 });
   const bikeMat = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.4, metalness: 0.5 });
 
@@ -124,7 +117,8 @@ export function buildCoffeeShops(scene: THREE.Object3D, track: CityTrack): ShopF
     kopitagram: new THREE.MeshStandardMaterial({ map: createShopSignTexture(BRANDS.kopitagram), roughness: 0.78, metalness: 0.04 }),
   };
 
-  for (const p of placements) {
+  for (let idx = 0; idx < placements.length; idx++) {
+    const p = placements[idx];
     const s = p.ratio * track.length;
     track.sampleTrack(s, sample);
     if (sample.pos.y > 1.0) continue;
@@ -145,71 +139,44 @@ export function buildCoffeeShops(scene: THREE.Object3D, track: CityTrack): ShopF
     roadTarget.y = -0.35;
     shopGroup.lookAt(roadTarget);
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: palette.wallColor, roughness: 0.78 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: palette.trimColor, roughness: 0.55 });
     const canopyMat = new THREE.MeshStandardMaterial({ color: palette.canopyColor, roughness: 0.6 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: palette.trimColor, roughness: 0.55 });
 
-    // Main cafe building (width 11m along street, height 5.2m, depth 7.6m, bottom flush on ground)
-    const mainBody = new THREE.Mesh(new THREE.BoxGeometry(11.0, 5.2, 7.6), wallMat);
-    mainBody.position.set(0, 2.6, 0);
-    shopGroup.add(mainBody);
+    // Alternate between single-level and multi-level coffee shop GLBs for variety
+    const isMultiLevel = idx % 2 === 1;
+    const relPath = isMultiLevel ? POLY_BUILDINGS.coffeeShopMultiLevel : POLY_BUILDINGS.coffeeShop;
+    const modelScale = isMultiLevel ? 1.75 : 1.65;
+    void loadPolyAsset(relPath)
+      .then((tpl) => {
+        const inst = instantiatePolyStatic(tpl, modelScale);
+        shopGroup.add(inst.group);
+      })
+      .catch(() => {});
 
-    // Roof fascia trim
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.55, 8.0), trimMat);
-    roof.position.set(0, 5.35, 0);
-    shopGroup.add(roof);
-
-    // Glass storefront window facing road (+Z)
-    const windowMesh = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.6, 0.2), glassMat);
-    windowMesh.position.set(0, 1.85, 3.82);
-    shopGroup.add(windowMesh);
-
-    // Awning / Canopy jutting toward sidewalk
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.22, 2.4), canopyMat);
-    canopy.position.set(0, 3.45, 4.9);
-    canopy.rotation.x = 0.14;
-    shopGroup.add(canopy);
-
-    // Crisp Brand Fascia Signboard above canopy
-    const signBoard = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.8, 1.42),
-      signMaterials[p.brand]
-    );
-    signBoard.position.set(0, 4.35, 4.04);
-    shopGroup.add(signBoard);
-
-    // Patio deck slab connecting shop to sidewalk
-    const patio = new THREE.Mesh(
-      new THREE.BoxGeometry(11.0, 0.54, 2.2),
-      new THREE.MeshStandardMaterial({ color: 0xb9b0a2, roughness: 0.88 })
-    );
-    patio.position.set(0, 0.27, 4.8);
-    shopGroup.add(patio);
-
-    // Outdoor Ngopi Tables + Stools
-    for (const tx of [-2.8, 0.2, 3.2]) {
-      const tableTop = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 12), woodMat);
-      tableTop.position.set(tx, 1.22, 5.05);
-      const tableLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.72, 6), trimMat);
-      tableLeg.position.set(tx, 0.84, 5.05);
-      shopGroup.add(tableTop, tableLeg);
-
-      for (const sx of [-0.65, 0.65]) {
-        const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.44, 8), woodMat);
-        stool.position.set(tx + sx, 0.74, 5.05);
-        shopGroup.add(stool);
-      }
+    // Freestanding sidewalk brand signboard (posts strictly below panel)
+    const signX = 3.4;
+    const signZ = 3.45;
+    const signBack = new THREE.Mesh(new THREE.BoxGeometry(3.7, 1.02, 0.14), signPostMat);
+    signBack.position.set(signX, 2.66, signZ - 0.08);
+    const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.95), signMaterials[p.brand]);
+    signBoard.position.set(signX, 2.66, signZ);
+    const postGeo = new THREE.CylinderGeometry(0.06, 0.07, 2.15, 6);
+    for (const pxOff of [-1.4, 1.4]) {
+      const post = new THREE.Mesh(postGeo, signPostMat);
+      post.position.set(signX + pxOff, 1.075, signZ - 0.08);
+      shopGroup.add(post);
     }
+    shopGroup.add(signBack, signBoard);
 
     // Potted tropical PolyMolly plants flanking entrance
-    for (const px of [-4.8, 4.8]) {
+    for (const px of [-4.6, 4.9]) {
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.5, 8), plantPotMat);
-      pot.position.set(px, 0.75, 4.8);
+      pot.position.set(px, 0.25, 2.95);
       shopGroup.add(pot);
       void loadPolyAsset(POLY_TREES.bush)
         .then((tpl) => {
           const inst = instantiatePolyStatic(tpl, 0.55);
-          inst.group.position.set(px, 0.98, 4.8);
+          inst.group.position.set(px, 0.48, 2.95);
           shopGroup.add(inst.group);
         })
         .catch(() => {});
@@ -217,16 +184,16 @@ export function buildCoffeeShops(scene: THREE.Object3D, track: CityTrack): ShopF
 
     // Mini Bike Rack with 2 parked bicycles
     const rack = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.5), trimMat);
-    rack.position.set(-4.0, 0.6, 5.45);
+    rack.position.set(-3.4, 0.08, 3.45);
     shopGroup.add(rack);
-    for (const bx of [-4.45, -3.55]) {
+    for (const bx of [-3.85, -2.95]) {
       const w1 = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 6, 14), bikeMat);
       w1.rotation.y = Math.PI / 2;
-      w1.position.set(bx, 0.82, 5.25);
+      w1.position.set(bx, 0.3, 3.25);
       const w2 = w1.clone();
-      w2.position.set(bx, 0.82, 5.75);
+      w2.position.set(bx, 0.3, 3.75);
       const frame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.36, 0.68), canopyMat);
-      frame.position.set(bx, 0.98, 5.5);
+      frame.position.set(bx, 0.46, 3.5);
       shopGroup.add(w1, w2, frame);
     }
 

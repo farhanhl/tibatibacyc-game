@@ -48,10 +48,10 @@ export class HudController {
   private readonly shopStatAccelEl = el('shop-stat-accel');
   private readonly shopStatHopEl = el('shop-stat-hop');
   private readonly shopStatAgileEl = el('shop-stat-agile');
-  private readonly statSpeedEl = el('stat-speed');
-  private readonly statAccelEl = el('stat-accel');
-  private readonly statHopEl = el('stat-hop');
-  private readonly statAgileEl = el('stat-agile');
+  private readonly statSpeedEl = document.getElementById('stat-speed') as HTMLElement | null;
+  private readonly statAccelEl = document.getElementById('stat-accel') as HTMLElement | null;
+  private readonly statHopEl = document.getElementById('stat-hop') as HTMLElement | null;
+  private readonly statAgileEl = document.getElementById('stat-agile') as HTMLElement | null;
   private readonly countdownEl = el('countdown');
   private readonly hudEl = el('hud');
   private readonly districtEl = el('district-label');
@@ -764,10 +764,10 @@ export class HudController {
       },
     };
     const s = specs[bikeType];
-    this.statSpeedEl.style.width = `${s.speed}%`;
-    this.statAccelEl.style.width = `${s.accel}%`;
-    this.statHopEl.style.width = `${s.hop}%`;
-    this.statAgileEl.style.width = `${s.agile}%`;
+    if (this.statSpeedEl) this.statSpeedEl.style.width = `${s.speed}%`;
+    if (this.statAccelEl) this.statAccelEl.style.width = `${s.accel}%`;
+    if (this.statHopEl) this.statHopEl.style.width = `${s.hop}%`;
+    if (this.statAgileEl) this.statAgileEl.style.width = `${s.agile}%`;
   }
 
   updateShopBikeStats(bikeType: BikeType): void {

@@ -9,7 +9,7 @@ import {
   instantiateBikeModel,
   loadBikeTemplates,
 } from './bikeModels';
-import { getLiveryTint } from './progression';
+import { getHelmetColorHex, getLiveryTint, HELMET_COLOR_CATALOG } from './progression';
 import {
   ALL_CYCLIST_IDS,
   extractPolyMixamoRig,
@@ -23,7 +23,7 @@ import {
   PolyMixamoRig,
   posePolyRiderOnTwoWheeler,
 } from './polyMollyAssets';
-import { BikeLiveryId, BikeType, CyclistId, RacerState, TrackSample } from './types';
+import { BikeLiveryId, BikeType, CyclistId, HelmetColorId, HelmetId, RacerState, TrackSample } from './types';
 
 // Shared geometries across all 8 cyclists
 const WHEEL_GEO = new THREE.TorusGeometry(0.42, 0.048, 8, 22);
@@ -154,10 +154,23 @@ const CYCLIST_HELMET_FIT: Record<CyclistId, { width: number; y: number; z: numbe
   'cyclist-female-4': { width: 0.386, y: 0.038, z: 0.022, pitch: -0.05 },
 };
 
-const HELMET_COLOR_BLACK = 0x1c2028;
-const HELMET_COLOR_PINK = 0xec4899;
-const NPC_HELMET_COLORS = [0xf1f5f9, 0x1c2028, 0x7b8494, 0xdc2626, 0x2563eb, 0xec4899] as const;
+type HelmetColorMode = 'solid' | 'tint' | 'bright_tint' | 'none';
+
+const ALL_HELMET_IDS: readonly HelmetId[] = ['standard', 'chill', 'aero', 'supreme'];
+
+const HELMET_ASSET_FIT: Record<
+  HelmetId,
+  { relPath: string; widthMul: number; yOffRatio: number; zOffRatio: number; pitchOff: number; colorMode: HelmetColorMode }
+> = {
+  standard: { relPath: POLY_UTILITIES.helmet, widthMul: 1.0, yOffRatio: 0, zOffRatio: 0, pitchOff: 0, colorMode: 'solid' },
+  chill: { relPath: POLY_UTILITIES.chillHelmet, widthMul: 1.06, yOffRatio: -0.7, zOffRatio: 0, pitchOff: 0, colorMode: 'bright_tint' },
+  aero: { relPath: POLY_UTILITIES.aeroHelmet, widthMul: 1.1, yOffRatio: -0.44, zOffRatio: 0.05, pitchOff: 0, colorMode: 'tint' },
+  supreme: { relPath: POLY_UTILITIES.supremeHelmet, widthMul: 1.22, yOffRatio: -0.37, zOffRatio: 0, pitchOff: 0, colorMode: 'none' },
+};
+
 const helmetMatCache = new Map<number, THREE.MeshStandardMaterial>();
+const tintedHelmetMatCache = new Map<string, THREE.MeshStandardMaterial>();
+let chillBrightTex: THREE.CanvasTexture | null = null;
 
 function getHelmetMaterial(hex: number): THREE.MeshStandardMaterial {
   let mat = helmetMatCache.get(hex);
@@ -171,6 +184,103 @@ function getHelmetMaterial(hex: number): THREE.MeshStandardMaterial {
     helmetMatCache.set(hex, mat);
   }
   return mat;
+}
+
+function getBrightenedChillTexture(srcTex: THREE.Texture | null): THREE.Texture | null {
+  if (chillBrightTex) return chillBrightTex;
+  const img = srcTex?.image as CanvasImageSource | { width?: number; height?: number } | undefined;
+  const w = img && typeof (img as { width?: number }).width === 'number' ? (img as { width: number }).width : 0;
+  const h = img && typeof (img as { height?: number }).height === 'number' ? (img as { height: number }).height : 0;
+  if (!img || w <= 0 || h <= 0) return srcTex;
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return srcTex;
+    ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const luma = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+      const g =
+        luma > 85
+          ? Math.min(250, Math.round(168 + ((luma - 85) / 170) * 82))
+          : Math.min(90, Math.round(luma * 0.85));
+      d[i] = g;
+      d[i + 1] = g;
+      d[i + 2] = g;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.flipY = srcTex?.flipY ?? false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    chillBrightTex = tex;
+    return tex;
+  } catch {
+    return srcTex;
+  }
+}
+
+function getTintedHelmetMaterial(
+  helmetId: HelmetId,
+  colorId: HelmetColorId,
+  baseMat: THREE.Material,
+  mode: 'tint' | 'bright_tint'
+): THREE.Material {
+  if (!(baseMat instanceof THREE.MeshStandardMaterial)) return baseMat;
+  const key = `${helmetId}:${colorId}`;
+  let cached = tintedHelmetMatCache.get(key);
+  if (!cached) {
+    cached = baseMat.clone();
+    cached.color.setHex(getHelmetColorHex(colorId));
+    if (mode === 'bright_tint' && cached.map) {
+      cached.map = getBrightenedChillTexture(cached.map);
+    }
+    tintedHelmetMatCache.set(key, cached);
+  }
+  return cached;
+}
+
+function mountHelmetOnHeadBone(
+  headBone: THREE.Object3D,
+  cyclistId: CyclistId,
+  helmetId: HelmetId,
+  helmetColorId: HelmetColorId,
+  shouldKeep: () => boolean,
+  onMounted: (node: THREE.Object3D) => void
+): void {
+  const fit = CYCLIST_HELMET_FIT[cyclistId];
+  const spec = HELMET_ASSET_FIT[helmetId] ?? HELMET_ASSET_FIT.standard;
+  const solidMat = spec.colorMode === 'solid' ? getHelmetMaterial(getHelmetColorHex(helmetColorId)) : null;
+
+  void loadPolyAsset(spec.relPath)
+    .then((helmetTpl) => {
+      if (!shouldKeep()) return;
+      const helmetNode = helmetTpl.scene.clone(true);
+      if (solidMat) {
+        helmetNode.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.material = solidMat;
+          }
+        });
+      } else if (spec.colorMode === 'tint' || spec.colorMode === 'bright_tint') {
+        const mode = spec.colorMode;
+        helmetNode.traverse((obj) => {
+          if (obj instanceof THREE.Mesh && !Array.isArray(obj.material) && obj.material) {
+            obj.material = getTintedHelmetMaterial(helmetId, helmetColorId, obj.material, mode);
+          }
+        });
+      }
+      const s = (fit.width * spec.widthMul) / Math.max(0.05, helmetTpl.size.x);
+      helmetNode.scale.setScalar(s);
+      helmetNode.position.set(0, fit.y + spec.yOffRatio * fit.width, fit.z + spec.zOffRatio * fit.width);
+      helmetNode.rotation.set(fit.pitch + spec.pitchOff, 0, 0);
+      headBone.add(helmetNode);
+      onMounted(helmetNode);
+    })
+    .catch(() => {});
 }
 
 interface ArmRig {
@@ -456,6 +566,10 @@ export class CyclistMesh {
   private riderVisible = true;
   private currentBikeType: BikeType = 'roadbike';
   private currentLiveryId: BikeLiveryId = 'default';
+  private currentHelmetId: HelmetId | null = 'standard';
+  private currentHelmetColorId: HelmetColorId = 'white';
+  private activeHelmetNode: THREE.Object3D | null = null;
+  private helmetLoadToken = 0;
   private ghostMode = false;
   private chatSprite: THREE.Sprite | null = null;
   private chatTimer = 0;
@@ -508,6 +622,13 @@ export class CyclistMesh {
 
   constructor(scene: THREE.Object3D, racer: RacerState) {
     this.isPlayerRacer = racer.isPlayer;
+    if (!racer.isPlayer) {
+      this.currentHelmetId = ALL_HELMET_IDS[Math.floor(Math.random() * ALL_HELMET_IDS.length)];
+      this.currentHelmetColorId =
+        this.currentHelmetId === 'supreme'
+          ? 'white'
+          : HELMET_COLOR_CATALOG[Math.floor(Math.random() * HELMET_COLOR_CATALOG.length)].id;
+    }
     this.currentCyclistId = racer.cyclistId ?? ALL_CYCLIST_IDS[Math.abs(racer.id) % ALL_CYCLIST_IDS.length];
     // Soft ground contact shadow anchored flat under root
     this.shadowMesh = new THREE.Mesh(CYCLIST_SHADOW_GEO, createContactShadowMaterial(0.45));
@@ -1111,37 +1232,47 @@ export class CyclistMesh {
             })
             .catch(() => {});
         }
-        if (this.polyRig.head) {
-          const headBone = this.polyRig.head;
-          const fit = CYCLIST_HELMET_FIT[cyclistId];
-          const helmetHex = this.isPlayerRacer
-            ? cyclistId.startsWith('cyclist-female-')
-              ? HELMET_COLOR_PINK
-              : HELMET_COLOR_BLACK
-            : NPC_HELMET_COLORS[Math.floor(Math.random() * NPC_HELMET_COLORS.length)];
-          const helmetMat = getHelmetMaterial(helmetHex);
-          void loadPolyAsset(POLY_UTILITIES.helmet)
-            .then((helmetTpl) => {
-              if (this.disposed || token !== this.cyclistLoadToken) return;
-              const helmetNode = helmetTpl.scene.clone(true);
-              helmetNode.traverse((obj) => {
-                if (obj instanceof THREE.Mesh) {
-                  obj.material = helmetMat;
-                }
-              });
-              const s = fit.width / Math.max(0.05, helmetTpl.size.x);
-              helmetNode.scale.setScalar(s);
-              helmetNode.position.set(0, fit.y, fit.z);
-              helmetNode.rotation.set(fit.pitch, 0, 0);
-              headBone.add(helmetNode);
-            })
-            .catch(() => {});
-        }
+        this.refreshHelmet();
         if (this.lastRacerRef) {
           this.applyPose(this.lastRacerRef);
         }
       })
       .catch(() => {});
+  }
+
+  private refreshHelmet(): void {
+    const hToken = ++this.helmetLoadToken;
+    if (this.activeHelmetNode) {
+      this.activeHelmetNode.removeFromParent();
+      this.activeHelmetNode = null;
+    }
+    const headBone = this.polyRig?.head;
+    if (!this.currentHelmetId || !headBone) return;
+    const cToken = this.cyclistLoadToken;
+    mountHelmetOnHeadBone(
+      headBone,
+      this.currentCyclistId,
+      this.currentHelmetId,
+      this.currentHelmetColorId,
+      () => !this.disposed && cToken === this.cyclistLoadToken && hToken === this.helmetLoadToken,
+      (node) => {
+        this.activeHelmetNode = node;
+      }
+    );
+  }
+
+  setHelmet(id: HelmetId | null, colorId?: HelmetColorId): void {
+    const nextColor = colorId ?? this.currentHelmetColorId;
+    if (
+      this.currentHelmetId === id &&
+      this.currentHelmetColorId === nextColor &&
+      (id === null ? !this.activeHelmetNode : Boolean(this.activeHelmetNode))
+    ) {
+      return;
+    }
+    this.currentHelmetId = id;
+    this.currentHelmetColorId = nextColor;
+    this.refreshHelmet();
   }
 
   setMountBlend(blend: number): void {
@@ -1986,6 +2117,11 @@ export class WalkingRiderMesh {
   private emoteTimer = 0;
   private emoteCycleIdx = 0;
   private idleRelaxTimer = 0;
+  private previewHelmetId: HelmetId | null = null;
+  private previewHelmetColorId: HelmetColorId = 'white';
+  private headBone: THREE.Object3D | null = null;
+  private activeHelmetNode: THREE.Object3D | null = null;
+  private helmetLoadToken = 0;
   private drinkMount: THREE.Group | null = null;
   private drinkCupProp: THREE.Group | null = null;
   private drinkBottleProp: THREE.Group | null = null;
@@ -2138,13 +2274,22 @@ export class WalkingRiderMesh {
         this.root.add(inst.group);
         this.polyInst = inst;
 
-        let rightHandBone: THREE.Object3D | null = null;
-        inst.group.traverse((obj) => {
-          if (rightHandBone) return;
-          if (obj.name === 'mixamorig:RightHand' || /righthand/i.test(obj.name)) {
-            rightHandBone = obj;
-          }
-        });
+        this.headBone = null;
+        if (this.activeHelmetNode) {
+          this.activeHelmetNode.removeFromParent();
+          this.activeHelmetNode = null;
+        }
+        const rig = extractPolyMixamoRig(inst.group);
+        this.headBone = rig.head ?? null;
+        let rightHandBone: THREE.Object3D | null = rig.rightHand ?? null;
+        if (!rightHandBone) {
+          inst.group.traverse((obj) => {
+            if (!rightHandBone && (obj.name === 'mixamorig:RightHand' || /righthand/i.test(obj.name))) {
+              rightHandBone = obj;
+            }
+          });
+        }
+        this.refreshPreviewHelmet();
 
         if (rightHandBone) {
           const mount = new THREE.Group();
@@ -2182,6 +2327,40 @@ export class WalkingRiderMesh {
         }
       })
       .catch(() => {});
+  }
+
+  private refreshPreviewHelmet(): void {
+    const hToken = ++this.helmetLoadToken;
+    if (this.activeHelmetNode) {
+      this.activeHelmetNode.removeFromParent();
+      this.activeHelmetNode = null;
+    }
+    if (!this.previewHelmetId || !this.headBone) return;
+    const cToken = this.cyclistLoadToken;
+    mountHelmetOnHeadBone(
+      this.headBone,
+      this.currentCyclistId,
+      this.previewHelmetId,
+      this.previewHelmetColorId,
+      () => !this.disposed && cToken === this.cyclistLoadToken && hToken === this.helmetLoadToken,
+      (node) => {
+        this.activeHelmetNode = node;
+      }
+    );
+  }
+
+  setPreviewHelmet(id: HelmetId | null, colorId?: HelmetColorId): void {
+    const nextColor = colorId ?? this.previewHelmetColorId;
+    if (
+      this.previewHelmetId === id &&
+      this.previewHelmetColorId === nextColor &&
+      (id === null ? !this.activeHelmetNode : Boolean(this.activeHelmetNode))
+    ) {
+      return;
+    }
+    this.previewHelmetId = id;
+    this.previewHelmetColorId = nextColor;
+    this.refreshPreviewHelmet();
   }
 
   update(

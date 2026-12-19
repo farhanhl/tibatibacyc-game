@@ -406,20 +406,21 @@ export class CoastalGravelWorld {
     archGroup.position.copy(s.pos);
     archGroup.rotation.y = yaw;
 
-    const lx = s.pos.x - s.right.x * 4.9;
-    const lz = s.pos.z - s.right.z * 4.9;
-    const rx = s.pos.x + s.right.x * 4.9;
-    const rz = s.pos.z + s.right.z * 4.9;
-    const archBaseY = Math.min(this.getTerrainHeight(lx, lz), this.getTerrainHeight(rx, rz), s.pos.y) - 0.25;
-    const postTopY = 3.8;
-    const postH = Math.max(3.8, postTopY - (archBaseY - s.pos.y));
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.5 });
-    for (const sx of [-4.9, 4.9]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, postH, 0.28), postMat);
-      post.position.set(sx, postTopY - postH * 0.5, 0);
-      post.castShadow = true;
-      archGroup.add(post);
-    }
+    const lx = s.pos.x - s.right.x * 5.8;
+    const lz = s.pos.z - s.right.z * 5.8;
+    const rx = s.pos.x + s.right.x * 5.8;
+    const rz = s.pos.z + s.right.z * 5.8;
+    const archBaseY = Math.min(this.getTerrainHeight(lx, lz), this.getTerrainHeight(rx, rz), s.pos.y) - 0.15;
+    const baseOffY = archBaseY - s.pos.y;
+
+    void loadPolyAsset(POLY_UTILITIES.startAndFinish)
+      .then((tpl) => {
+        const inst = instantiatePolyStatic(tpl, 0.76);
+        inst.group.position.y = baseOffY;
+        inst.group.rotation.y = Math.PI;
+        archGroup.add(inst.group);
+      })
+      .catch(() => {});
 
     const bannerTex = makeStartBannerTex();
     const bannerMat = new THREE.MeshStandardMaterial({
@@ -427,8 +428,8 @@ export class CoastalGravelWorld {
       roughness: 0.75,
       metalness: 0.04,
     });
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(10.1, 1.25, 0.24), bannerMat);
-    banner.position.set(0, 4.42, 0);
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(9.2, 1.15, 0.22), bannerMat);
+    banner.position.set(0, baseOffY + 6.18, 0);
     archGroup.add(banner);
 
     // Checkered Start/Finish Line across the track
@@ -440,20 +441,6 @@ export class CoastalGravelWorld {
     checkLine.rotation.x = -Math.PI / 2;
     checkLine.position.set(0, 0.06, 0);
     archGroup.add(checkLine);
-
-    // Festival bunting flags across Start/Finish gantry
-    const flagColors = [0xef4444, 0xfacc15, 0x38bdf8, 0x22c55e, 0xf97316];
-    const flagGeo = new THREE.ConeGeometry(0.18, 0.36, 3);
-    for (let f = -4.2; f <= 4.2; f += 0.7) {
-      const fMat = new THREE.MeshStandardMaterial({
-        color: flagColors[Math.abs(Math.round(f * 2)) % flagColors.length],
-        roughness: 0.5,
-      });
-      const flag = new THREE.Mesh(flagGeo, fMat);
-      flag.rotation.x = Math.PI;
-      flag.position.set(f, 3.62, 0);
-      archGroup.add(flag);
-    }
 
     this.group.add(archGroup);
   }

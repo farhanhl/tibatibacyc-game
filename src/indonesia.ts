@@ -116,7 +116,8 @@ export function buildIndonesianProps(
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.85 });
   const redTankMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.3 });
 
-  for (const ls of localShops) {
+  for (let idx = 0; idx < localShops.length; idx++) {
+    const ls = localShops[idx];
     track.sampleTrack(ls.ratio * track.length, sample);
     if (sample.pos.y > 1.0) continue;
 
@@ -129,8 +130,13 @@ export function buildIndonesianProps(
     grp.lookAt(sample.pos.x, -0.35, sample.pos.z);
 
     const isMart = ls.kind === 'mart';
-    const relPath = isMart ? POLY_BUILDINGS.convenienceStore : POLY_BUILDINGS.streetKiosk;
-    const modelScale = isMart ? 0.85 : 1.45;
+    const useAltStore = isMart && idx % 2 === 1;
+    const relPath = isMart
+      ? useAltStore
+        ? POLY_BUILDINGS.store
+        : POLY_BUILDINGS.convenienceStore
+      : POLY_BUILDINGS.streetKiosk;
+    const modelScale = isMart ? (useAltStore ? 0.0175 : 0.85) : 1.45;
     void loadPolyAsset(relPath)
       .then((tpl) => {
         const inst = instantiatePolyStatic(tpl, modelScale);
@@ -138,12 +144,27 @@ export function buildIndonesianProps(
       })
       .catch(() => {});
 
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(isMart ? 6.8 : 4.2, isMart ? 1.5 : 1.05),
-      signMats[ls.kind]
-    );
-    sign.position.set(0, isMart ? 4.55 : 4.35, isMart ? 3.65 : 1.95);
-    grp.add(sign);
+    if (useAltStore) {
+      const signPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.45 });
+      const signBack = new THREE.Mesh(new THREE.BoxGeometry(3.7, 1.02, 0.14), signPostMat);
+      signBack.position.set(3.5, 2.66, 4.47);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.95), signMats[ls.kind]);
+      sign.position.set(3.5, 2.66, 4.55);
+      const postGeo = new THREE.CylinderGeometry(0.06, 0.07, 2.15, 6);
+      for (const pxOff of [-1.4, 1.4]) {
+        const post = new THREE.Mesh(postGeo, signPostMat);
+        post.position.set(3.5 + pxOff, 1.075, 4.47);
+        grp.add(post);
+      }
+      grp.add(signBack, sign);
+    } else {
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(isMart ? 6.8 : 4.2, isMart ? 1.5 : 1.05),
+        signMats[ls.kind]
+      );
+      sign.position.set(0, isMart ? 4.55 : 4.35, isMart ? 3.65 : 1.95);
+      grp.add(sign);
+    }
 
     if (ls.kind === 'tambal') {
       for (let t = 0; t < 3; t++) {

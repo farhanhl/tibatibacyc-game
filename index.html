@@ -165,45 +165,6 @@
           <button id="career-mode-next-btn" type="button" class="carousel-arrow" aria-label="Next mode" data-i18n-aria="garage_mode_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
       </div>
-      <div class="garage-subhead">
-        <span data-i18n="garage_char_heading">CHARACTER</span>
-        <span id="cyclist-counter" class="picker-counter">1 / 8</span>
-      </div>
-      <div id="cyclist-picker" class="carousel-picker" role="group" aria-label="Select Character" data-i18n-aria="garage_char_aria">
-        <button id="cyclist-prev-btn" type="button" class="carousel-arrow" aria-label="Previous character" data-i18n-aria="garage_char_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
-        <div id="cyclist-slide" class="carousel-stage" tabindex="0">
-          <strong id="cyclist-name">RAKA</strong>
-          <div id="cyclist-dots" class="carousel-dots" aria-hidden="true"></div>
-        </div>
-        <button id="cyclist-next-btn" type="button" class="carousel-arrow" aria-label="Next character" data-i18n-aria="garage_char_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
-      </div>
-      <div class="garage-subhead">
-        <span data-i18n="garage_bike_heading">BIKE</span>
-        <span id="bike-counter" class="picker-counter">1 / 5</span>
-      </div>
-      <div id="bike-picker" class="carousel-picker" role="group" aria-label="Select Bike Type" data-i18n-aria="garage_bike_aria">
-        <button id="bike-prev-btn" type="button" class="carousel-arrow" aria-label="Previous bike" data-i18n-aria="garage_bike_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
-        <div id="bike-slide" class="carousel-stage" tabindex="0">
-          <strong id="bike-name">ROADBIKE</strong>
-          <div id="bike-dots" class="carousel-dots" aria-hidden="true"></div>
-        </div>
-        <button id="bike-next-btn" type="button" class="carousel-arrow" aria-label="Next bike" data-i18n-aria="garage_bike_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
-      </div>
-      <div class="garage-subhead">
-        <span data-i18n="garage_livery_heading">BIKE COLOR</span>
-        <span id="livery-counter" class="picker-counter">1 / 6</span>
-      </div>
-      <div id="livery-picker" class="carousel-picker" role="group" aria-label="Select Frame Livery" data-i18n-aria="garage_livery_aria">
-        <button id="livery-prev-btn" type="button" class="carousel-arrow" aria-label="Previous livery" data-i18n-aria="garage_livery_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
-        <div id="livery-slide" class="carousel-stage livery-stage" tabindex="0">
-          <div class="livery-title-row">
-            <span id="livery-swatch" class="livery-swatch"></span>
-            <strong id="livery-name">FACTORY</strong>
-          </div>
-          <div id="livery-dots" class="carousel-dots" aria-hidden="true"></div>
-        </div>
-        <button id="livery-next-btn" type="button" class="carousel-arrow" aria-label="Next livery" data-i18n-aria="garage_livery_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
-      </div>
       <div id="race-laps-row" class="race-laps-row">
         <span class="laps-label" data-i18n="garage_laps_heading">RACE LAPS</span>
         <div class="laps-pills">
@@ -212,34 +173,12 @@
           <button type="button" class="lap-pill" data-laps="5">5</button>
         </div>
       </div>
-      <div class="stat-bars">
-        <div class="stat-row"><span data-i18n="stat_speed">TOP SPEED</span>
-          <div class="stat-track">
-            <div id="stat-speed" class="stat-fill"></div>
-          </div>
-        </div>
-        <div class="stat-row"><span data-i18n="stat_accel">ACCELERATION</span>
-          <div class="stat-track">
-            <div id="stat-accel" class="stat-fill"></div>
-          </div>
-        </div>
-        <div class="stat-row"><span data-i18n="stat_hop">BUNNYHOP</span>
-          <div class="stat-track">
-            <div id="stat-hop" class="stat-fill"></div>
-          </div>
-        </div>
-        <div class="stat-row"><span data-i18n="stat_agile">AGILITY</span>
-          <div class="stat-track">
-            <div id="stat-agile" class="stat-fill"></div>
-          </div>
-        </div>
-      </div>
       <button id="garage-open-shop-btn" type="button" class="btn-secondary garage-shop-link-btn">
         <i data-lucide="Wrench"></i>
         <span data-i18n="garage_open_shop">OPEN GARAGE</span>
       </button>
       <div class="garage-actions">
-        <button id="garage-go-btn" type="button" class="btn-primary" data-i18n="garage_go_race">START RACE!</button>
+        <button id="garage-go-btn" type="button" class="btn-primary" data-i18n="garage_go_race">START RACE</button>
         <button id="garage-back-btn" type="button" class="btn-secondary" data-i18n="garage_back">BACK</button>
       </div>
     </div>
@@ -253,12 +192,13 @@
           <h2 id="shop-heading" data-i18n="shop_heading">GARAGE WORKSHOP</h2>
           <div id="shop-coins-badge" class="coins-pill"><i data-lucide="Coins"></i><span id="shop-coins">0</span></div>
         </div>
-        <p class="shop-sub" data-i18n="shop_sub">Customize &amp; unlock bikes, riders &amp; liveries</p>
+        <p class="shop-sub" data-i18n="shop_sub">Pick and buy bikes, riders, helmets, and colors</p>
       </div>
       <div id="shop-tabs" class="shop-tabs" role="tablist">
         <button type="button" class="shop-tab active" data-shop-tab="bike"><i data-lucide="Bike"></i><span data-i18n="shop_tab_bike">BIKE</span></button>
         <button type="button" class="shop-tab" data-shop-tab="char"><i data-lucide="User"></i><span data-i18n="shop_tab_char">CHARACTER</span></button>
-        <button type="button" class="shop-tab" data-shop-tab="livery"><i data-lucide="Palette"></i><span data-i18n="shop_tab_livery">LIVERY</span></button>
+        <button type="button" class="shop-tab" data-shop-tab="helmet"><i data-lucide="HardHat"></i><span data-i18n="shop_tab_helmet">HELMET</span></button>
+        <button type="button" class="shop-tab" data-shop-tab="livery"><i data-lucide="Palette"></i><span data-i18n="shop_tab_livery">COLOR</span></button>
       </div>
       <div id="shop-tab-bike" class="shop-panel">
         <div class="garage-subhead">
@@ -302,9 +242,44 @@
           <button id="shop-char-next" type="button" class="carousel-arrow" aria-label="Next character" data-i18n-aria="garage_char_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
       </div>
+      <div id="shop-tab-helmet" class="shop-panel" hidden>
+        <div class="garage-subhead">
+          <span data-i18n="garage_helmet_heading">HELMET</span>
+          <span id="shop-helmet-counter" class="picker-counter">1 / 4</span>
+        </div>
+        <div id="shop-helmet-picker" class="carousel-picker">
+          <button id="shop-helmet-prev" type="button" class="carousel-arrow" aria-label="Previous helmet" data-i18n-aria="garage_helmet_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <div id="shop-helmet-slide" class="carousel-stage" tabindex="0">
+            <strong id="shop-helmet-name">CLASSIC</strong>
+            <div id="shop-helmet-dots" class="carousel-dots" aria-hidden="true"></div>
+          </div>
+          <button id="shop-helmet-next" type="button" class="carousel-arrow" aria-label="Next helmet" data-i18n-aria="garage_helmet_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+        </div>
+        <div id="shop-helmet-color-block">
+          <div class="garage-subhead">
+            <span data-i18n="shop_helmet_color_heading">HELMET COLOR</span>
+            <span id="shop-helmet-color-counter" class="picker-counter">1 / 8</span>
+          </div>
+          <div id="shop-helmet-color-picker" class="carousel-picker">
+            <button id="shop-helmet-color-prev" type="button" class="carousel-arrow" aria-label="Previous helmet color" data-i18n-aria="shop_helmet_color_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+            <div id="shop-helmet-color-slide" class="carousel-stage livery-stage" tabindex="0">
+              <div class="livery-title-row">
+                <span id="shop-helmet-color-swatch" class="livery-swatch"></span>
+                <strong id="shop-helmet-color-name">WHITE</strong>
+              </div>
+              <div id="shop-helmet-color-dots" class="carousel-dots" aria-hidden="true"></div>
+            </div>
+            <button id="shop-helmet-color-next" type="button" class="carousel-arrow" aria-label="Next helmet color" data-i18n-aria="shop_helmet_color_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+          </div>
+        </div>
+        <div class="shop-toggle-row">
+          <span data-i18n="shop_show_helmet">SHOW HELMET</span>
+          <button id="shop-helmet-toggle" type="button" class="shop-toggle-btn active" role="switch" aria-checked="true" data-i18n="toggle_on">ON</button>
+        </div>
+      </div>
       <div id="shop-tab-livery" class="shop-panel" hidden>
         <div class="garage-subhead">
-          <span data-i18n="garage_livery_heading">FRAME LIVERY</span>
+          <span data-i18n="garage_livery_heading">BIKE COLOR</span>
           <span id="shop-livery-counter" class="picker-counter">1 / 6</span>
         </div>
         <div id="shop-livery-picker" class="carousel-picker">

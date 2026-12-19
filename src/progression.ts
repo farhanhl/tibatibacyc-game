@@ -1,4 +1,4 @@
-import { BellStyleId, BikeLiveryId, BikeType, CyclistId } from './types';
+import { BellStyleId, BikeLiveryId, BikeType, CyclistId, HelmetColorId, HelmetId } from './types';
 
 const PROGRESSION_KEY = 'tibatiba_progress_v1';
 
@@ -40,6 +40,36 @@ export interface CyclistShopSpec {
   cost: number;
 }
 
+export interface HelmetShopSpec {
+  id: HelmetId;
+  cost: number;
+}
+
+export const HELMET_CATALOG: readonly HelmetShopSpec[] = [
+  { id: 'standard', cost: 0 },
+  { id: 'chill', cost: 160 },
+  { id: 'aero', cost: 280 },
+  { id: 'supreme', cost: 420 },
+];
+
+export interface HelmetColorSpec {
+  id: HelmetColorId;
+  cost: number;
+  hex: number;
+  swatchCss: string;
+}
+
+export const HELMET_COLOR_CATALOG: readonly HelmetColorSpec[] = [
+  { id: 'white', cost: 0, hex: 0xf4f6fa, swatchCss: '#f4f6fa' },
+  { id: 'black', cost: 80, hex: 0x1c2028, swatchCss: '#1c2028' },
+  { id: 'gray', cost: 80, hex: 0x7b8494, swatchCss: '#7b8494' },
+  { id: 'red', cost: 100, hex: 0xdc2626, swatchCss: '#dc2626' },
+  { id: 'blue', cost: 100, hex: 0x2563eb, swatchCss: '#2563eb' },
+  { id: 'pink', cost: 120, hex: 0xec4899, swatchCss: '#ec4899' },
+  { id: 'gold', cost: 150, hex: 0xeab308, swatchCss: '#eab308' },
+  { id: 'mint', cost: 150, hex: 0x10b981, swatchCss: '#10b981' },
+];
+
 export const BIKE_SHOP_CATALOG: readonly BikeShopSpec[] = [
   { id: 'seli', cost: 0 },
   { id: 'fixie', cost: 250 },
@@ -69,6 +99,11 @@ export interface ProgressionData {
   selectedLivery: BikeLiveryId;
   unlockedBells: BellStyleId[];
   selectedBell: BellStyleId;
+  unlockedHelmets: HelmetId[];
+  selectedHelmet: HelmetId;
+  unlockedHelmetColors: HelmetColorId[];
+  selectedHelmetColor: HelmetColorId;
+  showHelmet: boolean;
 }
 
 function defaultProgression(): ProgressionData {
@@ -82,6 +117,11 @@ function defaultProgression(): ProgressionData {
     selectedLivery: 'default',
     unlockedBells: ['classic'],
     selectedBell: 'classic',
+    unlockedHelmets: ['standard'],
+    selectedHelmet: 'standard',
+    unlockedHelmetColors: ['white'],
+    selectedHelmetColor: 'white',
+    showHelmet: true,
   };
 }
 
@@ -108,6 +148,14 @@ export function loadProgression(): ProgressionData {
       const unlockedBells = Array.isArray(parsed.unlockedBells) && parsed.unlockedBells.length > 0
         ? Array.from(new Set<BellStyleId>(['classic', ...parsed.unlockedBells]))
         : def.unlockedBells;
+      const validHelmets = new Set(HELMET_CATALOG.map((h) => h.id));
+      const unlockedHelmets = Array.isArray(parsed.unlockedHelmets) && parsed.unlockedHelmets.length > 0
+        ? Array.from(new Set<HelmetId>(['standard', ...parsed.unlockedHelmets.filter((h) => validHelmets.has(h))]))
+        : def.unlockedHelmets;
+      const validHelmetColors = new Set(HELMET_COLOR_CATALOG.map((c) => c.id));
+      const unlockedHelmetColors = Array.isArray(parsed.unlockedHelmetColors) && parsed.unlockedHelmetColors.length > 0
+        ? Array.from(new Set<HelmetColorId>(['white', ...parsed.unlockedHelmetColors.filter((c) => validHelmetColors.has(c))]))
+        : def.unlockedHelmetColors;
       cached = {
         coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : 0,
         unlockedBikes,
@@ -118,6 +166,11 @@ export function loadProgression(): ProgressionData {
         selectedLivery: parsed.selectedLivery && unlockedLiveries.includes(parsed.selectedLivery) ? parsed.selectedLivery : 'default',
         unlockedBells,
         selectedBell: parsed.selectedBell && unlockedBells.includes(parsed.selectedBell) ? parsed.selectedBell : 'classic',
+        unlockedHelmets,
+        selectedHelmet: parsed.selectedHelmet && unlockedHelmets.includes(parsed.selectedHelmet) ? parsed.selectedHelmet : 'standard',
+        unlockedHelmetColors,
+        selectedHelmetColor: parsed.selectedHelmetColor && unlockedHelmetColors.includes(parsed.selectedHelmetColor) ? parsed.selectedHelmetColor : 'white',
+        showHelmet: typeof parsed.showHelmet === 'boolean' ? parsed.showHelmet : true,
       };
       return cached;
     }
@@ -290,6 +343,102 @@ export function unlockOrSelectBell(id: BellStyleId): { ok: boolean; purchased: b
   data.coins -= spec.cost;
   data.unlockedBells.push(id);
   data.selectedBell = id;
+  saveProgression();
+  return { ok: true, purchased: true, cost: spec.cost };
+}
+
+export function getUnlockedHelmets(): HelmetId[] {
+  return [...loadProgression().unlockedHelmets];
+}
+
+export function getSelectedHelmet(): HelmetId {
+  return loadProgression().selectedHelmet;
+}
+
+export function getShowHelmet(): boolean {
+  return loadProgression().showHelmet;
+}
+
+export function setShowHelmet(show: boolean): boolean {
+  const data = loadProgression();
+  data.showHelmet = show;
+  saveProgression();
+  return data.showHelmet;
+}
+
+export function getEffectiveHelmet(): HelmetId | null {
+  const data = loadProgression();
+  return data.showHelmet ? data.selectedHelmet : null;
+}
+
+export function isHelmetUnlocked(id: HelmetId): boolean {
+  return loadProgression().unlockedHelmets.includes(id);
+}
+
+export function getHelmetCost(id: HelmetId): number {
+  return HELMET_CATALOG.find((h) => h.id === id)?.cost ?? 0;
+}
+
+export function unlockOrSelectHelmet(id: HelmetId): { ok: boolean; purchased: boolean; cost: number } {
+  const data = loadProgression();
+  const spec = HELMET_CATALOG.find((h) => h.id === id);
+  if (!spec) return { ok: false, purchased: false, cost: 0 };
+
+  if (data.unlockedHelmets.includes(id)) {
+    data.selectedHelmet = id;
+    saveProgression();
+    return { ok: true, purchased: false, cost: 0 };
+  }
+
+  if (data.coins < spec.cost) {
+    return { ok: false, purchased: false, cost: spec.cost };
+  }
+
+  data.coins -= spec.cost;
+  data.unlockedHelmets.push(id);
+  data.selectedHelmet = id;
+  saveProgression();
+  return { ok: true, purchased: true, cost: spec.cost };
+}
+
+export function getUnlockedHelmetColors(): HelmetColorId[] {
+  return [...loadProgression().unlockedHelmetColors];
+}
+
+export function getSelectedHelmetColor(): HelmetColorId {
+  return loadProgression().selectedHelmetColor;
+}
+
+export function getHelmetColorHex(id: HelmetColorId): number {
+  return HELMET_COLOR_CATALOG.find((c) => c.id === id)?.hex ?? 0xf4f6fa;
+}
+
+export function isHelmetColorUnlocked(id: HelmetColorId): boolean {
+  return loadProgression().unlockedHelmetColors.includes(id);
+}
+
+export function getHelmetColorCost(id: HelmetColorId): number {
+  return HELMET_COLOR_CATALOG.find((c) => c.id === id)?.cost ?? 0;
+}
+
+export function unlockOrSelectHelmetColor(id: HelmetColorId): { ok: boolean; purchased: boolean; cost: number } {
+  const data = loadProgression();
+  const spec = HELMET_COLOR_CATALOG.find((c) => c.id === id);
+  if (!spec) return { ok: false, purchased: false, cost: 0 };
+
+  if (data.unlockedHelmetColors.includes(id)) {
+    data.selectedHelmetColor = id;
+    saveProgression();
+    return { ok: true, purchased: false, cost: 0 };
+  }
+
+  if (data.coins < spec.cost) {
+    return { ok: false, purchased: false, cost: spec.cost };
+  }
+
+  data.coins -= spec.cost;
+  data.unlockedHelmetColors.push(id);
+  data.selectedHelmetColor = id;
   saveProgression();
   return { ok: true, purchased: true, cost: spec.cost };
 }

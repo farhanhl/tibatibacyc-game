@@ -1256,6 +1256,10 @@ export class FreeRoamWorld {
     // Alun-Alun M. Hasibuan & Masjid Agung Al-Barkah
     if (x > -256 - pad && x < -28 + pad && z > 24 - pad && z < 236 + pad) return false;
 
+    // Kopdes Merah Putih forecourt & SPBU Bekasi forecourt
+    if (x > -46 - pad && x < -15 + pad && z > -106 - pad && z < -86 + pad) return false;
+    if (x > 16 - pad && x < 47 + pad && z > 141 - pad && z < 163 + pad) return false;
+
     // Hutan Kota & Gravel Park Bekasi
     if (x < -292 + pad && z > -268 - pad && z < 248 + pad) return false;
 
@@ -2979,31 +2983,16 @@ export class FreeRoamWorld {
     const mz = 68;
     const msq = new THREE.Group();
     msq.position.set(mx, -0.35, mz);
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
-    const domeMat = new THREE.MeshStandardMaterial({ color: 0x0b6e4f, roughness: 0.35, metalness: 0.25 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.7 });
-    const hall = new THREE.Mesh(new THREE.BoxGeometry(34, 11, 34), whiteMat);
-    hall.position.y = 5.5;
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(11.5, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      domeMat
-    );
-    dome.position.y = 11;
-    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.9, 3.5, 8), goldMat);
-    finial.position.y = 23.2;
-    msq.add(hall, dome, finial);
-    for (const [rx, rz] of [
-      [-18, -18],
-      [18, -18],
-    ]) {
-      const min = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, 26, 8), whiteMat);
-      min.position.set(rx, 13, rz);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(1.6, 3.4, 8), domeMat);
-      cap.position.set(rx, 27.5, rz);
-      msq.add(min, cap);
-    }
+    msq.rotation.y = Math.PI * 0.5;
+    void loadPolyAsset(POLY_BUILDINGS.mosque)
+      .then((tpl) => {
+        const inst = instantiatePolyStatic(tpl, 2.6);
+        msq.add(inst.group);
+      })
+      .catch(() => {});
     this.group.add(msq);
-    this.aabbs.push({ minX: mx - 18, maxX: mx + 18, minZ: mz - 18, maxZ: mz + 18 });
+    this.aabbs.push({ minX: mx - 17, maxX: mx + 17, minZ: mz - 17, maxZ: mz + 17 });
+    this.circles.push({ x: mx, z: mz, r: 18 });
     void glassMallMat;
   }
 
@@ -3105,7 +3094,9 @@ export class FreeRoamWorld {
       '#d4b46a',
       252,
       -85,
-      Math.PI * 0.5
+      Math.PI * 0.5,
+      true,
+      'cafe-large'
     );
   }
 
@@ -3125,57 +3116,92 @@ export class FreeRoamWorld {
     });
     this.nightWarmMats.push(warmBulbMat);
 
-    // 1. KOPDES MERAH PUTIH (-32, -96) facing East
+    // 1. KOPDES MERAH PUTIH (-29.5, -96) facing East (april-mart.glb)
     {
-      const kx = -32;
+      const kx = -29.5;
       const kz = -96;
       const grp = new THREE.Group();
       grp.position.set(kx, -0.35, kz);
       grp.rotation.y = Math.PI * 0.5;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(15, 5.2, 11), whiteMat);
-      body.position.y = 2.6;
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(16, 0.8, 12), redMat);
-      roof.position.y = 5.5;
-      const fascia = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.7, 0.4), redMat);
-      fascia.position.set(0, 4.6, 5.6);
+      void loadPolyAsset(POLY_BUILDINGS.aprilMart)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 0.72);
+          grp.add(inst.group);
+        })
+        .catch(() => {});
+
+      const signBack = new THREE.Mesh(
+        new THREE.BoxGeometry(7.6, 1.75, 0.24),
+        new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.6 })
+      );
+      signBack.position.set(0, 4.95, 2.02);
       const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(11.5, 2.2),
+        new THREE.PlaneGeometry(7.4, 1.65),
         makeLitSignMat(
           makeSignTexture('KOPDES MERAH PUTIH', 'KOPERASI DESA · SEMBAKO & UMKM', '#b91c1c', '#ffffff', '#facc15')
         )
       );
-      sign.position.set(0, 6.9, 5.4);
-      const door = new THREE.Mesh(
-        new THREE.BoxGeometry(4.4, 3.0, 0.2),
-        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0xffd7a3, emissiveIntensity: 0.28 })
-      );
-      door.position.set(0, 1.85, 5.55);
-      // Flagpole Merah-Putih
+      sign.position.set(0, 4.95, 2.16);
+      // Flagpole Merah-Putih (front-left corner of parking lot)
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 7.5, 6), darkSteelMat);
-      pole.position.set(-6.4, 3.75, 6.2);
+      pole.position.set(-5.4, 3.75, 11.2);
       const flagR = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.04), redMat);
-      flagR.position.set(-5.6, 7.1, 6.2);
+      flagR.position.set(-4.6, 7.1, 11.2);
       const flagW = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.04), whiteMat);
-      flagW.position.set(-5.6, 6.65, 6.2);
+      flagW.position.set(-4.6, 6.65, 11.2);
       // Rice sacks / UMKM crates on veranda
       for (let i = 0; i < 3; i++) {
         const crate = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 0.9), woodMat);
-        crate.position.set(3.2 + i * 1.3, 0.72, 6.1);
+        crate.position.set(2.6 + i * 1.25, 0.72, 2.8);
         grp.add(crate);
       }
-      grp.add(body, roof, fascia, sign, door, pole, flagR, flagW);
+      grp.add(signBack, sign, pole, flagR, flagW);
       this.group.add(grp);
-      this.aabbs.push({ minX: kx - 6, maxX: kx + 6, minZ: kz - 8, maxZ: kz + 8 });
+      this.aabbs.push(
+        { minX: kx - 14.5, maxX: kx + 2.2, minZ: kz - 6.4, maxZ: kz + 6.4 },
+        { minX: kx + 12.2, maxX: kx + 14.2, minZ: kz - 6.2, maxZ: kz - 4.8 }
+      );
       this.photoLandmarks.push({ name: 'Kopdes Merah Putih Bekasi', x: kx + 10, z: kz, radius: 18 });
       this.interactShops.push({
         name: 'Kopdes Merah Putih',
         item: 'Paket Minuman & Snack UMKM',
         kind: 'drink',
-        x: kx + 8.8,
+        x: kx + 7.2,
         z: kz,
         radius: 2.5,
       });
-      this.addInteractionMarker(kx + 8.8, kz, 2.5);
+      this.addInteractionMarker(kx + 7.2, kz, 2.5);
+    }
+
+    // 1b. SPBU BEKASI / GAS STATION (31.5, 152) facing West toward Jl. Ahmad Yani
+    {
+      const gx = 31.5;
+      const gz = 152;
+      const grp = new THREE.Group();
+      grp.position.set(gx, -0.35, gz);
+      grp.rotation.y = -Math.PI * 0.5;
+      void loadPolyAsset(POLY_BUILDINGS.gasStation)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 0.84);
+          grp.add(inst.group);
+        })
+        .catch(() => {});
+      this.group.add(grp);
+      this.aabbs.push(
+        { minX: gx + 2.5, maxX: gx + 13.5, minZ: gz - 8.2, maxZ: gz + 8.2 },
+        { minX: gx - 5.2, maxX: gx - 1.5, minZ: gz - 5.5, maxZ: gz + 5.5 },
+        { minX: gx - 13.2, maxX: gx - 10.8, minZ: gz - 2.0, maxZ: gz + 2.0 }
+      );
+      this.photoLandmarks.push({ name: 'SPBU Bekasi', x: gx - 12, z: gz, radius: 22 });
+      this.interactShops.push({
+        name: 'SPBU Bekasi',
+        item: 'Air Mineral & Kopi Kaleng',
+        kind: 'drink',
+        x: gx - 14.5,
+        z: gz + 4.5,
+        radius: 2.5,
+      });
+      this.addInteractionMarker(gx - 14.5, gz + 4.5, 2.5);
     }
 
     // 2. DAPUR MBG / SPPG BEKASI (32, -96) facing West
@@ -3263,124 +3289,19 @@ export class FreeRoamWorld {
       this.photoLandmarks.push({ name: 'Gerbang Tol Bekasi Barat', x: tx, z: tz, radius: 22 });
     }
 
-    // 5. JPO JL. AHMAD YANI (0, 48) — Realistic Bekasi Steel-Truss + Curved Canopy + 2-Flight Stairs
+    // 5. JPO JL. AHMAD YANI (0, 48) — PolyMolly crossing-bridge.glb + Bekasi Municipal Signage
     {
       const jz = 48;
       const grp = new THREE.Group();
-      grp.position.set(0, 0, jz);
+      grp.position.set(0, -0.05, jz);
 
-      const steelSilverMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.38, metalness: 0.65 });
-      const bekasiBlueMat = new THREE.MeshStandardMaterial({ color: 0x0c356a, roughness: 0.42, metalness: 0.35 });
-      const bekasiTealMat = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.45, metalness: 0.25 });
-      const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 });
-      const deckFloorMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
-      const tactileYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
-      const parapetGlassMat = new THREE.MeshStandardMaterial({
-        color: 0xbae6fd,
-        roughness: 0.15,
-        metalness: 0.1,
-        transparent: true,
-        opacity: 0.28,
-        side: THREE.DoubleSide,
-      });
-      const canopyPolyMat = new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        roughness: 0.22,
-        metalness: 0.1,
-        transparent: true,
-        opacity: 0.42,
-        side: THREE.DoubleSide,
-      });
-      const ledStripMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+      void loadPolyAsset(POLY_UTILITIES.crossingBridge)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, 1.16);
+          grp.add(inst.group);
+        })
+        .catch(() => {});
 
-      // Main bridge deck (clear height y = 5.20m, top surface y = 5.75m)
-      const deckSlab = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.18, 2.8), deckFloorMat);
-      deckSlab.position.set(0, 5.66, 0);
-      const tactileStrip = new THREE.Mesh(new THREE.BoxGeometry(25.8, 0.03, 0.32), tactileYellowMat);
-      tactileStrip.position.set(0, 5.76, 0);
-      grp.add(deckSlab, tactileStrip);
-
-      // Main girders, top chords, teal accents, handrails & glass parapets on both sides (z = ±1.42)
-      const girderGeo = new THREE.BoxGeometry(26.8, 0.42, 0.22);
-      const topChordGeo = new THREE.BoxGeometry(26.8, 0.22, 0.22);
-      const tealTrimGeo = new THREE.BoxGeometry(26.8, 0.14, 0.08);
-      const handrailGeo = new THREE.BoxGeometry(25.8, 0.07, 0.07);
-      const glassGeo = new THREE.BoxGeometry(25.4, 1.15, 0.05);
-      for (const zSide of [-1, 1]) {
-        const girder = new THREE.Mesh(girderGeo, steelSilverMat);
-        girder.position.set(0, 5.45, zSide * 1.42);
-        const topChord = new THREE.Mesh(topChordGeo, steelSilverMat);
-        topChord.position.set(0, 8.05, zSide * 1.42);
-        const tealTrim = new THREE.Mesh(tealTrimGeo, bekasiTealMat);
-        tealTrim.position.set(0, 8.18, zSide * 1.48);
-        const railLow = new THREE.Mesh(handrailGeo, steelSilverMat);
-        railLow.position.set(0, 6.35, zSide * 1.32);
-        const railHigh = new THREE.Mesh(handrailGeo, steelSilverMat);
-        railHigh.position.set(0, 6.85, zSide * 1.32);
-        const glass = new THREE.Mesh(glassGeo, parapetGlassMat);
-        glass.position.set(0, 6.3, zSide * 1.35);
-        grp.add(girder, topChord, tealTrim, railLow, railHigh, glass);
-      }
-
-      // Warren steel truss verticals + alternating diagonal braces across bays
-      const bayW = 2.6;
-      const trussX = [-10.4, -7.8, -5.2, -2.6, 0, 2.6, 5.2, 7.8, 10.4];
-      const stanchionGeo = new THREE.BoxGeometry(0.14, 2.55, 0.14);
-      const diagLen = Math.hypot(bayW, 2.45);
-      const diagGeo = new THREE.BoxGeometry(0.09, diagLen, 0.09);
-      const diagAng = Math.atan2(bayW, 2.45);
-
-      for (const zSide of [-1, 1]) {
-        for (const tx of trussX) {
-          const st = new THREE.Mesh(stanchionGeo, steelSilverMat);
-          st.position.set(tx, 6.85, zSide * 1.42);
-          grp.add(st);
-        }
-        for (let b = 0; b < 10; b++) {
-          const x0 = -12.9 + b * 2.58;
-          const xMid = x0 + 1.29;
-          const diag = new THREE.Mesh(diagGeo, steelSilverMat);
-          diag.position.set(xMid, 6.82, zSide * 1.42);
-          diag.rotation.z = b % 2 === 0 ? diagAng : -diagAng;
-          grp.add(diag);
-        }
-      }
-
-      // Curved translucent polycarbonate canopy + arched steel ribs + overhead LED strip
-      const canopyLen = 27.2;
-      const canopySideGeo = new THREE.BoxGeometry(canopyLen, 0.06, 1.22);
-      const canopyCenterGeo = new THREE.BoxGeometry(canopyLen, 0.06, 1.24);
-      const canopyEaveGeo = new THREE.BoxGeometry(canopyLen, 0.16, 0.12);
-      for (const zSide of [-1, 1]) {
-        const slopeSheet = new THREE.Mesh(canopySideGeo, canopyPolyMat);
-        slopeSheet.position.set(0, 8.39, zSide * 1.16);
-        slopeSheet.rotation.x = zSide * 0.44;
-        const eave = new THREE.Mesh(canopyEaveGeo, bekasiBlueMat);
-        eave.position.set(0, 8.08, zSide * 1.72);
-        grp.add(slopeSheet, eave);
-      }
-      const centerSheet = new THREE.Mesh(canopyCenterGeo, canopyPolyMat);
-      centerSheet.position.set(0, 8.66, 0);
-      const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(25.4, 0.07, 0.22), ledStripMat);
-      ledStrip.position.set(0, 8.56, 0);
-      grp.add(centerSheet, ledStrip);
-
-      const ribStations = [-12.9, -10.4, -7.8, -5.2, -2.6, 0, 2.6, 5.2, 7.8, 10.4, 12.9];
-      const ribSideGeo = new THREE.BoxGeometry(0.11, 0.12, 1.24);
-      const ribTopGeo = new THREE.BoxGeometry(0.11, 0.12, 1.26);
-      for (const rx of ribStations) {
-        for (const zSide of [-1, 1]) {
-          const ribSide = new THREE.Mesh(ribSideGeo, steelSilverMat);
-          ribSide.position.set(rx, 8.35, zSide * 1.14);
-          ribSide.rotation.x = zSide * 0.44;
-          grp.add(ribSide);
-        }
-        const ribTop = new THREE.Mesh(ribTopGeo, steelSilverMat);
-        ribTop.position.set(rx, 8.61, 0);
-        grp.add(ribTop);
-      }
-
-      // Bekasi Municipal Signage (North & South faces)
       const mainSignMat = makeLitSignMat(
         makeSignTexture(
           'JPO AHMAD YANI',
@@ -3390,153 +3311,18 @@ export class FreeRoamWorld {
           '#2dd4bf'
         )
       );
-      const plaqueMat = makeLitSignMat(
-        makeSignTexture(
-          'DISHUB KOTA BEKASI',
-          'UTAMAKAN PENYEBERANG JALAN',
-          '#0f3b6e',
-          '#ffffff',
-          '#facc15'
-        )
-      );
-      const signFrameGeo = new THREE.BoxGeometry(12.2, 1.28, 0.08);
-      const signFaceGeo = new THREE.PlaneGeometry(11.8, 1.14);
-      const plaqueFrameGeo = new THREE.BoxGeometry(4.3, 1.0, 0.08);
-      const plaqueFaceGeo = new THREE.PlaneGeometry(4.1, 0.88);
+      const signFaceGeo = new THREE.PlaneGeometry(11.6, 0.92);
       for (const zSide of [-1, 1]) {
-        const frame = new THREE.Mesh(signFrameGeo, bekasiBlueMat);
-        frame.position.set(0, 7.42, zSide * 1.54);
         const face = new THREE.Mesh(signFaceGeo, mainSignMat);
-        face.position.set(0, 7.42, zSide * 1.59);
+        face.position.set(0, 7.71, zSide * 1.72);
         if (zSide < 0) face.rotation.y = Math.PI;
-        grp.add(frame, face);
-
-        for (const px of [-8.8, 8.8]) {
-          const pFrame = new THREE.Mesh(plaqueFrameGeo, bekasiBlueMat);
-          pFrame.position.set(px, 7.42, zSide * 1.52);
-          const pFace = new THREE.Mesh(plaqueFaceGeo, plaqueMat);
-          pFace.position.set(px, 7.42, zSide * 1.57);
-          if (zSide < 0) pFace.rotation.y = Math.PI;
-          grp.add(pFrame, pFace);
-        }
-      }
-
-      // Portal piers + two-flight stepped staircases with mid-landing & handrails on both sides
-      const buildFlight = (
-        sx: number,
-        zTop: number,
-        yTop: number,
-        zBot: number,
-        yBot: number,
-        stepCount: number
-      ): void => {
-        const dz = zBot - zTop;
-        const dy = yTop - yBot;
-        const len = Math.hypot(dz, dy);
-        const ang = Math.atan2(dy, dz);
-        const zMid = (zTop + zBot) * 0.5;
-        const yMid = (yTop + yBot) * 0.5;
-
-        const soffit = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.18, len), concreteMat);
-        soffit.position.set(sx, yMid - 0.08, zMid);
-        soffit.rotation.x = ang;
-        grp.add(soffit);
-
-        const stringerGeo = new THREE.BoxGeometry(0.12, 0.28, len + 0.12);
-        const railGeo = new THREE.BoxGeometry(0.06, 0.06, len + 0.12);
-        const canopyGeo = new THREE.BoxGeometry(2.15, 0.05, len + 0.35);
-        for (const xSide of [-1, 1]) {
-          const stringer = new THREE.Mesh(stringerGeo, steelSilverMat);
-          stringer.position.set(sx + xSide * 0.88, yMid, zMid);
-          stringer.rotation.x = ang;
-          const rail = new THREE.Mesh(railGeo, steelSilverMat);
-          rail.position.set(sx + xSide * 0.88, yMid + 0.92, zMid);
-          rail.rotation.x = ang;
-          grp.add(stringer, rail);
-        }
-        const stairRoof = new THREE.Mesh(canopyGeo, canopyPolyMat);
-        stairRoof.position.set(sx, yMid + 2.35, zMid);
-        stairRoof.rotation.x = ang;
-        grp.add(stairRoof);
-
-        const stepGeo = new THREE.BoxGeometry(1.66, 0.12, dz / stepCount + 0.04);
-        const postGeo = new THREE.BoxGeometry(0.05, 0.92, 0.05);
-        for (let i = 0; i < stepCount; i++) {
-          const t = (i + 0.5) / stepCount;
-          const stZ = THREE.MathUtils.lerp(zTop, zBot, t);
-          const stY = THREE.MathUtils.lerp(yTop, yBot, t);
-          const step = new THREE.Mesh(stepGeo, concreteMat);
-          step.position.set(sx, stY, stZ);
-          grp.add(step);
-          if (i % 2 === 0) {
-            for (const xSide of [-1, 1]) {
-              const post = new THREE.Mesh(postGeo, steelSilverMat);
-              post.position.set(sx + xSide * 0.88, stY + 0.46, stZ);
-              grp.add(post);
-            }
-          }
-        }
-      };
-
-      const footingGeo = new THREE.BoxGeometry(1.15, 0.75, 3.2);
-      const colGeo = new THREE.BoxGeometry(0.36, 7.75, 0.36);
-      const tieGeo = new THREE.BoxGeometry(0.34, 0.28, 2.8);
-      const upperConnGeo = new THREE.BoxGeometry(1.9, 0.24, 3.0);
-      const midLandingGeo = new THREE.BoxGeometry(1.9, 0.24, 1.65);
-      const midLegGeo = new THREE.BoxGeometry(0.24, 2.82, 0.24);
-      const midFootingGeo = new THREE.BoxGeometry(1.95, 0.3, 1.7);
-      const entryPadGeo = new THREE.BoxGeometry(2.05, 0.18, 1.4);
-
-      for (const side of [-1, 1]) {
-        const px = side * 12.9;
-        const footing = new THREE.Mesh(footingGeo, concreteMat);
-        footing.position.set(px, 0.375, 0);
-        grp.add(footing);
-
-        for (const zSide of [-1, 1]) {
-          const col = new THREE.Mesh(colGeo, steelSilverMat);
-          col.position.set(px, 4.45, zSide * 1.25);
-          grp.add(col);
-        }
-        const tieLow = new THREE.Mesh(tieGeo, bekasiBlueMat);
-        tieLow.position.set(px, 5.42, 0);
-        const tieHigh = new THREE.Mesh(tieGeo, bekasiBlueMat);
-        tieHigh.position.set(px, 8.15, 0);
-        grp.add(tieLow, tieHigh);
-
-        const sx = side * 13.7;
-        const upperConn = new THREE.Mesh(upperConnGeo, concreteMat);
-        upperConn.position.set(sx, 5.62, 0);
-        grp.add(upperConn);
-
-        // Upper flight (z: 1.5 -> 5.2, y: 5.65 -> 2.85)
-        buildFlight(sx, 1.5, 5.65, 5.2, 2.85, 9);
-
-        // Mid-landing platform (z: 5.95, y: 2.82) + support legs + guardrails
-        const midLand = new THREE.Mesh(midLandingGeo, concreteMat);
-        midLand.position.set(sx, 2.82, 5.95);
-        const midFoot = new THREE.Mesh(midFootingGeo, concreteMat);
-        midFoot.position.set(sx, 0.15, 5.95);
-        grp.add(midLand, midFoot);
-        for (const xSide of [-1, 1]) {
-          const leg = new THREE.Mesh(midLegGeo, steelSilverMat);
-          leg.position.set(sx + xSide * 0.72, 1.41, 5.95);
-          const mRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.65), steelSilverMat);
-          mRail.position.set(sx + xSide * 0.88, 3.74, 5.95);
-          grp.add(leg, mRail);
-        }
-
-        // Lower flight (z: 6.75 -> 10.25, y: 2.85 -> 0.22) + entry pad flush with sidewalk
-        buildFlight(sx, 6.75, 2.85, 10.25, 0.22, 8);
-        const entryPad = new THREE.Mesh(entryPadGeo, concreteMat);
-        entryPad.position.set(sx, 0.13, 10.75);
-        grp.add(entryPad);
+        grp.add(face);
       }
 
       this.group.add(grp);
-      this.aabbs.push({ minX: -15.0, maxX: -12.3, minZ: jz - 1.8, maxZ: jz + 11.4 });
-      this.aabbs.push({ minX: 12.3, maxX: 15.0, minZ: jz - 1.8, maxZ: jz + 11.4 });
-      this.circles.push({ x: -13.6, z: jz + 5.0, r: 6.2 }, { x: 13.6, z: jz + 5.0, r: 6.2 });
+      this.aabbs.push({ minX: -13.4, maxX: -8.75, minZ: jz - 4.75, maxZ: jz + 4.75 });
+      this.aabbs.push({ minX: 8.75, maxX: 13.4, minZ: jz - 4.75, maxZ: jz + 4.75 });
+      this.circles.push({ x: -11.1, z: jz, r: 5.0 }, { x: 11.1, z: jz, r: 5.0 });
     }
 
     // 6. TUGU "BEKASI" 3D + PAPAN SUHU "PLANET BEKASI"
@@ -3916,7 +3702,7 @@ export class FreeRoamWorld {
     z: number,
     rotY: number,
     registerCoffee = true,
-    kind: 'cafe' | 'supermarket' | 'kiosk' = 'cafe'
+    kind: 'cafe' | 'cafe-large' | 'supermarket' | 'kiosk' | 'store' | 'store-2' = 'cafe'
   ): void {
     const grp = new THREE.Group();
     grp.position.set(x, -0.35, z);
@@ -3940,78 +3726,65 @@ export class FreeRoamWorld {
       sign.position.set(0, isSuper ? 4.55 : 4.35, isSuper ? 3.65 : 1.95);
       grp.add(sign);
     } else {
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(11.0, 5.2, 7.6),
-        new THREE.MeshStandardMaterial({ color: 0xf3ebe0, roughness: 0.78 })
-      );
-      body.position.set(0, 2.6, 0);
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(11.4, 0.55, 8.0),
-        new THREE.MeshStandardMaterial({ color: bg, roughness: 0.55 })
-      );
-      roof.position.set(0, 5.35, 0);
-      const shopGlassMat = new THREE.MeshStandardMaterial({
-        color: 0x3b536b,
-        emissive: 0xffd7a3,
-        emissiveIntensity: 0.32,
-        roughness: 0.15,
-        metalness: 0.5,
-      });
-      this.shopGlassMats.push(shopGlassMat);
-      const glassWin = new THREE.Mesh(
-        new THREE.BoxGeometry(8.6, 2.6, 0.2),
-        shopGlassMat
-      );
-      glassWin.position.set(0, 1.85, 3.82);
-      const awning = new THREE.Mesh(
-        new THREE.BoxGeometry(10.4, 0.22, 2.4),
-        new THREE.MeshStandardMaterial({ color: acc, roughness: 0.6 })
-      );
-      awning.position.set(0, 3.45, 4.9);
-      awning.rotation.x = 0.14;
-      const patio = new THREE.Mesh(
-        new THREE.BoxGeometry(11.0, 0.54, 2.2),
-        new THREE.MeshStandardMaterial({ color: 0xb9b0a2, roughness: 0.88 })
-      );
-      patio.position.set(0, 0.27, 4.8);
+      const isCafe = kind === 'cafe' || kind === 'cafe-large';
+      const relPath =
+        kind === 'cafe-large'
+          ? POLY_BUILDINGS.coffeeShopMultiLevel
+          : kind === 'cafe'
+            ? POLY_BUILDINGS.coffeeShop
+            : kind === 'store-2'
+              ? POLY_BUILDINGS.store2
+              : POLY_BUILDINGS.store;
+      const modelScale =
+        kind === 'cafe-large'
+          ? 1.75
+          : kind === 'cafe'
+            ? 1.65
+            : kind === 'store-2'
+              ? 0.148
+              : 0.0175;
+      void loadPolyAsset(relPath)
+        .then((tpl) => {
+          const inst = instantiatePolyStatic(tpl, modelScale);
+          inst.group.position.y = 0.03;
+          grp.add(inst.group);
+        })
+        .catch(() => { });
+
+      // Freestanding sidewalk signboard with posts strictly below the panel
+      const signX = 3.5;
+      const signZ = isCafe ? 3.45 : 4.55;
+      const signPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.45 });
+      const signBack = new THREE.Mesh(new THREE.BoxGeometry(3.7, 1.02, 0.14), signPostMat);
+      signBack.position.set(signX, 2.66, signZ - 0.08);
       const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(7.8, 1.42),
+        new THREE.PlaneGeometry(3.6, 0.95),
         makeLitSignMat(makeSignTexture(title, sub, bg, fg, acc))
       );
-      sign.position.set(0, 4.35, 4.04);
-      grp.add(body, roof, glassWin, awning, patio, sign);
-
-      const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.72 });
-      const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 });
-      const tableTopGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.08, 10);
-      const tableLegGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.72, 6);
-      const stoolGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.44, 8);
-      for (const tx of [-2.4, 2.4]) {
-        const top = new THREE.Mesh(tableTopGeo, woodMat);
-        top.position.set(tx, 1.22, 5.05);
-        const leg = new THREE.Mesh(tableLegGeo, trimMat);
-        leg.position.set(tx, 0.84, 5.05);
-        grp.add(top, leg);
-        for (const sx of [-0.62, 0.62]) {
-          const stool = new THREE.Mesh(stoolGeo, woodMat);
-          stool.position.set(tx + sx, 0.74, 5.05);
-          grp.add(stool);
-        }
+      sign.position.set(signX, 2.66, signZ);
+      const postGeo = new THREE.CylinderGeometry(0.06, 0.07, 2.15, 6);
+      for (const pxOff of [-1.4, 1.4]) {
+        const post = new THREE.Mesh(postGeo, signPostMat);
+        post.position.set(signX + pxOff, 1.075, signZ - 0.08);
+        grp.add(post);
       }
+      grp.add(signBack, sign);
 
-      const potMat = new THREE.MeshStandardMaterial({ color: 0xb85c38, roughness: 0.8 });
-      const potGeo = new THREE.CylinderGeometry(0.32, 0.24, 0.5, 8);
-      for (const px of [-4.6, 4.6]) {
-        const pot = new THREE.Mesh(potGeo, potMat);
-        pot.position.set(px, 0.75, 4.8);
-        grp.add(pot);
-        void loadPolyAsset(POLY_TREES.bush)
-          .then((tpl) => {
-            const inst = instantiatePolyStatic(tpl, 0.55);
-            inst.group.position.set(px, 0.98, 4.8);
-            grp.add(inst.group);
-          })
-          .catch(() => { });
+      if (isCafe) {
+        const potMat = new THREE.MeshStandardMaterial({ color: 0xb85c38, roughness: 0.8 });
+        const potGeo = new THREE.CylinderGeometry(0.32, 0.24, 0.5, 8);
+        for (const px of [-4.6, 4.9]) {
+          const pot = new THREE.Mesh(potGeo, potMat);
+          pot.position.set(px, 0.25, 2.95);
+          grp.add(pot);
+          void loadPolyAsset(POLY_TREES.bush)
+            .then((tpl) => {
+              const inst = instantiatePolyStatic(tpl, 0.55);
+              inst.group.position.set(px, 0.48, 2.95);
+              grp.add(inst.group);
+            })
+            .catch(() => { });
+        }
       }
     }
 
@@ -4051,7 +3824,9 @@ export class FreeRoamWorld {
       '#c45e32',
       252,
       120,
-      Math.PI * 0.5
+      Math.PI * 0.5,
+      true,
+      'cafe'
     );
     this.buildShopBox(
       'KOPITAGRAM',
@@ -4061,10 +3836,12 @@ export class FreeRoamWorld {
       '#e04d45',
       65,
       232,
-      0
+      0,
+      true,
+      'cafe-large'
     );
 
-    // Authentic local Bekasi shops: Bekasi Mart, Warmindo 24 Jam, Tambal Ban
+    // Authentic local Bekasi shops: Bekasi Mart, Toko Sepeda, Toko Kelontong, Warmindo 24 Jam, Tambal Ban
     this.buildShopBox(
       'BEKASI MART',
       'MINIMARKET · ATM · KOPI DINGIN',
@@ -4076,6 +3853,30 @@ export class FreeRoamWorld {
       -Math.PI * 0.5,
       false,
       'supermarket'
+    );
+    this.buildShopBox(
+      'TOKO SEPEDA BEKASI',
+      'SPAREPART · HELM · AKSESORIS',
+      '#0f172a',
+      '#ffffff',
+      '#38bdf8',
+      252,
+      168,
+      Math.PI * 0.5,
+      false,
+      'store'
+    );
+    this.buildShopBox(
+      'TOKO KELONTONG JAYA',
+      'SEMBAKO · MINUMAN DINGIN',
+      '#7c2d12',
+      '#ffffff',
+      '#facc15',
+      -250,
+      -162,
+      -Math.PI * 0.5,
+      false,
+      'store-2'
     );
     this.buildShopBox(
       'WARMINDO 24 JAM',
@@ -4119,10 +3920,12 @@ export class FreeRoamWorld {
   }
 
   private buildDenseBekasiStreetscape(): void {
-    // 1. Dense 1-2 Story Ruko Bekasi rows along main boulevards (PolyMolly pit-garage & pit-garage-2)
+    // 1. Dense 1-2 Story Ruko & Stores Bekasi rows along main boulevards (pit-garage, store, store-2)
     const maxRukos = 160;
     const pitGarage2List: PolyInstanceTransform[] = [];
     const pitGarage1List: PolyInstanceTransform[] = [];
+    const store1List: PolyInstanceTransform[] = [];
+    const store2List: PolyInstanceTransform[] = [];
 
     let seed = 739182;
     const rand = (): number => {
@@ -4235,8 +4038,24 @@ export class FreeRoamWorld {
             continue;
           }
 
-          const sc = 0.78 + rand() * 0.10;
-          const targetList = h >= 9.6 ? pitGarage2List : pitGarage1List;
+          const rRoll = rand();
+          let sc = 0.78 + rand() * 0.1;
+          let rw = 12.42 * sc;
+          let rd = 15.04 * sc;
+          let targetList = pitGarage1List;
+          if (rRoll < 0.2) {
+            sc = 0.0165 + rand() * 0.0018;
+            rw = 718.55 * sc;
+            rd = 392.05 * sc;
+            targetList = store1List;
+          } else if (rRoll < 0.4) {
+            sc = 0.14 + rand() * 0.012;
+            rw = 81.32 * sc;
+            rd = 61.46 * sc;
+            targetList = store2List;
+          } else if (h >= 9.6) {
+            targetList = pitGarage2List;
+          }
           targetList.push({
             x: rx,
             y: -0.32,
@@ -4245,8 +4064,6 @@ export class FreeRoamWorld {
             scale: sc,
           });
 
-          const rw = 12.42 * sc;
-          const rd = 15.04 * sc;
           placedRukos.push({ x: rx, z: rz, r: Math.max(rw, rd) * 0.52 });
           const halfX = (cor.axis === 'z' ? rd : rw) * 0.5;
           const halfZ = (cor.axis === 'z' ? rw : rd) * 0.5;
@@ -4257,6 +4074,8 @@ export class FreeRoamWorld {
     }
     buildInstancedPolyModel(POLY_BUILDINGS.pitGarage2, pitGarage2List, this.group);
     buildInstancedPolyModel(POLY_BUILDINGS.pitGarage, pitGarage1List, this.group);
+    buildInstancedPolyModel(POLY_BUILDINGS.store, store1List, this.group);
+    buildInstancedPolyModel(POLY_BUILDINGS.store2, store2List, this.group);
     buildInstancedPolyModel(POLY_BUILDINGS.house, kampungHouses, this.group);
 
     // 2. Urban Office & Apartment Towers (PolyMolly large-building.glb)

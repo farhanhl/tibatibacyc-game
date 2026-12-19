@@ -5,6 +5,7 @@ import {
   ALL_POLY_CHARACTER_PATHS,
   buildInstancedPolyModel,
   instantiatePolyCharacter,
+  instantiatePolyStatic,
   loadPolyAsset,
   POLY_BUILDINGS,
   POLY_TREES,
@@ -259,10 +260,34 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     return seed / 4294967296;
   };
 
-  // 3. Sudirman & Flyover Office Towers (PolyMolly large-building.glb) & Ruko (pit-garage / pit-garage-2)
+  // 2b. Roadside SPBU / Gas Station (PolyMolly gas-station.glb) on first clear flat straight
+  for (const ratio of [0.135, 0.235, 0.745, 0.845]) {
+    let placed = false;
+    track.sampleTrack(ratio * track.length, sample);
+    if (sample.pos.y <= 0.6) {
+      for (const side of [1, -1] as const) {
+        const offset = ROAD_HALF_WIDTH + 17.0;
+        const bx = sample.pos.x + sample.right.x * side * offset;
+        const bz = sample.pos.z + sample.right.z * side * offset;
+        if (!isClearOfRoad(bx, bz, ROAD_HALF_WIDTH + 14.5)) continue;
+        if (!isClearOfRaceLRT(bx, bz, 18.0)) continue;
+        if (!isClearOfBuildings(bx, bz, 17.5) || !track.isClearOfShortcuts(bx, bz, 14.0)) continue;
+        const yaw = Math.atan2(sample.pos.x - bx, sample.pos.z - bz);
+        buildInstancedPolyModel(POLY_BUILDINGS.gasStation, [{ x: bx, y: -0.35, z: bz, rotY: yaw, scale: 0.84 }], scene);
+        placedBuildings.push({ x: bx, z: bz, r: 17.5 });
+        placed = true;
+        break;
+      }
+    }
+    if (placed) break;
+  }
+
+  // 3. Sudirman & Flyover Office Towers (PolyMolly large-building.glb) & Ruko / Stores (pit-garage / store / store-2)
   const raceTowers: PolyInstanceTransform[] = [];
   const racePitGarage2: PolyInstanceTransform[] = [];
   const racePitGarage1: PolyInstanceTransform[] = [];
+  const raceStore1: PolyInstanceTransform[] = [];
+  const raceStore2: PolyInstanceTransform[] = [];
   const maxRuko = 80;
   let rCount = 0;
 
@@ -273,11 +298,25 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
 
     for (const side of [-1, 1]) {
       if (district.id === 2 && rCount < maxRuko) {
-        // Indonesian Ruko row in Kota Tua - Menteng (pit-garage-2 / pit-garage)
-        const sc = 0.76 + rand() * 0.12;
-        const rw = 12.42 * sc;
-        const rd = 15.04 * sc;
-        const h = 8 + rand() * 6;
+        // Indonesian Ruko & Stores row in Kota Tua - Menteng (pit-garage / pit-garage-2 / store / store-2)
+        const rRoll = rand();
+        let sc = 0.76 + rand() * 0.12;
+        let rw = 12.42 * sc;
+        let rd = 15.04 * sc;
+        let targetList = racePitGarage1;
+        if (rRoll < 0.25) {
+          sc = 0.0164 + rand() * 0.0018;
+          rw = 718.55 * sc;
+          rd = 392.05 * sc;
+          targetList = raceStore1;
+        } else if (rRoll < 0.5) {
+          sc = 0.138 + rand() * 0.014;
+          rw = 81.32 * sc;
+          rd = 61.46 * sc;
+          targetList = raceStore2;
+        } else if (rRoll < 0.75) {
+          targetList = racePitGarage2;
+        }
         const offset = ROAD_HALF_WIDTH + 11.5 + rand() * 7.5;
         const bx = sample.pos.x + sample.right.x * side * offset;
         const bz = sample.pos.z + sample.right.z * side * offset;
@@ -286,8 +325,7 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
         if (!isClearOfBuildings(bx, bz, Math.max(rw, rd) * 0.58) || !track.isClearOfShortcuts(bx, bz, 8.5)) continue;
 
         const yaw = Math.atan2(sample.pos.x - bx, sample.pos.z - bz);
-        const list = h >= 11 ? racePitGarage2 : racePitGarage1;
-        list.push({ x: bx, y: -0.35, z: bz, rotY: yaw, scale: sc });
+        targetList.push({ x: bx, y: -0.35, z: bz, rotY: yaw, scale: sc });
         placedBuildings.push({ x: bx, z: bz, r: Math.max(rw, rd) * 0.56 });
         rCount++;
       } else if (raceTowers.length < 180) {
@@ -318,6 +356,8 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   buildInstancedPolyModel(POLY_BUILDINGS.largeBuilding, raceTowers, scene);
   buildInstancedPolyModel(POLY_BUILDINGS.pitGarage2, racePitGarage2, scene);
   buildInstancedPolyModel(POLY_BUILDINGS.pitGarage, racePitGarage1, scene);
+  buildInstancedPolyModel(POLY_BUILDINGS.store, raceStore1, scene);
+  buildInstancedPolyModel(POLY_BUILDINGS.store2, raceStore2, scene);
 
   // 4. Streetlamps (PolyMolly street-lamp.glb along curb + night lens & light pools)
   const lampCount = 96;
@@ -965,27 +1005,16 @@ function buildRaceBekasiLandmarks(scene: THREE.Object3D): void {
   gm.add(gmBody, gmSign);
   scene.add(gm);
 
-  // 3. Masjid Agung Al-Barkah (iconic white & emerald dome beside boulevard)
+  // 3. Masjid Agung Al-Barkah (mosque.glb beside boulevard)
   const msq = new THREE.Group();
   msq.position.set(-68, -0.35, -80);
   msq.rotation.y = Math.PI * 0.5;
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
-  const domeMat = new THREE.MeshStandardMaterial({ color: 0x0b6e4f, roughness: 0.35, metalness: 0.2 });
-  const hall = new THREE.Mesh(new THREE.BoxGeometry(30, 11, 30), whiteMat);
-  hall.position.y = 5.5;
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(10.5, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), domeMat);
-  dome.position.y = 11;
-  msq.add(hall, dome);
-  for (const [mx, mz] of [
-    [-16, -16],
-    [16, -16],
-  ]) {
-    const min = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 25, 8), whiteMat);
-    min.position.set(mx, 12.5, mz);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.5, 3.2, 8), domeMat);
-    cap.position.set(mx, 26.5, mz);
-    msq.add(min, cap);
-  }
+  void loadPolyAsset(POLY_BUILDINGS.mosque)
+    .then((tpl) => {
+      const inst = instantiatePolyStatic(tpl, 2.4);
+      msq.add(inst.group);
+    })
+    .catch(() => {});
   scene.add(msq);
 }
 

@@ -2238,7 +2238,7 @@ canvas.cam-dragging {
 
 .shop-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 6px;
 }
 
@@ -2277,6 +2277,41 @@ canvas.cam-dragging {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.shop-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(16, 19, 26, 0.72);
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.shop-toggle-btn {
+  flex-shrink: 0;
+  min-width: 62px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.72);
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.shop-toggle-btn.active {
+  background: var(--red);
+  border-color: var(--red-bright);
+  color: #ffffff;
 }
 
 .shop-item-status {
