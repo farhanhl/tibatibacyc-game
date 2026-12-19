@@ -617,7 +617,6 @@ function buildRoadbike(
   };
 }
 
-
 function addRearDerailleurAssembly(
   frameParts: BakedPart[],
   pal: Palette,
@@ -1533,7 +1532,6 @@ function buildGravel(
     jockeyLowerPos: lowerPos,
   };
 }
-
 
 // ============================================================================
 // 5. MTB (29" Full-Suspension: Kashima Fork, Coil Shock, 203mm Discs, 1x12 Eagle)
