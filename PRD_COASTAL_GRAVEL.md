@@ -1,4 +1,4 @@
-# PRD — Mode Permainan Baru: **COASTAL GRAVEL (Balap Pesisir & Off-Road Tropis)**
+# PRD - Mode Permainan Baru: **COASTAL GRAVEL (Balap Pesisir & Off-Road Tropis)**
 
 **Proyek:** Tiba-Tiba Cycling  
 **Versi Dokumen:** 1.0  
@@ -72,8 +72,8 @@ Sirkuit tertutup (`closed: true`) dibangun dengan `CatmullRomCurve3` sepanjang *
 ### 4.1 Matriks Permukaan (`CoastalSurface`)
 | Sepeda | `asphalt` | `wood_pier` | `gravel` | `sand` | `mud_water` | Keunggulan Khas |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **GRAVEL** | `0.95x` | `1.00x` | **`1.06x`** | **`1.02x`** | **`0.96x`** | **Raja Pesisir** — stabilitas tertinggi di pasir, kerikil, dan air dangkal tanpa kehilangan kendali. |
-| **MTB** | `0.90x` | `0.98x` | `1.00x` | `0.98x` | **`1.02x`** | **Penguasa Muara & Tanjakan** — traksi terbaik di lumpur/air dan tanjakan karang Sektor 04. |
+| **GRAVEL** | `0.95x` | `1.00x` | **`1.06x`** | **`1.02x`** | **`0.96x`** | **Raja Pesisir** - stabilitas tertinggi di pasir, kerikil, dan air dangkal tanpa kehilangan kendali. |
+| **MTB** | `0.90x` | `0.98x` | `1.00x` | `0.98x` | **`1.02x`** | **Penguasa Muara & Tanjakan** - traksi terbaik di lumpur/air dan tanjakan karang Sektor 04. |
 | **SELI** | `0.93x` | `1.00x` | `0.90x` | `0.82x` | `0.78x` | Lincah di jembatan kayu sempit & tikungan desa, tapi melambat di pasir tebal. |
 | **FIXIE** | `0.98x` | `0.98x` | `0.86x` | `0.76x` | `0.74x` | Akselerasi sprint dermaga cepat, butuh tenaga ekstra di medan pasir. |
 | **ROADBIKE** | **`1.05x`** | `1.02x` | `0.84x` | `0.72x` | `0.68x` | Tercepat di aspal desa & dermaga, namun paling berat di pasir & muara air. |
@@ -98,8 +98,8 @@ Sirkuit tertutup (`closed: true`) dibangun dengan `CatmullRomCurve3` sepanjang *
 - **Pemilih Mode & Lap:** Masuk melalui **CAREER** -> geser mode ke **COASTAL GRAVEL**, dengan pemilih **Race Laps** (`2` / `3`).
 - **HUD Balapan:** Posisi (`1ST / 8`), Lap (`LAP 1 / 2`), **Minimap Sirkuit Pesisir**, **Surface Badge** (`ASPAL` / `PASIR` / `KERIKIL` / `MUARA AIR` / `DERMAGA`), serta **Wind Indicator** (panah arah & kekuatan angin pantai).
 
-### 5.3 Kunci Terjemahan Wajib (`src/i18n.ts` — EN Default + ID)
-*Tanpa em-dash (`—`) atau en-dash (`–`):*
+### 5.3 Kunci Terjemahan Wajib (`src/i18n.ts` - EN Default + ID)
+*Tanpa em-dash (`-`) atau en-dash (`–`):*
 - `garage_mode_gravel`: `'COASTAL GRAVEL'` / `'BALAP PESISIR'`
 - `garage_sub_gravel_laps`: `'COASTAL GRAVEL · {laps}-Lap Coast · 8 Riders'` / `'BALAP PESISIR · Sirkuit {laps} Putaran · 8 Pembalap'`
 - `garage_go_gravel`: `'RIDE THE COAST!'` / `'GAS PESISIR!'`

@@ -278,7 +278,7 @@ export class HudController {
     if (headingEl) {
       headingEl.textContent = isRoam ? t('garage_heading') : t('garage_career_heading');
     }
-    this.posDenomEl.textContent = isRoam ? '/ 7' : isCourier ? 'DEL' : isDownhill ? '/ 6' : '/ 8';
+    this.posDenomEl.textContent = isRoam ? '/ 7' : isCourier ? t('courier_del_unit') : isDownhill ? '/ 6' : '/ 8';
     this.helpDismountEl.toggleAttribute('hidden', !isRoam);
     this.helpInteractEl.toggleAttribute('hidden', !isRoam);
     this.touchDismountEl.toggleAttribute('hidden', !isRoam);
@@ -1379,7 +1379,7 @@ export class HudController {
       this.posRankEl.textContent = timeMain;
     }
     this.posRankEl.classList.toggle('is-urgent', secLeft <= 15);
-    this.posDenomEl.textContent = `· ${courier.deliveries} DEL`;
+    this.posDenomEl.textContent = `· ${courier.deliveries} ${t('courier_del_unit')}`;
 
     const lapStr = t('courier_shift_label', { deliveries: courier.deliveries });
     if (lapStr !== this.lastLap) {
@@ -1395,7 +1395,7 @@ export class HudController {
 
     this.progressFillEl.style.width = `${Math.min(100, (secLeft / 90) * 100).toFixed(1)}%`;
 
-    const scoreStr = `${courier.score} PTS`;
+    const scoreStr = `${courier.score} ${t('courier_pts_unit')}`;
     if (scoreStr !== this.lastTimer) {
       this.lastTimer = scoreStr;
       this.timerEl.textContent = scoreStr;
@@ -1430,7 +1430,7 @@ export class HudController {
         }
       } else {
         if (this.courierOrderTierEl) {
-          this.courierOrderTierEl.textContent = 'PICKUP';
+          this.courierOrderTierEl.textContent = t('courier_pickup_badge');
         }
         if (this.courierOrderTitleEl) {
           this.courierOrderTitleEl.textContent = t('courier_seeking_sub');

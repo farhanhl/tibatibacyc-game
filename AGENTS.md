@@ -1,4 +1,4 @@
-# Tiba-Tiba Cycling — Project Invariants & Agent Rules
+# Tiba-Tiba Cycling - Project Invariants & Agent Rules
 
 Follow these rules whenever editing world geometry, 3D assets, UI, or gameplay in this repository.
 
@@ -7,7 +7,7 @@ Follow these rules whenever editing world geometry, 3D assets, UI, or gameplay i
 - **Mandatory road-facing yaw**:
   - **Curved roads / Race Mode (`src/city.ts`, `src/coffeeshops.ts`, `src/indonesia.ts`)**:
     Compute `rotY = Math.atan2(roadX - bx, roadZ - bz)` or use `group.lookAt(roadX, y, roadZ)`.
-    **NEVER** use `Math.atan2(tangent.x, tangent.z)` for buildings — that points them sideways along the road instead of facing the street.
+    **NEVER** use `Math.atan2(tangent.x, tangent.z)` for buildings - that points them sideways along the road instead of facing the street.
   - **Grid roads / Free Roam (`src/freeroam.ts`)**:
     - Facing South (`+Z`): `rotY = 0`
     - Facing North (`-Z`): `rotY = Math.PI`
@@ -32,11 +32,11 @@ Follow these rules whenever editing world geometry, 3D assets, UI, or gameplay i
 - Sidewalks must connect seamlessly without gaps across intersections and corners; pedestrian/cyclist ground Y must align cleanly with the sidewalk surface so feet never sink.
 
 ## 4. 3D Asset Pipeline & Performance
-- Use PolyMolly GLBs from `public/assets/object/` exclusively — do not reintroduce legacy procedural NPCs, trees, animals, or old gerobaks.
+- Use PolyMolly GLBs from `public/assets/object/` exclusively - do not reintroduce legacy procedural NPCs, trees, animals, or old gerobaks.
 - **Every new `.glb` added to `public/assets/object/` MUST be optimized before use**:
   1. **Animation & binary pruning**: Inspect every new `.glb` for animations, unused accessors/bufferViews, and file size. Strip unused animation clips from characters/cyclists (and any static GLB that ships unneeded animations) using `node scripts/prune-glb-anims.mjs` (updating `KEEP_BY_FOLDER` if adding a new animated folder).
   2. **Draw-call reduction & collider stripping**: Ensure `loadPolyAsset()` hides `col_*` collider meshes, merges multi-part `SkinnedMesh` characters, and batches repeated static models through `buildInstancedPolyModel()` (which merges sub-meshes per material into minimal `InstancedMesh` draw calls).
-  3. **Preloading & persistent caching**: Register every new GLB in `src/polyMollyAssets.ts` (`POLY_BUILDINGS`, `POLY_UTILITIES`, `POLY_WATERCRAFT`, etc.), spread it into `ALL_POLY_ASSET_PATHS`, and add it **only** to the specific mode manifest(s) that actually use it (`RACE_POLY_ASSET_PATHS`, `FREEROAM_POLY_ASSET_PATHS`, `COURIER_POLY_ASSET_PATHS`, `DOWNHILL_POLY_ASSET_PATHS`, `COASTAL_POLY_ASSET_PATHS`, or `GARAGE_POLY_ASSET_PATHS`) — never bloat `BOOT_POLY_ASSET_PATHS` with assets from other modes. All GLBs participate in persistent `CacheStorage` caching (`src/assetCache.ts` + `vercel.json` immutable 1-year cache headers).
+  3. **Preloading & persistent caching**: Register every new GLB in `src/polyMollyAssets.ts` (`POLY_BUILDINGS`, `POLY_UTILITIES`, `POLY_WATERCRAFT`, etc.), spread it into `ALL_POLY_ASSET_PATHS`, and add it **only** to the specific mode manifest(s) that actually use it (`RACE_POLY_ASSET_PATHS`, `FREEROAM_POLY_ASSET_PATHS`, `COURIER_POLY_ASSET_PATHS`, `DOWNHILL_POLY_ASSET_PATHS`, `COASTAL_POLY_ASSET_PATHS`, or `GARAGE_POLY_ASSET_PATHS`) - never bloat `BOOT_POLY_ASSET_PATHS` with assets from other modes. All GLBs participate in persistent `CacheStorage` caching (`src/assetCache.ts` + `vercel.json` immutable 1-year cache headers).
   4. **Seated drivers**: All vehicles and motorcycles must have matching seated drivers (`attachSeatedPolyCharacter`).
 
 ## 5. Free Roam Interactions, Props & Responsive UI

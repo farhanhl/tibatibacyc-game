@@ -916,10 +916,12 @@ function main(): void {
     window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
   const settingsModal = document.getElementById('settings-modal');
+  const aboutModal = document.getElementById('about-modal');
   const exitScreen = document.getElementById('exit-screen');
   const isAnyOverlayOpen = (): boolean =>
     ticketModalOpen ||
     Boolean(settingsModal && !settingsModal.hidden) ||
+    Boolean(aboutModal && !aboutModal.hidden) ||
     Boolean(exitScreen && !exitScreen.hidden);
 
   let suppressPauseOnUnlock = false;
@@ -1005,6 +1007,12 @@ function main(): void {
   };
   const closeSettingsModal = (): void => {
     if (settingsModal) settingsModal.hidden = true;
+  };
+  const openAboutModal = (): void => {
+    if (aboutModal) aboutModal.hidden = false;
+  };
+  const closeAboutModal = (): void => {
+    if (aboutModal) aboutModal.hidden = true;
   };
   const closeExitScreen = (): void => {
     if (exitScreen) exitScreen.hidden = true;
@@ -1567,6 +1575,7 @@ function main(): void {
     audio.stopFinish();
     audio.setBgmTrack('menu');
     closeSettingsModal();
+    closeAboutModal();
     closeTicketModal();
     closeExitScreen();
     resetCameraOrbit();
@@ -1601,6 +1610,7 @@ function main(): void {
     audio.stopFinish();
     audio.setBgmTrack('menu');
     closeSettingsModal();
+    closeAboutModal();
     closeTicketModal();
     try {
       window.close();
@@ -2114,6 +2124,10 @@ function main(): void {
     }
     if (settingsModal && !settingsModal.hidden) {
       closeSettingsModal();
+      return;
+    }
+    if (aboutModal && !aboutModal.hidden) {
+      closeAboutModal();
       return;
     }
     if (phase === 'shop_garage') {
@@ -3195,6 +3209,7 @@ function main(): void {
     audio.stopFinish();
     audio.setBgmTrack('menu');
     closeSettingsModal();
+    closeAboutModal();
     closeTicketModal();
     closeExitScreen();
     audio.unlock();
@@ -3434,6 +3449,11 @@ function main(): void {
     prepareAndSwitchMode('shop_garage', () => openShopGarage('title'));
   });
   document.getElementById('menu-setting-btn')?.addEventListener('click', openSettingsModal);
+  document.getElementById('menu-about-btn')?.addEventListener('click', openAboutModal);
+  document.getElementById('about-close-btn')?.addEventListener('click', closeAboutModal);
+  aboutModal?.addEventListener('click', (e) => {
+    if (e.target === aboutModal) closeAboutModal();
+  });
   document.getElementById('menu-exit-btn')?.addEventListener('click', handleExitGame);
   document.getElementById('exit-back-btn')?.addEventListener('click', closeExitScreen);
 

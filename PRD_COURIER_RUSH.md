@@ -1,4 +1,4 @@
-# PRD — Mode Permainan Baru: **COURIER RUSH (Kurir Sepeda Kota)**
+# PRD - Mode Permainan Baru: **COURIER RUSH (Kurir Sepeda Kota)**
 
 **Proyek:** Tiba-Tiba Cycling  
 **Versi Dokumen:** 1.0  
@@ -53,15 +53,15 @@ Mode ini menggunakan ulang dunia kota Bekasi (`FreeRoamWorld` yang sudah punya j
 ### 3.1 5 Zona Pickup & Dropoff
 1. **Zona Kuliner & Kafe (Coffee Alley):** Sekitar deretan kafe & `street-kiosk.glb` / `convenience-store.glb`. Banyak pesanan kopi (`soda-cup.glb`) dan burger (`hamburger.glb`).
 2. **Zona Apartemen & Perkantoran (`apartment.glb`, `large-building.glb`):** Target antar berjarak menengah dengan lalu lintas ramai untuk panen *Near-Miss*.
-3. **Zona Pasar & Gang Sempit (`reed-market-stall.glb`):** Penuh pejalan kaki, `carriage.glb`, `cat.glb`, dan `speed-bump.glb` — rute tercepat memotong lewat gang sempit dengan `curve-mirror.glb` di tikungan buta.
+3. **Zona Pasar & Gang Sempit (`reed-market-stall.glb`):** Penuh pejalan kaki, `carriage.glb`, `cat.glb`, dan `speed-bump.glb` - rute tercepat memotong lewat gang sempit dengan `curve-mirror.glb` di tikungan buta.
 4. **Zona Rumah Sakit & Fasilitas Umum (`hospital.glb`, `bus-shelter.glb`, `glass-phone-booth.glb`):** Target VIP yang memberi bonus waktu ekstra besar.
 5. **Zona Kawasan Industri (`factory.glb`, `truck.glb`):** Target jarak jauh dengan jalan lebar untuk sprint berkecepatan tinggi.
 
 ### 3.2 Sistem Order 3 Tier (Otomatis Berotasi)
 Setiap pengantaran selesai, atau di awal sesi, tersedia **2–3 pilihan titik Pickup aktif** di peta (ditandai pilar cahaya & ikon di minimap/kompas). Begitu pemain memasuki radius pickup (`4.5 m`):
-1. **Tier 1 — Standard Drink (`soda-bottle.glb`):** Jarak `250–450 m`, batas waktu `+18 dtk`, hadiah dasar `25 Koin`.
-2. **Tier 2 — Hot Food (`hamburger.glb` / `soda-cup.glb`):** Jarak `450–750 m`, batas waktu `+26 dtk`, hadiah dasar `45 Koin`. Memiliki **Hotness / Condition Meter** (berkurang jika menabrak polisi tidur tanpa bunnyhop atau menabrak kendaraan).
-3. **Tier 3 — VIP Rush (Muncul tiap Streak x3+):** Jarak `700–1.050 m`, batas waktu `+34 dtk`, hadiah dasar `75 Koin` + bonus waktu besar jika tiba dengan kondisi paket `>= 80%`.
+1. **Tier 1 - Standard Drink (`soda-bottle.glb`):** Jarak `250–450 m`, batas waktu `+18 dtk`, hadiah dasar `25 Koin`.
+2. **Tier 2 - Hot Food (`hamburger.glb` / `soda-cup.glb`):** Jarak `450–750 m`, batas waktu `+26 dtk`, hadiah dasar `45 Koin`. Memiliki **Hotness / Condition Meter** (berkurang jika menabrak polisi tidur tanpa bunnyhop atau menabrak kendaraan).
+3. **Tier 3 - VIP Rush (Muncul tiap Streak x3+):** Jarak `700–1.050 m`, batas waktu `+34 dtk`, hadiah dasar `75 Koin` + bonus waktu besar jika tiba dengan kondisi paket `>= 80%`.
 
 ### 3.3 Elemen Living City (Kota yang Hidup & Seru)
 - **Penjual & Pelanggan Ekspresif:**
@@ -97,8 +97,8 @@ Setiap pengantaran selesai, atau di awal sesi, tersedia **2–3 pilihan titik Pi
 ### 4.2 Karakteristik 5 Jenis Sepeda di Courier Rush
 | Jenis Sepeda | Keunggulan Utama | Kelemahan | Rating Courier |
 | :--- | :--- | :--- | :---: |
-| **SELI (Folding Bike)** | **Kelincahan & Bunnyhop tertinggi** — sangat lincah membelah gang sempit, belok patah 90°, dan melompati `speed-bump.glb` tanpa mengurangi kondisi paket | Top speed di jalan raya lurus lebih rendah | ★★★★★ |
-| **FIXIE** | **Akselerasi stop-and-go tercepat** — langsung melesat setelah berhenti di titik pickup/dropoff | Bunnyhop sedang; perlu rem lebih awal sebelum tikungan gang | ★★★★★ |
+| **SELI (Folding Bike)** | **Kelincahan & Bunnyhop tertinggi** - sangat lincah membelah gang sempit, belok patah 90°, dan melompati `speed-bump.glb` tanpa mengurangi kondisi paket | Top speed di jalan raya lurus lebih rendah | ★★★★★ |
+| **FIXIE** | **Akselerasi stop-and-go tercepat** - langsung melesat setelah berhenti di titik pickup/dropoff | Bunnyhop sedang; perlu rem lebih awal sebelum tikungan gang | ★★★★★ |
 | **GRAVEL** | Stabil saat memotong bahu jalan berkerikil/rumput taman kota | Akselerasi awal lebih berat daripada Fixie | ★★★★☆ |
 | **MTB** | Kebal guncangan polisi tidur & trotoar (penalti kondisi paket `-50%` lebih kecil) | Radius putar di gang sempit lebih lebar | ★★★★☆ |
 | **ROADBIKE** | Top speed tertinggi untuk order jarak jauh di Jl. Ahmad Yani | Rentan kehilangan kondisi paket saat menghajar polisi tidur atau belok tajam | ★★★☆☆ |
@@ -119,8 +119,8 @@ Setiap pengantaran selesai, atau di awal sesi, tersedia **2–3 pilihan titik Pi
 - **Kompas Dinamis:** Panah kompas selalu mengarah ke pickup terdekat (saat tangan kosong) atau dropoff aktif (saat membawa paket), plus tanda jarak ke *Gang Shortcut* terdekat.
 - **Mobile Touch Controls:** Tombol `HOP` dan `BELL` diposisikan ergonomis agar pemain mobile mudah melompati polisi tidur sambil ngebut.
 
-### 5.3 Kunci Terjemahan Wajib (`src/i18n.ts` — EN Default + ID)
-*Tanpa em-dash (`—`) atau en-dash (`–`):*
+### 5.3 Kunci Terjemahan Wajib (`src/i18n.ts` - EN Default + ID)
+*Tanpa em-dash (`-`) atau en-dash (`–`):*
 - `garage_mode_courier`: `'COURIER RUSH'` / `'KURIR KILAT'`
 - `garage_sub_courier`: `'COURIER RUSH · Beat the Clock · 5 City Zones'` / `'KURIR KILAT · Kejar Waktu · 5 Zona Kota'`
 - `garage_go_courier`: `'START SHIFT!'` / `'MULAI ANTAR!'`

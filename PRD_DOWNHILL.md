@@ -1,9 +1,9 @@
-# PRD — Mode Permainan Baru: **DOWNHILL (Turun Gunung)**
+# PRD - Mode Permainan Baru: **DOWNHILL (Turun Gunung)**
 
 **Proyek:** Tiba-Tiba Cycling  
 **Versi Dokumen:** 1.1  
 **Tanggal:** 17 Desember 2026  
-**Status:** Draft Diperbarui — Siap Implementasi  
+**Status:** Draft Diperbarui - Siap Implementasi  
 
 ---
 
@@ -38,14 +38,14 @@ Dari hasil inspeksi `git status` dan pembacaan metadata biner `.glb` pada 12 ase
 | 7 | `public/assets/object/mountain_characters/camper-woman-2.glb` | 1.395 KB | `1.38 × 1.69 × 0.54` | 20 / **36** | Skinned NPC | Pengunjung teras restoran puncak & lembah (`sit_eat`/`drink`) |
 | 8 | `public/assets/object/tree/stone-pine.glb` | 249 KB | `8.42 × 12.04 × 8.70` | 3 / 0 | `col_trunk` | Vegetasi utama hutan pinus gunung (di-*instancing* via `buildInstancedPolyModel`) |
 | 9 | `public/assets/object/utilities/amber-rock.glb` | 40 KB | `1.44 × 0.75 × 1.49` | 1 / 0 | `col_rock` | Batu *rock garden*, pembatas sisi tebing, & tebaran batu di tepi ramp (di-*instancing*) |
-| 10 | `public/assets/object/utilities/rock-arch.glb` | 88 KB | `11.15 × 7.06 × 4.37` | 3 / 0 | `col_legs_0/1`, `col_lintel`, `socket_gap` | **Landmark Gerbang Batu Alami** — jalur downhill meluncur menembus tepat di tengah lengkungan |
+| 10 | `public/assets/object/utilities/rock-arch.glb` | 88 KB | `11.15 × 7.06 × 4.37` | 3 / 0 | `col_legs_0/1`, `col_lintel`, `socket_gap` | **Landmark Gerbang Batu Alami** - jalur downhill meluncur menembus tepat di tengah lengkungan |
 | 11 | `public/assets/object/utilities/wind-sock.glb` | 66 KB | `1.20 × 8.35 × 4.29` | 4 / 0 | `swivel`, `lamps`, `col_pad`, `col_mast` | Penanda arah & kekuatan **Crosswind** di punggungan terbuka & bibir loncatan (node `swivel` diputar dinamis) |
 | 12 | `public/assets/object/vehicles/plane.glb` | 260 KB | `27.06 × 9.10 × 27.23` | 14 / 0 | Twin turboprop (`prop_l`, `prop_r`) | 1) Pesawat perintis terbang melintasi lembah dengan baling-baling berputar; 2) Pesawat terparkir di landasan lembah finish |
 
 ### 2.1 Temuan Kritis Optimasi Aset (Wajib Sesuai `AGENTS.md`)
 1. **Pruning Animasi `mountain_characters/`:** Kelima karakter camper saat ini berukuran total **7,05 MB** karena masing-masing membawa **36 klip animasi** (termasuk `sword_attack`, `swim`, `death`, `punch_jab`, dll. yang tidak dipakai).  
    - **Solusi:** Tambahkan `mountain_characters` ke `KEEP_BY_FOLDER` di `scripts/prune-glb-anims.mjs` dengan daftar klip minimal: `idle`, `relaxed`, `wave`, `walk`, `sit`, `drink`, `eat`, `sit_drink`, `sit_eat`, `talk`, `dance`. Estimasi penghematan: **~65–75%** (~7,05 MB → ~1,8–2,3 MB).
-2. **Konvensi Nama File:** Perhatikan `camper_man-1.glb` memakai *underscore* (`_`) sementara 4 lainnya memakai *hyphen* (`-`) — registrasi path di `src/polyMollyAssets.ts` harus persis sesuai nama file.
+2. **Konvensi Nama File:** Perhatikan `camper_man-1.glb` memakai *underscore* (`_`) sementara 4 lainnya memakai *hyphen* (`-`) - registrasi path di `src/polyMollyAssets.ts` harus persis sesuai nama file.
 3. **Orientasi `+Z` Terverifikasi:** `mountain-hut.glb` dan `mountain-restaurant.glb` sudah memiliki pintu/tangga di sisi `+Z`, sehingga tidak memerlukan offset tambahan di `POLY_FRONT_YAW_OFFSET`, dan tetap wajib menghadap ke jalan/lintasan (`Math.atan2(roadX - bx, roadZ - bz)`).
 4. **Re-use Aset Existing:** Padukan dengan `tree/dead-tree.glb` (batang pohon tumbang melintang), `tree/tree.glb`, `tree/tropical-bush.glb`, `utilities/rock.glb`, `utilities/street-bench.glb`, `utilities/bike-rack.glb`, serta hewan `animals/pig.glb` (babi hutan), `animals/dog.glb` (anjing pondok), dan `animals/chicken.glb` (ayam kampung lembah). Untuk fotografer trail gunung (`camper-man-3.glb`), gunakan helper `attachPolyPhotographer` agar tangan memegang kamera DSLR dengan IK.
 
@@ -111,7 +111,7 @@ Mengikuti arsitektur simulasi `FIXED_DT = 1 / 120` detik dari `src/race.ts`, fis
    - **Cuaca `gerimis`:** mengurangi grip lateral `loose_dirt`, `wood_bridge`, & `rock_garden` sebesar ~18%, memperpanjang jarak pengereman, dan mengaktifkan percikan lumpur.
 3. **Banked Berm & Gaya Sentrifugal ($v^2/R$):**
    - Pada tikungan berm, `bankAngle` membantu gaya belok ke dalam tikungan sehingga pemain bisa menikung kencang tanpa terlempar ke sisi luar; jika masuk terlalu pelan di sisi atas berm, gravitasi lateral menarik sepeda turun ke tengah lintasan.
-   - Di tikungan *hairpin* tajam, gaya sentrifugal mendorong sepeda ke sisi luar apabila kecepatan terlalu tinggi—memaksa pemain mengerem sebelum *apex* atau memakai *dirt skid*.
+   - Di tikungan *hairpin* tajam, gaya sentrifugal mendorong sepeda ke sisi luar apabila kecepatan terlalu tinggi-memaksa pemain mengerem sebelum *apex* atau memakai *dirt skid*.
 4. **Pengereman & Rear-Wheel Skid (`S` + `A/D`):**
    - Pengereman halus sebelum tikungan tajam mengurangi risiko keluar lintasan (*overshoot*).
    - Menahan rem + belok pada kecepatan > 30 km/h memicu *dirt skid* (efek debu + audio gesekan kerikil) untuk memutar hidung sepeda cepat di tikungan *hairpin*.
@@ -154,9 +154,9 @@ Semua 4 sepeda yang ada di `src/bikeModels.ts` dapat digunakan agar pemain bebas
 ### 5.1 Alur Navigasi & Menu
 1. **Main Menu → PLAY → Modal Pilih Mode (`#mode-select-modal`):**
    - Diperluas dari 2 kartu menjadi **3 kartu mode**:
-     1. **RACE** (aksen merah) — *Sirkuit 2 Lap · Kota Bekasi*
-     2. **FREE ROAM** (aksen hijau) — *Jalan-Jalan Bekasi · Offline / Online*
-     3. **DOWNHILL** (aksen amber/oranye gunung `#d97706`) — *Turun Gunung 2,5 KM · Puncak ke Lembah*
+     1. **RACE** (aksen merah) - *Sirkuit 2 Lap · Kota Bekasi*
+     2. **FREE ROAM** (aksen hijau) - *Jalan-Jalan Bekasi · Offline / Online*
+     3. **DOWNHILL** (aksen amber/oranye gunung `#d97706`) - *Turun Gunung 2,5 KM · Puncak ke Lembah*
    - Grid 3 kolom di desktop & mobile landscape, 1 kolom di layar sangat sempit.
 2. **Garasi (`#garage`):**
    - Mode terkunci dengan subjudul `MODE DOWNHILL · Puncak ke Lembah · 2.5 KM`.
@@ -225,21 +225,21 @@ Memanfaatkan komponen HUD existing di `index.html` & `src/hud.ts` dengan penyesu
 
 ## 7. Roadmap Implementasi & Kriteria Penerimaan (Acceptance Criteria)
 
-### Fase 1 — Pipeline Aset & Integrasi Menu
+### Fase 1 - Pipeline Aset & Integrasi Menu
 - [ ] Jalankan pruning animasi pada 5 karakter `mountain_characters/` via `scripts/prune-glb-anims.mjs` (verifikasi penurunan ukuran ≥ 60%).
 - [ ] Daftarkan 12 aset baru di `src/polyMollyAssets.ts` dan sembunyikan seluruh mesh `col_*`.
 - [ ] Tambahkan kartu **DOWNHILL** pada `#mode-select-modal` dan dukungan `GameMode = 'downhill'`.
 
-### Fase 2 — Lintasan & Dunia Pegunungan
+### Fase 2 - Lintasan & Dunia Pegunungan
 - [ ] Implementasikan `src/downhillTrack.ts` (2,5 km, drop 300 m, 5 sektor, 2–3 hairpin `<<<`, 3–4 split line, berm, ramp, rock garden, mud/stream, crosswind).
 - [ ] Implementasikan `src/downhillWorld.ts` dengan terrain gunung tanpa celah, gradasi atmosfer puncak-ke-lembah, seluruh 12 aset + katalog obstacle & micro-events (fallen log, akar, jembatan kayu, batu longsor, wildlife, fotografer `attachPolyPhotographer`) terpasang rapi tanpa tumpang tindih (`placedBounds`), gerbang `rock-arch.glb` bersih dilalui sepeda, `wind-sock.glb` berputar, dan `plane.glb` melintas lembah dengan baling-baling berputar.
 - [ ] Preview garasi mode Downhill menampilkan karakter berdiri di depan samping sepeda di pelataran puncak gunung.
 
-### Fase 3 — Fisika Downhill, AI & Audio
+### Fase 3 - Fisika Downhill, AI & Audio
 - [ ] Implementasikan `src/downhillSim.ts` (120Hz): gravitasi turunan, berm assist + gaya sentrifugal hairpin, pengereman/skid (termasuk backpedal Fixie), ramp jump + clean landing boost, lumpur/air/rock garden drag, obstacle & wildlife clear/hit, Flow Combo, crosswind, cliff respawn, dan 5 AI pembalap downhill yang aktif melompat & memilih split line.
 - [ ] Integrasikan kamera dinamis (FOV speed boost, subtle shake, tetap mendukung Pointer Lock desktop & touch drag mobile) dan audio downhill.
 
-### Fase 4 — HUD, Medali, Balancing & QA
+### Fase 4 - HUD, Medali, Balancing & QA
 - [ ] Implementasikan HUD elevasi/slope, minimap point-to-point, indikator angin, Flow Combo badge, toast event & split delta checkpoint (`downhillBestSplits`), dan Strava Finish Card + sistem Medali & Best Time.
 - [ ] Uji responsivitas desktop + mobile landscape, uji semua 4 sepeda dari start sampai finish tanpa stuck/jatuh menembus terrain.
 - [ ] Lolos `npm run build` (`tsc --noEmit && vite build`) tanpa error.
@@ -258,6 +258,6 @@ Memanfaatkan komponen HUD existing di `index.html` & `src/hud.ts` dengan penyesu
 
 ## 9. Keputusan Desain Sebelum Mulai Implementasi (Rekomendasi Default)
 
-1. **Format Balapan Downhill:** **Race 6 Pembalap (Kamu + 5 AI) sekaligus Target Medali Waktu** *(direkomendasikan — jauh lebih hidup dan kompetitif dibandingkan solo time attack)*.
+1. **Format Balapan Downhill:** **Race 6 Pembalap (Kamu + 5 AI) sekaligus Target Medali Waktu** *(direkomendasikan - jauh lebih hidup dan kompetitif dibandingkan solo time attack)*.
 2. **Sepeda:** Menggunakan **4 sepeda yang sudah ada dulu untuk MVP** (dengan **Gravel** sebagai rekomendasi utama), lalu tambahkan sepeda ke-5 **MTB Downhill Full-Suspension** sebagai *unlockable reward* setelah meraih Medali Perak/Emas pada fase lanjutan.
 3. **Loading Aset Gunung:** **Lazy-load** 12 aset gunung saat pertama kali pemain memilih mode Downhill dan simpan permanen ke `CacheStorage` *(direkomendasikan agar boot awal mode Bekasi tetap cepat)*.

@@ -22,7 +22,7 @@ Urutan tombol menu utama menjadi:
 ### 2.2 Perbedaan Alur `GARAGE` vs `PLAY`
 - **Masuk via `GARAGE` (Main Menu)**:
   - Masuk ke **Map 3D Garage (`GarageWorld`)**.
-  - Pemain bisa melihat pratinjau 3D semua **Sepeda (5)**, **Karakter (8)**, dan **Livery (6)** — termasuk yang masih terkunci.
+  - Pemain bisa melihat pratinjau 3D semua **Sepeda (5)**, **Karakter (8)**, dan **Livery (6)** - termasuk yang masih terkunci.
   - Item **terbuka**: klik kartu/tombol untuk langsung **Pakai (`Equipped`)** dan tersimpan permanen di `localStorage`.
   - Item **terkunci**: tetap tampil sebagai **pratinjau 3D** di ruangan garasi (sepeda berganti di stand, karakter memainkan animasi emote/wave, stat bar berubah), tetapi berstatus **`PREVIEW · BUY {cost}`**. Klik untuk membeli jika Koin Gowes cukup (efek suara koin + toast konfirmasi + langsung terpasang); jika kurang, muncul toast `Butuh {cost} Koin Gowes!`.
   - Saat klik **`BACK`** keluar dari Garage, apabila pemain sedang melihat item yang belum dibeli, loadout otomatis dikembalikan ke kombinasi terakhir yang sudah dimiliki (`selectedBike`, `selectedCyclist`, `selectedLivery`).
@@ -70,7 +70,7 @@ Penghasilan Koin Gowes saat ini: Race podium `40–180` (+`60` KOM), Downhill `~
 | `cyclist-4` | **Fajar** | Pria | **320** |
 | `cyclist-female-4` | **Putri** | Wanita | **320** |
 
-**C. Katalog Livery (`LIVERY_CATALOG` — `src/progression.ts`)**
+**C. Katalog Livery (`LIVERY_CATALOG` - `src/progression.ts`)**
 - `default` (`0`), `merah_putih` (`120`), `stealth_carbon` (`180`), `bekasi_gold` (`250`), `neon_mint` (`300`), `sunset_coral` (`400`).
 
 ### 3.3 Skema Penyimpanan & Migrasi `localStorage`
@@ -149,7 +149,7 @@ Semua 7 GLB memiliki **0 animasi**, ukuran ringan (**total ~305 KB**), dan wajib
   - Font input mobile `>= 16px`.
   - Seluruh ikon menggunakan **Lucide** (`Wrench`, `Bike`, `User`, `Palette`, `Lock`, `Check`, `Coins`, `ArrowLeft`).
 - **Tab Kategori Ringkas di dalam `.garage-card`** (untuk mode Shop Garage):
-  - `[ BIKE ]` · `[ CHARACTER ]` · `[ LIVERY ]` — membuat tampilan jauh lebih bersih dan tidak perlu scroll panjang di layar HP.
+  - `[ BIKE ]` · `[ CHARACTER ]` · `[ LIVERY ]` - membuat tampilan jauh lebih bersih dan tidak perlu scroll panjang di layar HP.
   - Header menampilkan judul **`GARAGE`** + badge saldo **`Koin Gowes`** + badge progres koleksi (`1/5`, `2/8`, `1/6`).
   - Pada item terkunci: tampilkan ikon gembok (`Lock`), harga koin, dan tombol aksi utama berubah menjadi **`BUY · {cost} COINS`** (berwarna aksen jika koin cukup, atau nonaktif/redup jika koin belum cukup); pada item terbuka tampil **`EQUIPPED`** atau **`EQUIP`**.
   - **Lokalisasi Bilingual 100% (EN default + ID)** di `src/i18n.ts`: tambah kunci baru (`menu_garage`, `garage_tab_bike`, `garage_tab_char`, `garage_tab_livery`, `garage_shop_sub`, `garage_locked_buy`, `garage_equipped`, `garage_equip`, `garage_open_shortcut`, `toast_rack_need_bike`, dll.) dengan paritas 1:1 EN + ID.
