@@ -6,22 +6,40 @@ export const BGM_MENU_AUDIO_URL = './assets/sound/bgm-menu.mp3';
 export const BGM_FREEROAM_AUDIO_URL = './assets/sound/bgm-freeroam.mp3';
 export const BGM_RACE_AUDIO_URL = './assets/sound/bgm-race.mp3';
 export const BGM_DOWNHILL_AUDIO_URL = './assets/sound/bgm-downhill.mp3';
+export const BGM_GARAGE_AUDIO_URL = './assets/sound/bgm-garage.mp3';
+export const BGM_COURIER_AUDIO_URL = './assets/sound/bgm-courir-rush.mp3';
+export const BGM_COASTAL_GRAVEL_AUDIO_URL = './assets/sound/bgm-coastal-gravel.mp3';
 export const CLICK_AUDIO_URL = './assets/sound/click.mp3';
 export const COUNTDOWN_AUDIO_URL = './assets/sound/countdown.mp3';
 export const FINISH_AUDIO_URL = './assets/sound/finish.mp3';
 export const ALLIGATOR_AUDIO_URL = './assets/sound/alligator.mp3';
 export const BICYCLE_BELL_AUDIO_URL = './assets/sound/bicycle-bell.mp3';
 export const CAT_AUDIO_URL = './assets/sound/cat.mp3';
+export const CHICKEN_AUDIO_URL = './assets/sound/chicken.mp3';
 export const PIG_AUDIO_URL = './assets/sound/pig.mp3';
 export const DOG_AUDIO_URL = './assets/sound/dog.mp3';
+export const BIKE_CRASH_AUDIO_URL = './assets/sound/bike-crash.mp3';
+export const BOAT_ENGINE_AUDIO_URL = './assets/sound/boat-engine.mp3';
+export const BOAT_HORN_AUDIO_URL = './assets/sound/boat-horn.mp3';
+export const CAR_HORN_AUDIO_URL = './assets/sound/car-horn.mp3';
+export const COIN_AUDIO_URL = './assets/sound/coin.mp3';
+export const CROWD_CHEER_AUDIO_URL = './assets/sound/crowd-cheer.mp3';
+export const DRINK_AUDIO_URL = './assets/sound/drink.mp3';
+export const EAT_AUDIO_URL = './assets/sound/eat.mp3';
+export const MOTORCYCLE_HORN_AUDIO_URL = './assets/sound/motorcycle-horn.mp3';
+export const OCEAN_WAVES_AUDIO_URL = './assets/sound/ocean-waves.mp3';
+export const ORDER_DING_AUDIO_URL = './assets/sound/order-ding.mp3';
+export const TELOLET_AUDIO_URL = './assets/sound/telolet.mp3';
+export const WATER_SPLASH_AUDIO_URL = './assets/sound/water-splash.mp3';
 
-export type AnimalSoundKind = 'alligator' | 'cat' | 'pig' | 'dog';
+export type AnimalSoundKind = 'alligator' | 'cat' | 'pig' | 'dog' | 'chicken';
 
 const ANIMAL_URLS: Record<AnimalSoundKind, string> = {
   alligator: ALLIGATOR_AUDIO_URL,
   cat: CAT_AUDIO_URL,
   pig: PIG_AUDIO_URL,
   dog: DOG_AUDIO_URL,
+  chicken: CHICKEN_AUDIO_URL,
 };
 
 const ANIMAL_BASE_VOLUMES: Record<AnimalSoundKind, number> = {
@@ -29,6 +47,7 @@ const ANIMAL_BASE_VOLUMES: Record<AnimalSoundKind, number> = {
   cat: 0.75,
   pig: 0.78,
   dog: 0.78,
+  chicken: 0.72,
 };
 
 const ANIMAL_COOLDOWN_MS: Record<AnimalSoundKind, number> = {
@@ -36,15 +55,56 @@ const ANIMAL_COOLDOWN_MS: Record<AnimalSoundKind, number> = {
   cat: 4200,
   pig: 3200,
   dog: 3500,
+  chicken: 5500,
 };
 
-export type BgmTrack = 'none' | 'menu' | 'freeroam' | 'race' | 'downhill';
+type SfxKey =
+  | 'bike_crash'
+  | 'boat_horn'
+  | 'car_horn'
+  | 'coin'
+  | 'crowd_cheer'
+  | 'drink'
+  | 'eat'
+  | 'moto_horn'
+  | 'order_ding'
+  | 'telolet'
+  | 'water_splash';
+
+const SFX_URLS: Record<SfxKey, string> = {
+  bike_crash: BIKE_CRASH_AUDIO_URL,
+  boat_horn: BOAT_HORN_AUDIO_URL,
+  car_horn: CAR_HORN_AUDIO_URL,
+  coin: COIN_AUDIO_URL,
+  crowd_cheer: CROWD_CHEER_AUDIO_URL,
+  drink: DRINK_AUDIO_URL,
+  eat: EAT_AUDIO_URL,
+  moto_horn: MOTORCYCLE_HORN_AUDIO_URL,
+  order_ding: ORDER_DING_AUDIO_URL,
+  telolet: TELOLET_AUDIO_URL,
+  water_splash: WATER_SPLASH_AUDIO_URL,
+};
+
+const SFX_KEYS = Object.keys(SFX_URLS) as SfxKey[];
+
+export type BgmTrack =
+  | 'none'
+  | 'menu'
+  | 'freeroam'
+  | 'race'
+  | 'downhill'
+  | 'garage'
+  | 'courier'
+  | 'coastal_gravel';
 
 const BGM_URLS: Record<Exclude<BgmTrack, 'none'>, string> = {
   menu: BGM_MENU_AUDIO_URL,
   freeroam: BGM_FREEROAM_AUDIO_URL,
   race: BGM_RACE_AUDIO_URL,
   downhill: BGM_DOWNHILL_AUDIO_URL,
+  garage: BGM_GARAGE_AUDIO_URL,
+  courier: BGM_COURIER_AUDIO_URL,
+  coastal_gravel: BGM_COASTAL_GRAVEL_AUDIO_URL,
 };
 
 const BGM_VOLUMES: Record<Exclude<BgmTrack, 'none'>, number> = {
@@ -52,6 +112,9 @@ const BGM_VOLUMES: Record<Exclude<BgmTrack, 'none'>, number> = {
   freeroam: 0.34,
   race: 0.36,
   downhill: 0.38,
+  garage: 0.34,
+  courier: 0.36,
+  coastal_gravel: 0.36,
 };
 
 export class ProceduralAudio {
@@ -89,7 +152,18 @@ export class ProceduralAudio {
     cat: 0,
     pig: 0,
     dog: 0,
+    chicken: 0,
   };
+  private sfxBuffers: Partial<Record<SfxKey, AudioBuffer>> = {};
+  private sfxFallbacks: Partial<Record<SfxKey, HTMLAudioElement>> = {};
+  private sfxLastPlayedMs: Partial<Record<SfxKey, number>> = {};
+  private sfxStopTimers = new Map<SfxKey, number>();
+  private exclusiveSources = new Map<string, AudioBufferSourceNode>();
+  private boatEngineEl: HTMLAudioElement | null = null;
+  private boatEngineActive = false;
+  private boatEngineVol = 0.2;
+  private oceanWavesEl: HTMLAudioElement | null = null;
+  private oceanWavesActive = false;
   private bgmElements: Partial<Record<Exclude<BgmTrack, 'none'>, HTMLAudioElement>> = {};
   private activeBgmTrack: BgmTrack = 'none';
   private muted = false;
@@ -135,12 +209,18 @@ export class ProceduralAudio {
     for (const el of Object.values(this.animalFallbacks)) {
       if (el) el.muted = this.muted;
     }
+    for (const el of Object.values(this.sfxFallbacks)) {
+      if (el) el.muted = this.muted;
+    }
     for (const el of Object.values(this.bgmElements)) {
       if (el) el.muted = this.muted;
     }
+    if (this.boatEngineEl) this.boatEngineEl.muted = this.muted;
+    if (this.oceanWavesEl) this.oceanWavesEl.muted = this.muted;
     if (this.muted) {
       this.stopCountdown();
       this.stopFinish();
+      this.stopExclusiveSources();
       if (this.bellSource) {
         try {
           this.bellSource.stop();
@@ -159,8 +239,15 @@ export class ProceduralAudio {
           el.currentTime = 0;
         }
       }
+      for (const el of Object.values(this.sfxFallbacks)) {
+        if (el && !el.paused) {
+          el.pause();
+          el.currentTime = 0;
+        }
+      }
     }
     this.syncBgmPlayback();
+    this.syncLoopingAmbience();
     return this.muted;
   }
 
@@ -169,12 +256,117 @@ export class ProceduralAudio {
     if (!el) {
       el = new Audio(BGM_URLS[track]);
       el.loop = true;
-      el.preload = 'auto';
+      el.preload = 'none';
       el.volume = BGM_VOLUMES[track];
       el.muted = this.muted;
       this.bgmElements[track] = el;
     }
     return el;
+  }
+
+  private stopExclusiveSources(onlyKey?: string): void {
+    if (onlyKey) {
+      const src = this.exclusiveSources.get(onlyKey);
+      if (src) {
+        try {
+          src.stop();
+        } catch {
+          // ignore
+        }
+        this.exclusiveSources.delete(onlyKey);
+      }
+      return;
+    }
+    for (const src of this.exclusiveSources.values()) {
+      try {
+        src.stop();
+      } catch {
+        // ignore
+      }
+    }
+    this.exclusiveSources.clear();
+  }
+
+  private syncLoopingAmbience(): void {
+    const canPlay = !this.muted && !document.hidden;
+    if (this.boatEngineEl) {
+      if (this.boatEngineActive && canPlay) {
+        this.boatEngineEl.muted = false;
+        this.boatEngineEl.volume = this.boatEngineVol;
+        if (this.boatEngineEl.paused) {
+          void this.boatEngineEl.play().catch(() => {});
+        }
+      } else if (!this.boatEngineEl.paused) {
+        this.boatEngineEl.pause();
+      }
+    }
+    if (this.oceanWavesEl) {
+      if (this.oceanWavesActive && canPlay) {
+        this.oceanWavesEl.muted = false;
+        if (this.oceanWavesEl.paused) {
+          void this.oceanWavesEl.play().catch(() => {});
+        }
+      } else if (!this.oceanWavesEl.paused) {
+        this.oceanWavesEl.pause();
+      }
+    }
+  }
+
+  updateBoatAmbience(active: boolean, speed = 0): void {
+    this.boatEngineActive = active;
+    this.boatEngineVol = 0.18 + Math.min(1, Math.abs(speed) / 20) * 0.22;
+    if (active && !this.boatEngineEl) {
+      const el = new Audio(BOAT_ENGINE_AUDIO_URL);
+      el.loop = true;
+      el.preload = 'none';
+      el.volume = this.boatEngineVol;
+      el.muted = this.muted;
+      this.boatEngineEl = el;
+    }
+    this.syncLoopingAmbience();
+  }
+
+  setOceanAmbience(active: boolean): void {
+    if (active === this.oceanWavesActive && (!active || this.oceanWavesEl)) {
+      if (active) this.syncLoopingAmbience();
+      return;
+    }
+    this.oceanWavesActive = active;
+    if (active && !this.oceanWavesEl) {
+      const el = new Audio(OCEAN_WAVES_AUDIO_URL);
+      el.loop = true;
+      el.preload = 'none';
+      el.volume = 0.22;
+      el.muted = this.muted;
+      this.oceanWavesEl = el;
+    }
+    this.syncLoopingAmbience();
+  }
+
+  stopTelolet(): void {
+    this.stopExclusiveSources('telolet');
+    const fb = this.sfxFallbacks.telolet;
+    if (fb && !fb.paused) {
+      fb.pause();
+      fb.currentTime = 0;
+    }
+  }
+
+  stopLoopingAmbience(): void {
+    this.boatEngineActive = false;
+    this.oceanWavesActive = false;
+    this.stopExclusiveSources();
+    for (const [key, timer] of this.sfxStopTimers.entries()) {
+      window.clearTimeout(timer);
+      this.sfxStopTimers.delete(key);
+    }
+    for (const el of Object.values(this.sfxFallbacks)) {
+      if (el && !el.paused) {
+        el.pause();
+        el.currentTime = 0;
+      }
+    }
+    this.syncLoopingAmbience();
   }
 
   private ensureSfxFallbacks(): void {
@@ -208,12 +400,20 @@ export class ProceduralAudio {
       bell.muted = this.muted;
       this.bellFallback = bell;
     }
-    for (const kind of ['alligator', 'cat', 'pig', 'dog'] as const) {
+    for (const kind of ['alligator', 'cat', 'pig', 'dog', 'chicken'] as const) {
       if (!this.animalFallbacks[kind]) {
         const el = new Audio(ANIMAL_URLS[kind]);
         el.preload = 'auto';
         el.muted = this.muted;
         this.animalFallbacks[kind] = el;
+      }
+    }
+    for (const key of SFX_KEYS) {
+      if (!this.sfxFallbacks[key]) {
+        const el = new Audio(SFX_URLS[key]);
+        el.preload = 'none';
+        el.muted = this.muted;
+        this.sfxFallbacks[key] = el;
       }
     }
   }
@@ -268,8 +468,14 @@ export class ProceduralAudio {
       for (const el of Object.values(this.animalFallbacks)) {
         if (el && !el.paused) el.pause();
       }
+      for (const el of Object.values(this.sfxFallbacks)) {
+        if (el && !el.paused) el.pause();
+      }
+      this.stopExclusiveSources();
+      this.syncLoopingAmbience();
     } else {
       this.syncBgmPlayback();
+      this.syncLoopingAmbience();
     }
   }
 
@@ -457,12 +663,22 @@ export class ProceduralAudio {
       })
       .catch(() => {});
 
-    for (const kind of ['alligator', 'cat', 'pig', 'dog'] as const) {
+    for (const kind of ['alligator', 'cat', 'pig', 'dog', 'chicken'] as const) {
       fetch(ANIMAL_URLS[kind])
         .then((res) => (res.ok ? res.arrayBuffer() : null))
         .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
         .then((decoded) => {
           if (decoded) this.animalBuffers[kind] = decoded;
+        })
+        .catch(() => {});
+    }
+
+    for (const key of SFX_KEYS) {
+      fetch(SFX_URLS[key])
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded) this.sfxBuffers[key] = decoded;
         })
         .catch(() => {});
     }
@@ -678,6 +894,16 @@ export class ProceduralAudio {
       return;
     }
     if (style === 'mini_telolet') {
+      if (
+        this.playClip('telolet', {
+          volume: 0.76 * scale,
+          maxDurSec: 2.6,
+          cooldownMs: 450,
+          exclusiveKey: 'telolet',
+        })
+      ) {
+        return;
+      }
       const notes = [523.25, 659.25, 783.99, 659.25];
       notes.forEach((n, idx) => {
         setTimeout(() => {
@@ -768,6 +994,75 @@ export class ProceduralAudio {
     }
   }
 
+  private playClip(
+    key: SfxKey,
+    opts: { volume?: number; maxDurSec?: number; cooldownMs?: number; exclusiveKey?: string } = {}
+  ): boolean {
+    if (this.muted) return false;
+    const nowMs = performance.now();
+    const cooldown = opts.cooldownMs ?? 0;
+    const last = this.sfxLastPlayedMs[key] ?? 0;
+    if (cooldown > 0 && nowMs - last < cooldown) return true;
+    this.sfxLastPlayedMs[key] = nowMs;
+
+    const vol = Math.max(0.05, Math.min(1.2, opts.volume ?? 0.8));
+    const buf = this.sfxBuffers[key];
+    if (this.ctx && this.masterGain && buf) {
+      if (opts.exclusiveKey) {
+        this.stopExclusiveSources(opts.exclusiveKey);
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      const now = this.ctx.currentTime;
+      g.gain.setValueAtTime(vol, now);
+      src.connect(g);
+      g.connect(this.masterGain);
+      if (opts.exclusiveKey) {
+        const exKey = opts.exclusiveKey;
+        this.exclusiveSources.set(exKey, src);
+        src.onended = () => {
+          if (this.exclusiveSources.get(exKey) === src) {
+            this.exclusiveSources.delete(exKey);
+          }
+        };
+      }
+      src.start(now);
+      if (opts.maxDurSec && buf.duration > opts.maxDurSec) {
+        const fadeStart = now + Math.max(0.05, opts.maxDurSec - 0.28);
+        g.gain.setValueAtTime(vol, fadeStart);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + opts.maxDurSec);
+        src.stop(now + opts.maxDurSec + 0.02);
+      }
+      return true;
+    }
+
+    this.ensureSfxFallbacks();
+    const fb = this.sfxFallbacks[key];
+    if (fb) {
+      const prevTimer = this.sfxStopTimers.get(key);
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+        this.sfxStopTimers.delete(key);
+      }
+      fb.currentTime = 0;
+      fb.volume = Math.min(1, vol);
+      void fb.play().catch(() => {});
+      if (opts.maxDurSec) {
+        const tid = window.setTimeout(() => {
+          this.sfxStopTimers.delete(key);
+          if (!fb.paused) {
+            fb.pause();
+            fb.currentTime = 0;
+          }
+        }, Math.round(opts.maxDurSec * 1000));
+        this.sfxStopTimers.set(key, tid);
+      }
+      return true;
+    }
+    return false;
+  }
+
   playAnimalSound(kind: AnimalSoundKind, volumeScale = 1.0, force = false): void {
     if (this.muted) return;
     const now = performance.now();
@@ -782,10 +1077,17 @@ export class ProceduralAudio {
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       const g = this.ctx.createGain();
-      g.gain.value = baseVol * scale;
+      const tNow = this.ctx.currentTime;
+      const gainVal = baseVol * scale;
+      g.gain.setValueAtTime(gainVal, tNow);
       src.connect(g);
       g.connect(this.masterGain);
-      src.start();
+      src.start(tNow);
+      if (kind === 'chicken' && buf.duration > 3.2) {
+        g.gain.setValueAtTime(gainVal, tNow + 2.95);
+        g.gain.exponentialRampToValueAtTime(0.0001, tNow + 3.2);
+        src.stop(tNow + 3.22);
+      }
       return;
     }
     this.ensureSfxFallbacks();
@@ -848,7 +1150,9 @@ export class ProceduralAudio {
   }
 
   playSplash(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.muted) return;
+    if (this.playClip('water_splash', { volume: 0.78, cooldownMs: 260 })) return;
+    if (!this.ctx || !this.masterGain) return;
     this.playNoiseBurst(1100, 0.14, 0.22);
   }
 
@@ -928,8 +1232,19 @@ export class ProceduralAudio {
     }
   }
 
-  playCheer(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+  playCheer(volumeScale = 1.0): void {
+    if (this.muted) return;
+    if (
+      this.playClip('crowd_cheer', {
+        volume: 0.78 * volumeScale,
+        maxDurSec: 3.8,
+        cooldownMs: 2500,
+        exclusiveKey: 'crowd_cheer',
+      })
+    ) {
+      return;
+    }
+    if (!this.ctx || !this.masterGain) return;
     this.playNoiseBurst(900, 0.13, 1.5);
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, idx) => {
@@ -977,7 +1292,16 @@ export class ProceduralAudio {
   }
 
   playHorn(isMoto: boolean): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.muted) return;
+    if (
+      this.playClip(isMoto ? 'moto_horn' : 'car_horn', {
+        volume: isMoto ? 0.78 : 0.76,
+        cooldownMs: isMoto ? 320 : 450,
+      })
+    ) {
+      return;
+    }
+    if (!this.ctx || !this.masterGain) return;
     if (isMoto) {
       // Crisp Indonesian "Tin-tin!"
       this.tone(660, 'triangle', 0.085, 0.065);
@@ -1224,7 +1548,18 @@ export class ProceduralAudio {
   }
 
   playTelolet(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.muted) return;
+    if (
+      this.playClip('telolet', {
+        volume: 0.82,
+        maxDurSec: 4.5,
+        cooldownMs: 1200,
+        exclusiveKey: 'telolet',
+      })
+    ) {
+      return;
+    }
+    if (!this.ctx || !this.masterGain) return;
     const notes = [523.25, 659.25, 783.99, 659.25, 880, 783.99];
     notes.forEach((freq, idx) => {
       setTimeout(() => {
@@ -1232,6 +1567,50 @@ export class ProceduralAudio {
         this.tone(freq * 1.5, 'triangle', 0.04, 0.12);
       }, idx * 95);
     });
+  }
+
+  playBikeCrash(): void {
+    if (this.muted) return;
+    if (this.playClip('bike_crash', { volume: 0.85, cooldownMs: 450 })) return;
+    this.playHardLanding();
+  }
+
+  playBoatHorn(): void {
+    if (this.muted) return;
+    if (
+      this.playClip('boat_horn', {
+        volume: 0.82,
+        maxDurSec: 3.4,
+        cooldownMs: 1800,
+        exclusiveKey: 'boat_horn',
+      })
+    ) {
+      return;
+    }
+    if (!this.ctx || !this.masterGain) return;
+    this.tone(165, 'sawtooth', 0.12, 0.45);
+    this.tone(220, 'sawtooth', 0.09, 0.45);
+  }
+
+  playOrderDing(): void {
+    if (this.muted) return;
+    if (this.playClip('order_ding', { volume: 0.82, cooldownMs: 300 })) return;
+    this.playSegmentStart();
+  }
+
+  playDrink(): void {
+    if (this.muted) return;
+    if (this.playClip('drink', { volume: 0.82, cooldownMs: 400 })) return;
+    if (!this.ctx || !this.masterGain) return;
+    this.tone(620, 'sine', 0.08, 0.09);
+    setTimeout(() => this.tone(880, 'sine', 0.09, 0.12), 80);
+  }
+
+  playEat(): void {
+    if (this.muted) return;
+    if (this.playClip('eat', { volume: 0.85, cooldownMs: 400 })) return;
+    if (!this.ctx || !this.masterGain) return;
+    this.playNoiseBurst(1200, 0.08, 0.12);
   }
 
   playTrainCrossingBell(): void {
@@ -1261,20 +1640,20 @@ export class ProceduralAudio {
 
   playCoinEarned(): void {
     if (this.muted) return;
+    if (this.playClip('coin', { volume: 0.78, cooldownMs: 140 })) return;
     this.tone(987.77, 'sine', 0.08, 0.09);
     setTimeout(() => this.tone(1318.51, 'sine', 0.09, 0.14), 70);
   }
 
   playCarHornShort(): void {
     if (this.muted) return;
+    if (this.playClip('car_horn', { volume: 0.62, maxDurSec: 0.75, cooldownMs: 550 })) return;
     this.tone(415, 'sawtooth', 0.06, 0.12);
     this.tone(523, 'sawtooth', 0.05, 0.12);
   }
 
   playWaterStationSip(): void {
-    if (this.muted) return;
-    this.tone(620, 'sine', 0.08, 0.09);
-    setTimeout(() => this.tone(880, 'sine', 0.09, 0.12), 80);
+    this.playDrink();
   }
 
   private tone(freq: number, type: OscillatorType, volume: number, duration: number): void {

@@ -414,12 +414,16 @@ function main(): void {
     syncCoinsUI();
     audio.playCoinEarned();
   };
-  const getGameplayBgmTrack = (): 'freeroam' | 'race' | 'downhill' =>
+  const getGameplayBgmTrack = (): 'freeroam' | 'race' | 'downhill' | 'courier' | 'coastal_gravel' =>
     gameMode === 'freeroam'
       ? 'freeroam'
-      : gameMode === 'downhill' || gameMode === 'coastal_gravel'
-        ? 'downhill'
-        : 'race';
+      : gameMode === 'courier'
+        ? 'courier'
+        : gameMode === 'coastal_gravel'
+          ? 'coastal_gravel'
+          : gameMode === 'downhill'
+            ? 'downhill'
+            : 'race';
   const unlockMenuAudio = (): void => {
     audio.unlock();
   };
@@ -427,7 +431,7 @@ function main(): void {
   window.addEventListener('keydown', unlockMenuAudio, { passive: true });
 
   const MENU_CLICK_SELECTOR =
-    '#title button, #pause-menu button, #garage button, #shop-garage button, #settings-modal button, #modal button, #exit-screen button, #ticket-modal button';
+    '#title button, #pause-menu button, #garage button, #shop-garage button, #settings-modal button, #about-modal button, #modal button, #exit-screen button, #ticket-modal button';
   document.addEventListener('click', (e) => {
     const target = e.target as Element | null;
     const btn = target?.closest(MENU_CLICK_SELECTOR) as HTMLButtonElement | null;
@@ -1288,6 +1292,7 @@ function main(): void {
     }
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
+    audio.stopLoopingAmbience();
     audio.stopCountdown();
     audio.stopFinish();
     audio.setBgmTrack('menu');
@@ -1571,6 +1576,7 @@ function main(): void {
     }
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
+    audio.stopLoopingAmbience();
     audio.stopCountdown();
     audio.stopFinish();
     audio.setBgmTrack('menu');
@@ -3205,9 +3211,10 @@ function main(): void {
     releaseDesktopPointerLock();
     disconnectMultiplayer();
     audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
+    audio.stopLoopingAmbience();
     audio.stopCountdown();
     audio.stopFinish();
-    audio.setBgmTrack('menu');
+    audio.setBgmTrack('garage');
     closeSettingsModal();
     closeAboutModal();
     closeTicketModal();
@@ -3719,7 +3726,7 @@ function main(): void {
     },
     onTrafficBump: (kind) => {
       audio.playHorn(kind === 'moto');
-      audio.playHazardBump();
+      audio.playBikeCrash();
       if (gameMode === 'courier' && courierSim && freeRoamSim) {
         courierSim.onTrafficBump(freeRoamSim.player.bikeType, courierCallbacks);
         return;
@@ -3766,6 +3773,7 @@ function main(): void {
       phase = 'finished';
       audio.setBgmTrack('none');
       audio.playFinish(rank <= 3);
+      if (rank <= 3) audio.playCheer(0.6);
       raceGhostRec.saveIfBest('tibatiba_ghost_race_v1', finishTime, selectedBike);
       const podiumCoins = rank === 1 ? 180 : rank === 2 ? 120 : rank === 3 ? 80 : 40;
       awardCoins(podiumCoins);
@@ -3872,10 +3880,11 @@ function main(): void {
 
   const courierCallbacks: CourierCallbacks = {
     onPickup: (order) => {
-      audio.playSegmentStart();
+      audio.playOrderDing();
       hud.showToast(t('courier_pickup_prompt', { shop: order.shopName }), 1.8);
     },
     onDeliver: (_order, scoreEarned, timeBonusSec, streak) => {
+      audio.playOrderDing();
       audio.playMedal(streak >= 3);
       hud.showToast(
         `${t('courier_delivered', { score: scoreEarned })} · ${t('courier_time_bonus', { sec: timeBonusSec })}`,
@@ -3921,7 +3930,9 @@ function main(): void {
         save.courierMedal = m;
       }
       writeSave(save);
+      audio.setBgmTrack('none');
       audio.playFinish(m === 'gold' || m === 'silver');
+      if (m === 'gold' || m === 'silver') audio.playCheer(0.55);
       phase = 'finished';
       hud.showCourierFinishModal(courierSim, freeRoamSim.stats, coinsEarned, isNewPb);
     },
@@ -3940,6 +3951,7 @@ function main(): void {
       hud.showToast(t('toast_all_spots'), 2.8);
     },
     onCoffeeBoost: (shopName) => {
+      audio.playDrink();
       audio.playBoost();
       if (freeRoamSim?.onFoot) {
         freeRoamWalkerMesh?.triggerEmote('drink', 2.7);
@@ -3965,7 +3977,11 @@ function main(): void {
       streetEvents.spawnSkidPuff(pos);
     },
     onBell: (reacted) => {
-      audio.playBicycleBell();
+      if (freeRoamSim?.activeBoat) {
+        audio.playBoatHorn();
+      } else {
+        audio.playBicycleBell();
+      }
       if (multiplayer.isConnected() && freeRoamSim) {
         multiplayer.sendBell(freeRoamSim.x, freeRoamSim.z);
       }
@@ -3973,7 +3989,7 @@ function main(): void {
     },
     onTrafficBump: (kind) => {
       audio.playHorn(kind === 'moto');
-      audio.playHazardBump();
+      audio.playBikeCrash();
       if (gameMode === 'courier' && courierSim && freeRoamSim) {
         courierSim.onTrafficBump(freeRoamSim.player.bikeType, courierCallbacks);
         return;
@@ -4113,7 +4129,11 @@ function main(): void {
       hud.showToast(t('toast_rack_locked'), 2.2);
     },
     onShopOrder: (shopName, item, kind) => {
-      audio.playInteract();
+      if (kind === 'food') {
+        audio.playEat();
+      } else {
+        audio.playDrink();
+      }
       const anim: 'eat' | 'drink' = kind === 'food' ? 'eat' : 'drink';
       if (freeRoamSim?.onFoot) {
         freeRoamWalkerMesh?.triggerEmote(anim, 2.8);
@@ -4151,7 +4171,7 @@ function main(): void {
       hud.showToast(t('toast_need_ticket'), 2.6);
     },
     onBoardBoat: (kind) => {
-      audio.playOvertake();
+      audio.playBoatHorn();
       hud.setDismounted(false);
       const msg =
         kind === 'banana'
@@ -4162,12 +4182,13 @@ function main(): void {
       hud.showToast(msg, 2.8);
     },
     onLeaveBoat: () => {
+      audio.updateBoatAmbience(false, 0);
       audio.playInteract();
       hud.setDismounted(true);
       hud.showToast(t('toast_leave_boat'), 2.2);
     },
     onCrash: () => {
-      audio.playHazardBump();
+      audio.playBikeCrash();
       audio.playSkid();
       hud.setDismounted(true);
       hud.showToast(t('toast_crash_fall'), 2.8);
@@ -4268,7 +4289,7 @@ function main(): void {
     },
     onWildlifeHit: (kind) => {
       audio.playHazardBump();
-      audio.playAnimalSound(kind === 'chicken' ? 'dog' : kind, 0.9);
+      audio.playAnimalSound(kind, 0.9);
       const label = localizeWildlifeLabel(kind === 'dog' ? 'anjing' : kind === 'chicken' ? 'ayam' : 'babi');
       hud.showToast(t('toast_wild_hit', { animal: label }), 1.5);
     },
@@ -4308,7 +4329,9 @@ function main(): void {
       if (playerRank === 1) save.gravelWins = (save.gravelWins ?? 0) + 1;
       writeSave(save);
       awardCoins(coinsEarned);
+      audio.setBgmTrack('none');
       audio.playFinish(playerRank <= 3);
+      if (playerRank <= 3) audio.playCheer(0.6);
       phase = 'finished';
       finishModalTimer = window.setTimeout(() => {
         if (!coastalPlayer || !coastalSim) return;
@@ -4340,7 +4363,7 @@ function main(): void {
       hud.showToast(t('toast_pro_line'), 1.6);
     },
     onHardCrash: () => {
-      audio.playHardLanding();
+      audio.playBikeCrash();
       audio.playRockClatter();
       hud.showToast(t('toast_dh_hard_crash'), 1.7);
     },
@@ -4373,9 +4396,7 @@ function main(): void {
     },
     onWildlifeHit: (kind) => {
       audio.playHazardBump();
-      if (kind === 'pig' || kind === 'dog') {
-        audio.playAnimalSound(kind, 1.0, true);
-      }
+      audio.playAnimalSound(kind, 1.0, true);
       const label =
         kind === 'pig' ? t('wild_dh_pig') : kind === 'dog' ? t('wild_dh_dog') : t('wild_dh_chicken');
       hud.showToast(t('toast_dh_wild_hit', { animal: label }), 1.4);
@@ -4409,7 +4430,7 @@ function main(): void {
     onFlowCombo: (label, count) =>
       hud.showToast(t('toast_dh_flow', { count, label: localizeFlowLabel(label) }), 1.4),
     onCliffRespawn: () => {
-      audio.playHazardBump();
+      audio.playBikeCrash();
       hud.showToast(t('toast_dh_cliff'), 1.6);
     },
     onOvertake: (newRank) => {
@@ -4419,6 +4440,7 @@ function main(): void {
     onFinish: (playerRank, finishTime, medal) => {
       audio.setBgmTrack('none');
       audio.playFinish(playerRank <= 3);
+      if (playerRank <= 3) audio.playCheer(0.6);
       dhGhostRec.saveIfBest('tibatiba_ghost_downhill_v1', finishTime, selectedBike);
       const dhCoins = medal === 'gold' ? 220 : medal === 'silver' ? 140 : medal === 'bronze' ? 90 : 50;
       awardCoins(dhCoins);
@@ -4662,6 +4684,8 @@ function main(): void {
             audio.playAnimalSound('dog', Math.max(0.35, 1 - d / 15));
           } else if (w.kind === 'kucing' && d < 14) {
             audio.playAnimalSound('cat', Math.max(0.35, 1 - d / 14));
+          } else if (w.kind === 'ayam' && d < 15) {
+            audio.playAnimalSound('chicken', Math.max(0.35, 1 - d / 15));
           }
         }
         for (const cat of freeRoamWorld.gangCats) {
@@ -4713,6 +4737,10 @@ function main(): void {
           nearShops,
           freeRoamSim.player.coasting,
           Math.abs(freeRoamSim.player.speed)
+        );
+        audio.updateBoatAmbience(
+          phase === 'racing' && freeRoamSim.activeBoat !== null,
+          freeRoamSim.player.speed
         );
         if (onlineDuel && !onlineDuel.finished) {
           onlineDuel.elapsedSec += dt;
@@ -5029,7 +5057,7 @@ function main(): void {
         if (phase === 'racing') {
           tickCooldownMap(dhBellCooldowns, dt);
           for (const w of downhillTrack.wildlife) {
-            if (w.kind === 'pig' || w.kind === 'dog') {
+            if (w.kind === 'pig' || w.kind === 'dog' || w.kind === 'chicken') {
               const d = Math.hypot(downhillPlayer.totalS - w.s, downhillPlayer.lat - w.lat);
               if (d < 16) {
                 audio.playAnimalSound(w.kind, Math.max(0.4, 1 - d / 16));
@@ -5199,6 +5227,7 @@ function main(): void {
     if (gameMode === 'coastal_gravel' && coastalTrack && coastalWorld && coastalSim && coastalPlayer) {
       coastalWorld.skyMat.uniforms.uTime.value = elapsed;
       coastalWorld.update(dt, elapsed, coastalSim.currentWindDir, coastalSim.currentWindSpeedKmh);
+      audio.setOceanAmbience(phase === 'racing' || phase === 'countdown' || phase === 'finished');
 
       if (phase === 'countdown') {
         countdownTimer -= dt;
@@ -5211,7 +5240,7 @@ function main(): void {
         if (countdownTimer <= 0) {
           phase = 'racing';
           hud.setCountdownText(t('countdown_go'));
-          audio.setBgmTrack('downhill', true);
+          audio.setBgmTrack('coastal_gravel', true);
           setTimeout(() => hud.setCountdownText(null), 650);
         }
       } else if (phase === 'racing' || phase === 'finished') {
