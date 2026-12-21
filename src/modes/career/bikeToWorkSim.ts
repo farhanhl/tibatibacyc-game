@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FreeRoamWorld } from '../freeroam/freeroam';
 import { t } from '../../core/i18n';
+import { CAREER_DIFFICULTY_CONFIG } from '../../core/difficulty';
 import {
   instantiatePolyCharacter,
   instantiatePolyStatic,
@@ -9,7 +10,7 @@ import {
   POLY_UTILITIES,
   PolyCharacterInstance,
 } from '../../assets/polyMollyAssets';
-import { BikeType, DownhillMedal } from '../../core/types';
+import { BikeType, CareerDifficulty, DownhillMedal } from '../../core/types';
 
 export interface CareerMinimapPin {
   x: number;
@@ -55,7 +56,7 @@ const COMMUTE_ROUTES: readonly CommuteRoute[] = [
       { x: 8, z: -20 },
       { x: 140, z: -140 },
     ],
-    destX: 266,
+    destX: 262,
     destZ: -185,
     coffeeX: -11,
     coffeeZ: 34,
@@ -69,7 +70,7 @@ const COMMUTE_ROUTES: readonly CommuteRoute[] = [
     ],
     roadworks: [
       { x: 3.0, z: 18, rotY: 0 },
-      { x: 195, z: -140, rotY: Math.PI * 0.5 },
+      { x: 195, z: -141.3, rotY: Math.PI * 0.5 },
     ],
   },
   {
@@ -142,26 +143,26 @@ const COMMUTE_ROUTES: readonly CommuteRoute[] = [
     coffeeZ: 34,
     coffeeName: 'Kopi Tiba-Tiba',
     puddles: [
-      { x: -85, z: 122, r: 2.2 },
+      { x: -85, z: 130, r: 2.2 },
       { x: -3.5, z: 62, r: 2.3 },
       { x: 64, z: 3.5, r: 2.4 },
       { x: 185, z: -3.2, r: 2.2 },
     ],
     roadworks: [
-      { x: -45, z: 118, rotY: Math.PI * 0.5 },
+      { x: -45, z: 130, rotY: Math.PI * 0.5 },
       { x: 88, z: 3.0, rotY: Math.PI * 0.5 },
     ],
   },
 ];
 
-// 07:15 -> 08:00 (45 in-game min) over ~118 real seconds, cutoff 08:15 (60 in-game min)
+// 07:15 -> 08:00 (45 in-game min), cutoff 08:15 (60 in-game min)
 const START_CLOCK_MIN = 7 * 60 + 15; // 435
 const DEADLINE_CLOCK_MIN = 8 * 60; // 480
 const CUTOFF_CLOCK_MIN = 8 * 60 + 15; // 495
-const CLOCK_MIN_PER_SEC = 0.38;
 
 export class BikeToWorkController {
   public readonly group = new THREE.Group();
+  public difficulty: CareerDifficulty = 'medium';
   public clockMinutes = START_CLOCK_MIN;
   public neatness = 1.0;
   public checkpointIdx = 0;
@@ -275,11 +276,14 @@ export class BikeToWorkController {
       metalness: 0.35,
       transparent: true,
       opacity: 0.72,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     for (let i = 0; i < 6; i++) {
       const m = new THREE.Mesh(new THREE.CircleGeometry(2.3, 18), puddleMat);
       m.rotation.x = -Math.PI / 2;
-      m.position.y = 0.035;
+      m.position.y = 0.068;
       m.visible = false;
       this.group.add(m);
       this.puddleMeshes.push(m);
@@ -323,7 +327,8 @@ export class BikeToWorkController {
     return { x: r.startX, z: r.startZ, yaw: r.startYaw };
   }
 
-  public reset(): void {
+  public reset(difficulty: CareerDifficulty = 'medium'): void {
+    this.difficulty = difficulty;
     this.routeIdx = (this.routeIdx + 1 + Math.floor(Math.random() * 2)) % COMMUTE_ROUTES.length;
     const r = this.getCurrentRoute();
     this.clockMinutes = START_CLOCK_MIN;
@@ -349,8 +354,9 @@ export class BikeToWorkController {
       this.puddleCooldowns[i] = 0;
       const pd = r.puddles[i];
       if (pd) {
-        this.puddleMeshes[i].position.set(pd.x, 0.035, pd.z);
-        this.puddleMeshes[i].scale.setScalar(pd.r / 2.3);
+        const puddleRadius = pd.r * CAREER_DIFFICULTY_CONFIG[difficulty].bikeToWork.puddleRadiusMult;
+        this.puddleMeshes[i].position.set(pd.x, 0.068, pd.z);
+        this.puddleMeshes[i].scale.setScalar(puddleRadius / 2.3);
         this.puddleMeshes[i].visible = true;
       } else {
         this.puddleMeshes[i].visible = false;
@@ -439,21 +445,24 @@ export class BikeToWorkController {
   public onTrafficBump(bikeType: BikeType, callbacks: BikeToWorkCallbacks): void {
     if (this.finished) return;
     this.noFallClean = false;
+    const penMult = CAREER_DIFFICULTY_CONFIG[this.difficulty].bikeToWork.neatnessPenaltyMult;
     const mult = bikeType === 'commuter' || bikeType === 'seli' || bikeType === 'kopling' ? 0.78 : 1.0;
-    this.neatness = Math.max(0, this.neatness - 0.22 * mult);
+    this.neatness = Math.max(0, this.neatness - 0.22 * mult * penMult);
     callbacks.onNeatnessDrop('traffic', this.neatness);
   }
 
   public onSpeedBumpHit(callbacks: BikeToWorkCallbacks): void {
     if (this.finished) return;
-    this.neatness = Math.max(0, this.neatness - 0.05);
+    const penMult = CAREER_DIFFICULTY_CONFIG[this.difficulty].bikeToWork.neatnessPenaltyMult;
+    this.neatness = Math.max(0, this.neatness - 0.05 * penMult);
     callbacks.onNeatnessDrop('bump', this.neatness);
   }
 
   public onWaterSplash(bikeType: BikeType, callbacks: BikeToWorkCallbacks): void {
     if (this.finished) return;
+    const penMult = CAREER_DIFFICULTY_CONFIG[this.difficulty].bikeToWork.neatnessPenaltyMult;
     const mult = bikeType === 'commuter' || bikeType === 'seli' || bikeType === 'kopling' ? 0.75 : 1.0;
-    this.neatness = Math.max(0, this.neatness - 0.16 * mult);
+    this.neatness = Math.max(0, this.neatness - 0.16 * mult * penMult);
     callbacks.onPuddleSplash(this.neatness);
   }
 
@@ -481,8 +490,9 @@ export class BikeToWorkController {
     let staminaBoost = 0;
     if (this.finished) return { staminaBoost };
 
+    const btwDiff = CAREER_DIFFICULTY_CONFIG[this.difficulty].bikeToWork;
     this.updateVisuals(dt, elapsed);
-    this.clockMinutes += dt * CLOCK_MIN_PER_SEC;
+    this.clockMinutes += dt * btwDiff.clockMinPerSec;
 
     if (this.clockMinutes >= CUTOFF_CLOCK_MIN) {
       this.finished = true;
@@ -497,7 +507,7 @@ export class BikeToWorkController {
 
     // Sweating penalty if sprinting on near-empty stamina
     if (sprinting && stamina < 0.2) {
-      this.neatness = Math.max(0, this.neatness - 0.03 * dt);
+      this.neatness = Math.max(0, this.neatness - 0.03 * btwDiff.neatnessPenaltyMult * dt);
       if (this.sweatToastCooldown <= 0) {
         this.sweatToastCooldown = 5.0;
         callbacks.onNeatnessDrop('sweat', this.neatness);
@@ -511,22 +521,28 @@ export class BikeToWorkController {
       if (this.puddleCooldowns[i] > 0) this.puddleCooldowns[i] = Math.max(0, this.puddleCooldowns[i] - dt);
       const pd = r.puddles[i];
       if (!onFlyover && this.puddleCooldowns[i] <= 0 && hopY < 0.14 && speedAbs > 4.5) {
-        if (Math.hypot(px - pd.x, pz - pd.z) < pd.r) {
+        if (Math.hypot(px - pd.x, pz - pd.z) < pd.r * btwDiff.puddleRadiusMult) {
           this.puddleCooldowns[i] = 2.5;
           const mult = bikeType === 'commuter' || bikeType === 'seli' || bikeType === 'kopling' ? 0.75 : 1.0;
-          this.neatness = Math.max(0, this.neatness - 0.18 * mult);
+          this.neatness = Math.max(0, this.neatness - 0.18 * mult * btwDiff.neatnessPenaltyMult);
           callbacks.onPuddleSplash(this.neatness);
         }
       }
     }
 
     // Roadwork bottlenecks
-    if (!onFlyover && this.roadworkCooldown <= 0) {
+    if (!onFlyover && hopY < 0.60 && this.roadworkCooldown <= 0) {
       for (const rw of r.roadworks) {
-        if (Math.hypot(px - rw.x, pz - rw.z) < 2.2) {
+        const dx = px - rw.x;
+        const dz = pz - rw.z;
+        const cos = Math.cos(rw.rotY);
+        const sin = Math.sin(rw.rotY);
+        const lx = dx * cos - dz * sin;
+        const lz = dx * sin + dz * cos;
+        if (Math.abs(lx) < 1.32 && lz > -0.55 && lz < 1.65) {
           this.roadworkCooldown = 2.0;
           this.noFallClean = false;
-          this.neatness = Math.max(0, this.neatness - 0.12);
+          this.neatness = Math.max(0, this.neatness - 0.12 * btwDiff.neatnessPenaltyMult);
           callbacks.onConeHit();
           break;
         }
@@ -534,7 +550,7 @@ export class BikeToWorkController {
     }
 
     // Optional Coffee Stop
-    if (!this.grabbedCoffee) {
+    if (!onFlyover && !this.grabbedCoffee) {
       const dCoffee = Math.hypot(px - r.coffeeX, pz - r.coffeeZ);
       if (dCoffee < 4.5 && speedAbs < 5.0) {
         this.coffeeProgress = Math.min(1, this.coffeeProgress + dt / 1.35);
@@ -551,18 +567,20 @@ export class BikeToWorkController {
     }
 
     // Checkpoints & Destination Gate
-    if (this.checkpointIdx < r.checkpoints.length) {
-      const cp = r.checkpoints[this.checkpointIdx];
-      if (Math.hypot(px - cp.x, pz - cp.z) < 7.0) {
-        this.checkpointIdx++;
-        this.syncGoalMarkers();
-        callbacks.onCheckpoint(this.checkpointIdx, r.checkpoints.length);
+    if (!onFlyover) {
+      if (this.checkpointIdx < r.checkpoints.length) {
+        const cp = r.checkpoints[this.checkpointIdx];
+        if (Math.hypot(px - cp.x, pz - cp.z) < 7.0) {
+          this.checkpointIdx++;
+          this.syncGoalMarkers();
+          callbacks.onCheckpoint(this.checkpointIdx, r.checkpoints.length);
+        }
+      } else if (Math.hypot(px - r.destX, pz - r.destZ) < 6.0) {
+        this.arrived = true;
+        this.arrivedOnTime = this.clockMinutes <= DEADLINE_CLOCK_MIN;
+        this.finished = true;
+        callbacks.onFinish(this.arrivedOnTime);
       }
-    } else if (Math.hypot(px - r.destX, pz - r.destZ) < 6.0) {
-      this.arrived = true;
-      this.arrivedOnTime = this.clockMinutes <= DEADLINE_CLOCK_MIN;
-      this.finished = true;
-      callbacks.onFinish(this.arrivedOnTime);
     }
 
     return { staminaBoost };

@@ -15,6 +15,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { defaultSystemConfig, defaultUserStats, detectDeviceType, todayDateKey } from './auth';
+import { getDifficultyCoinMult } from './difficulty';
 import { db } from './firebase';
 import {
   hydrateProgression,
@@ -24,6 +25,7 @@ import {
 import {
   ActivityMode,
   BikeType,
+  CareerDifficulty,
   DownhillMedal,
   GameMode,
   Language,
@@ -46,6 +48,7 @@ export interface CloudSessionCallbacks {
 export interface MatchRecordInput {
   mode: GameMode;
   bike: BikeType;
+  difficulty?: CareerDifficulty;
   rank: number | null;
   laps: number | null;
   finishTime: number | null;
@@ -68,7 +71,10 @@ let currentActivityMode: ActivityMode = 'menu';
 let lastHeartbeatMs = 0;
 
 function pickSuspiciousFlag(input: MatchRecordInput): string | null {
-  if (input.coinsEarned > 1200) return 'coin_spike';
+  const maxExpectedCoins = Math.round(
+    1200 * Math.max(1, activeConfig.coinMultiplier) * Math.max(1, getDifficultyCoinMult(input.difficulty))
+  );
+  if (input.coinsEarned > maxExpectedCoins) return 'coin_spike';
   if (input.finishTime !== null) {
     if (input.mode === 'race' && (input.laps ?? 2) >= 2 && input.finishTime < 45) {
       return 'impossible_time';
@@ -299,6 +305,7 @@ export async function recordMatchAndLeaderboard(input: MatchRecordInput): Promis
     username: account.username,
     mode: input.mode,
     bike: input.bike,
+    ...(input.difficulty ? { difficulty: input.difficulty } : {}),
     rank: input.rank,
     laps: input.laps,
     finishTime: input.finishTime !== null ? Number(input.finishTime.toFixed(2)) : null,

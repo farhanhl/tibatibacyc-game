@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { DownhillTrack, getDownhillMedal } from './downhillTrack';
 import { t } from '../../core/i18n';
+import { CAREER_DIFFICULTY_CONFIG, scaleSpeedHit } from '../../core/difficulty';
 import { DownhillWorld } from './downhillWorld';
 import { ALL_CYCLIST_IDS } from '../../assets/polyMollyAssets';
 import { RaceInput } from '../race/race';
-import { BikeType, CyclistId, DownhillMedal, DownhillSample, RacerState } from '../../core/types';
+import { BikeType, CareerDifficulty, CyclistId, DownhillMedal, DownhillSample, RacerState } from '../../core/types';
 
 export interface DownhillCallbacks {
   onHop: () => void;
@@ -36,8 +37,6 @@ export interface DownhillCallbacks {
 // Medium (relaxed) randomized Downhill NPC base pace range: 15.20 - 17.50 m/s
 export const DOWNHILL_NPC_PACE_MIN = 15.2;
 export const DOWNHILL_NPC_PACE_MAX = 17.5;
-const DOWNHILL_NPC_SKILL_MIN = 0.72;
-const DOWNHILL_NPC_SKILL_MAX = 0.96;
 
 const DOWNHILL_AI_ROSTER: Array<{
   name: string;
@@ -55,13 +54,15 @@ const DOWNHILL_AI_ROSTER: Array<{
 
 export function createDownhillRacers(
   playerBike: BikeType = 'gravel',
-  playerCyclist: CyclistId = 'cyclist-1'
+  playerCyclist: CyclistId = 'cyclist-1',
+  difficulty: CareerDifficulty = 'medium'
 ): RacerState[] {
   const racers: RacerState[] = [];
+  const diffCfg = CAREER_DIFFICULTY_CONFIG[difficulty].downhill;
   const aiCount = DOWNHILL_AI_ROSTER.length;
-  const paceStep = (DOWNHILL_NPC_PACE_MAX - DOWNHILL_NPC_PACE_MIN) / aiCount;
+  const paceStep = (diffCfg.paceMax - diffCfg.paceMin) / aiCount;
   const shuffledPaces = Array.from({ length: aiCount }, (_, i) => {
-    const lo = DOWNHILL_NPC_PACE_MIN + i * paceStep;
+    const lo = diffCfg.paceMin + i * paceStep;
     return lo + Math.random() * paceStep;
   });
   for (let i = shuffledPaces.length - 1; i > 0; i--) {
@@ -133,11 +134,11 @@ export function createDownhillRacers(
       const ai = DOWNHILL_AI_ROSTER[slot.aiIdx];
       const aiCyclist = ALL_CYCLIST_IDS[(slot.aiIdx + 2) % ALL_CYCLIST_IDS.length];
       const pace = shuffledPaces[slot.aiIdx];
-      const paceNorm = (pace - DOWNHILL_NPC_PACE_MIN) / (DOWNHILL_NPC_PACE_MAX - DOWNHILL_NPC_PACE_MIN);
+      const paceNorm = (pace - diffCfg.paceMin) / (diffCfg.paceMax - diffCfg.paceMin);
       const skill = THREE.MathUtils.clamp(
-        THREE.MathUtils.lerp(DOWNHILL_NPC_SKILL_MIN, DOWNHILL_NPC_SKILL_MAX, paceNorm) + (Math.random() - 0.5) * 0.06,
-        DOWNHILL_NPC_SKILL_MIN,
-        DOWNHILL_NPC_SKILL_MAX
+        THREE.MathUtils.lerp(diffCfg.skillMin, diffCfg.skillMax, paceNorm) + (Math.random() - 0.5) * 0.06,
+        diffCfg.skillMin,
+        diffCfg.skillMax
       );
       racers.push({
         id: idx,
@@ -208,6 +209,7 @@ export class DownhillSimulation {
   flowTimer = 0;
   mudSplatterIntensity = 0;
   splitTimes: number[] = [];
+  private difficulty: CareerDifficulty = 'medium';
 
   readonly stats = {
     distanceKm: 0,
@@ -225,6 +227,7 @@ export class DownhillSimulation {
     obstaclesCleared: 0,
     flowBest: 0,
     medal: null as DownhillMedal,
+    difficulty: 'medium' as CareerDifficulty,
   };
 
   private lastPlayerRank = 4;
@@ -255,8 +258,14 @@ export class DownhillSimulation {
     elevation: 300,
   };
 
-  reset(playerBike: BikeType = 'gravel', bestSplits: number[] = []): void {
+  reset(
+    playerBike: BikeType = 'gravel',
+    bestSplits: number[] = [],
+    difficulty: CareerDifficulty = 'medium'
+  ): void {
+    this.difficulty = difficulty;
     this.raceTime = 0;
+    this.stats.difficulty = difficulty;
     this.secretTurbo = false;
     this.cameraShake = 0;
     this.currentWindSpeedKmh = 0;
@@ -351,6 +360,25 @@ export class DownhillSimulation {
     if (this.splashCooldown > 0) this.splashCooldown = Math.max(0, this.splashCooldown - dt);
     if (this.dustCooldown > 0) this.dustCooldown = Math.max(0, this.dustCooldown - dt);
     if (this.rootShakeCooldown > 0) this.rootShakeCooldown = Math.max(0, this.rootShakeCooldown - dt);
+
+    // Tick trail wildlife & rolling boulders at fixed 120Hz rate
+    for (const w of track.wildlife) {
+      if (w.hitCooldown > 0) w.hitCooldown = Math.max(0, w.hitCooldown - dt);
+      if (w.clearCooldown > 0) w.clearCooldown = Math.max(0, w.clearCooldown - dt);
+      w.lat += w.dir * w.speed * dt;
+      if (w.lat > 3.6) w.dir = -1;
+      else if (w.lat < -3.6) w.dir = 1;
+    }
+    for (const fr of track.fallingRocks) {
+      if (fr.cooldown > 0) fr.cooldown = Math.max(0, fr.cooldown - dt);
+      if (fr.active) {
+        fr.progress += dt * 0.85;
+        fr.lat = fr.startLat + fr.dir * fr.progress * 10.5;
+        if (fr.progress >= 1.15) {
+          fr.active = false;
+        }
+      }
+    }
     if (this.flowTimer > 0) {
       this.flowTimer = Math.max(0, this.flowTimer - dt);
       if (this.flowTimer === 0) {
@@ -368,7 +396,9 @@ export class DownhillSimulation {
       if (r.bellCooldown > 0) r.bellCooldown = Math.max(0, r.bellCooldown - dt);
 
       track.samplePose(r.totalS, r.lat, this.tmpSample);
-      const prevGroundH = track.getRampHeight(r.totalS, r.lat);
+      const prevS = r.totalS;
+      const prevLat = r.lat;
+      const prevGroundH = track.getRampHeight(prevS, prevLat);
 
       // Bunnyhop takeoff
       if (r.isPlayer && !r.finished && input.hop && r.hopY <= 0.02 && r.hopCooldown <= 0 && r.speed > 4.0) {
@@ -422,7 +452,7 @@ export class DownhillSimulation {
             const residualWhip = Math.abs(r.whipAngle ?? 0);
             if (this.whipHoldSec >= 0.22 && residualWhip >= 0.38) {
               r.wobbleTimer = 0.7;
-              r.speed *= 0.78;
+              r.speed *= scaleSpeedHit(0.78, CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.hitPenaltyMult);
               this.cameraShake = Math.max(this.cameraShake, 0.45);
               callbacks.onHardLanding();
             } else if (this.whipHoldSec >= 0.22 && residualWhip < 0.38) {
@@ -505,11 +535,12 @@ export class DownhillSimulation {
 
         let rollRes = 0.28;
         let grip = 1.0;
+        const dhDragMult = CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.dragMult;
         if (surf === 'loose_dirt') {
-          rollRes = 0.48;
+          rollRes = 0.48 * dhDragMult;
           grip = r.bikeType === 'mtb' || r.bikeType === 'gravel' ? 0.95 : 0.82;
         } else if (surf === 'mud') {
-          rollRes = 0.38 + prof.mudPen * 1.45;
+          rollRes = (0.38 + prof.mudPen * 1.45) * dhDragMult;
           grip = r.bikeType === 'mtb' || r.bikeType === 'gravel' ? 0.92 : 0.65;
           if (r.speed > 9 && r.hopY <= 0.05) {
             const intensity = Math.min(1, 0.45 + (r.speed - 9) * 0.04);
@@ -618,23 +649,19 @@ export class DownhillSimulation {
           world.spawnDust(this.tmpSample.pos, 0xa67c52, 2);
         }
 
-        // Ramp launch check (launch when passing ramp lip!)
-        for (const ramp of track.ramps) {
-          if (
-            r.totalS >= ramp.s - 0.6 &&
-            r.totalS <= ramp.s + 0.8 &&
-            Math.abs(r.lat - ramp.lat) <= ramp.halfWidth &&
-            r.hopY <= ramp.height + 0.15 &&
-            r.hopVel <= 0 &&
-            r.speed > 7.5
-          ) {
-            r.hopVel = Math.max(ramp.launchVel, r.speed * 0.36);
-            r.hopY = 0.08;
-            this.playerAirborne = true;
-            this.playerAirtime = 0;
-            this.stats.bunnyhops++;
-            callbacks.onHop();
-            break;
+        // Wooden bridge curb clamp so tires don't clip through side curbs
+        if (r.hopY < 0.22) {
+          for (const br of track.woodBridges) {
+            if (prevS >= br.sStart && prevS <= br.sEnd && Math.abs(prevLat - br.latCenter) <= br.halfWidth) {
+              const limit = br.halfWidth - 0.26;
+              const dBr = r.lat - br.latCenter;
+              if (Math.abs(dBr) > limit) {
+                r.lat = br.latCenter + Math.sign(dBr) * limit;
+                r.latVel = 0;
+                r.speed *= 0.994;
+              }
+              break;
+            }
           }
         }
 
@@ -642,15 +669,15 @@ export class DownhillSimulation {
         for (const fl of track.fallenLogs) {
           if (fl.hitCooldown > 0) fl.hitCooldown = Math.max(0, fl.hitCooldown - dt);
           if (fl.clearCooldown > 0) fl.clearCooldown = Math.max(0, fl.clearCooldown - dt);
-          if (Math.abs(r.totalS - fl.s) < 1.2 && Math.abs(r.lat - fl.lat) < fl.halfWidth) {
-            if (r.hopY > 0.34 && fl.clearCooldown <= 0) {
+          if (Math.abs(r.totalS - fl.s) < 0.72 && Math.abs(r.lat - fl.lat) < fl.halfWidth) {
+            if (r.hopY > 0.55 && fl.clearCooldown <= 0) {
               fl.clearCooldown = 2.0;
               this.stats.obstaclesCleared++;
               this.addFlow('LOG CLEAR', 0.14, 1.0, player, callbacks);
               callbacks.onLogClear();
-            } else if (r.hopY <= 0.34 && fl.hitCooldown <= 0) {
+            } else if (r.hopY <= 0.55 && fl.hitCooldown <= 0) {
               fl.hitCooldown = 1.6;
-              r.speed *= 0.75;
+              r.speed *= scaleSpeedHit(0.75, CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.hitPenaltyMult);
               r.wobbleTimer = 0.5;
               this.cameraShake = Math.max(this.cameraShake, 0.35);
               callbacks.onLogHit();
@@ -658,8 +685,33 @@ export class DownhillSimulation {
           }
         }
 
+        // Solid Rock Arch & Start/Finish Gantry pillars
+        const archS = track.length * 0.43;
+        if (Math.abs(r.totalS - archS) < 2.2 && Math.abs(r.lat) > 3.55 && r.hopY < 4.0) {
+          r.lat = Math.sign(r.lat) * 3.55;
+          r.latVel = 0;
+          r.speed *= scaleSpeedHit(0.62, CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.hitPenaltyMult);
+          r.wobbleTimer = 0.5;
+          this.cameraShake = Math.max(this.cameraShake, 0.38);
+          callbacks.onRockHit();
+        }
+        for (const gs of [6, track.length - 8]) {
+          if (Math.abs(r.totalS - gs) < 1.2 && Math.abs(r.lat) > 5.2 && r.hopY < 4.5) {
+            r.lat = Math.sign(r.lat) * 5.2;
+            r.latVel = 0;
+            r.speed *= 0.72;
+            r.wobbleTimer = 0.4;
+          }
+        }
+
         for (const rt of track.pineRoots) {
-          if (Math.abs(r.totalS - rt.s) < rt.length * 0.5 && r.hopY <= 0.05 && r.speed > 8 && this.rootShakeCooldown <= 0) {
+          if (
+            Math.abs(r.totalS - rt.s) < rt.length * 0.5 &&
+            Math.abs(r.lat) < this.tmpSample.halfWidth * 0.85 &&
+            r.hopY <= 0.05 &&
+            r.speed > 8 &&
+            this.rootShakeCooldown <= 0
+          ) {
             this.rootShakeCooldown = 0.45;
             this.cameraShake = Math.max(this.cameraShake, 0.16);
             if (Math.abs(r.lean) > 0.18 && r.bikeType !== 'mtb' && r.bikeType !== 'gravel') {
@@ -670,16 +722,17 @@ export class DownhillSimulation {
 
         for (const rk of track.rocks) {
           if (rk.hitCooldown > 0) rk.hitCooldown = Math.max(0, rk.hitCooldown - dt);
-          if (rk.hitCooldown <= 0 && Math.abs(r.totalS - rk.s) < 1.3 && Math.abs(r.lat - rk.lat) < rk.radius + 0.35) {
-            if (r.hopY <= 0.42) {
+          if (rk.hitCooldown <= 0 && Math.hypot(r.totalS - rk.s, r.lat - rk.lat) < rk.radius * 0.95 + 0.28) {
+            if (r.hopY <= 0.56) {
               rk.hitCooldown = 1.6;
-              if (r.speed > 18.5 && r.hopY < 0.35) {
-                r.speed *= 0.38;
+              if (r.speed > 18.5 && r.hopY < 0.48) {
+                r.speed *= scaleSpeedHit(0.38, CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.hitPenaltyMult);
                 r.wobbleTimer = 1.15;
                 this.cameraShake = Math.max(this.cameraShake, 0.65);
                 callbacks.onHardCrash?.();
               } else {
-                r.speed *= r.bikeType === 'mtb' ? 0.86 : 0.75;
+                const baseRockFactor = r.bikeType === 'mtb' ? 0.86 : 0.75;
+                r.speed *= scaleSpeedHit(baseRockFactor, CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.hitPenaltyMult);
                 r.wobbleTimer = 0.55;
                 this.cameraShake = Math.max(this.cameraShake, 0.4);
                 callbacks.onRockHit();
@@ -689,7 +742,11 @@ export class DownhillSimulation {
         }
 
         for (const pg of track.proGates) {
-          if (!pg.cleared && Math.abs(r.totalS - pg.s) < 1.6 && Math.abs(r.lat - pg.lat) <= pg.halfWidth + 0.35 && r.speed > 12) {
+          if (Math.abs(r.totalS - pg.s) < 0.85 && Math.abs(Math.abs(r.lat - pg.lat) - pg.halfWidth) < 0.32 && r.hopY < 2.2) {
+            r.speed *= 0.82;
+            r.wobbleTimer = 0.4;
+          }
+          if (!pg.cleared && Math.abs(r.totalS - pg.s) < 1.6 && Math.abs(r.lat - pg.lat) <= pg.halfWidth - 0.15 && r.speed > 12) {
             pg.cleared = true;
             this.addFlow('PRO LINE', 0.18, 1.2, player, callbacks);
             callbacks.onProLine?.();
@@ -703,9 +760,9 @@ export class DownhillSimulation {
             fr.lat = fr.startLat;
             fr.cooldown = 8.0;
           }
-          if (fr.active && Math.abs(r.totalS - fr.s) < 1.3 && Math.abs(r.lat - fr.lat) < 1.05 && r.hopY <= 0.45) {
+          if (fr.active && Math.hypot(r.totalS - fr.s, r.lat - fr.lat) < 1.05 && r.hopY <= 1.15) {
             fr.active = false;
-            r.speed *= 0.74;
+            r.speed *= scaleSpeedHit(0.74, CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.hitPenaltyMult);
             r.wobbleTimer = 0.55;
             this.cameraShake = Math.max(this.cameraShake, 0.42);
             callbacks.onRockHit();
@@ -713,8 +770,10 @@ export class DownhillSimulation {
         }
 
         for (const w of track.wildlife) {
-          if (w.hitCooldown <= 0 && Math.abs(r.totalS - w.s) < 1.25 && Math.abs(r.lat - w.lat) < 0.85) {
-            if (r.hopY > 0.32) {
+          const halfS = w.kind === 'chicken' ? 0.45 : w.kind === 'dog' ? 0.65 : 0.7;
+          const halfL = w.kind === 'chicken' ? 0.4 : w.kind === 'dog' ? 0.6 : 0.65;
+          if (w.hitCooldown <= 0 && Math.abs(r.totalS - w.s) < halfS && Math.abs(r.lat - w.lat) < halfL) {
+            if (r.hopY > 0.48) {
               if (w.clearCooldown <= 0) {
                 w.clearCooldown = 2.5;
                 this.stats.obstaclesCleared++;
@@ -723,7 +782,7 @@ export class DownhillSimulation {
               }
             } else {
               w.hitCooldown = 2.0;
-              r.speed *= 0.7;
+              r.speed *= scaleSpeedHit(0.7, CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.hitPenaltyMult);
               r.wobbleTimer = 0.5;
               this.cameraShake = Math.max(this.cameraShake, 0.35);
               callbacks.onWildlifeHit(w.kind);
@@ -732,7 +791,7 @@ export class DownhillSimulation {
             w.hitCooldown <= 0 &&
             w.clearCooldown <= 0 &&
             Math.abs(r.totalS - w.s) < 1.4 &&
-            Math.abs(r.lat - w.lat) >= 0.85 &&
+            Math.abs(r.lat - w.lat) >= halfL &&
             Math.abs(r.lat - w.lat) < 2.2 &&
             r.speed > 10
           ) {
@@ -753,9 +812,13 @@ export class DownhillSimulation {
           }
         }
 
-        // Cliff / Boundary soft recovery
+        // Left uphill mountain wall bounce vs Right cliff respawn
         const hw = this.tmpSample.halfWidth;
-        if (Math.abs(r.lat) > hw + 2.4) {
+        if (r.lat < -(hw + 1.1)) {
+          r.lat = -(hw + 1.1);
+          r.latVel = Math.max(0, r.latVel * -0.35);
+          r.speed *= 0.9;
+        } else if (r.lat > hw + 2.4) {
           r.totalS = Math.max(5, r.totalS - 15);
           r.lat = 0;
           r.latVel = 0;
@@ -765,7 +828,7 @@ export class DownhillSimulation {
           r.wobbleTimer = 0.5;
           callbacks.onCliffRespawn();
         } else {
-          r.lat = THREE.MathUtils.clamp(r.lat, -hw - 2.5, hw + 2.5);
+          r.lat = THREE.MathUtils.clamp(r.lat, -(hw + 1.1), hw + 2.5);
         }
       } else {
         // Active Downhill AI Racers
@@ -804,43 +867,34 @@ export class DownhillSimulation {
         r.lean += (steerDir * 0.28 - r.lean) * 8 * dt;
         r.steerAngle += (steerDir * 0.18 - r.steerAngle) * 8 * dt;
 
-        // AI hops ramps & fallen logs
+        // AI hops fallen logs (ramp lip launch is handled seamlessly on ramp exit below)
         if (!r.finished && r.hopY <= 0.02 && r.hopCooldown <= 0 && r.speed > 7) {
-          for (const ramp of track.ramps) {
-            if (Math.abs(r.totalS - ramp.s) < 1.0 && Math.abs(r.lat - ramp.lat) <= ramp.halfWidth) {
-              r.hopVel = ramp.launchVel * 0.9;
-              r.hopY = 0.06;
-              r.boostTimer = Math.max(r.boostTimer, 0.65);
+          for (const fl of track.fallenLogs) {
+            const ds = fl.s - r.totalS;
+            if (ds > 0.5 && ds < 3.5 && Math.abs(r.lat - fl.lat) < fl.halfWidth) {
+              r.hopVel = 6.2;
+              r.hopY = 0.05;
               break;
-            }
-          }
-          if (r.hopY <= 0.02) {
-            for (const fl of track.fallenLogs) {
-              const ds = fl.s - r.totalS;
-              if (ds > 0.5 && ds < 3.5 && Math.abs(r.lat - fl.lat) < fl.halfWidth) {
-                r.hopVel = 6.2;
-                r.hopY = 0.05;
-                break;
-              }
             }
           }
         }
 
         if (!r.finished) {
+          const dhDiff = CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill;
           r.aiPaceTimer = (r.aiPaceTimer ?? 0) - dt;
           if (r.aiPaceTimer <= 0) {
             r.aiPaceTimer = 3.5 + Math.random() * 4.5;
             r.aiPaceTarget = THREE.MathUtils.clamp(
               r.aiBasePace + (Math.random() - 0.5) * 2.2,
-              DOWNHILL_NPC_PACE_MIN,
-              DOWNHILL_NPC_PACE_MAX
+              dhDiff.paceMin,
+              dhDiff.paceMax
             );
           }
           const paceTarget = r.aiPaceTarget ?? r.aiBasePace;
           r.aiBasePace = THREE.MathUtils.clamp(
             r.aiBasePace + (paceTarget - r.aiBasePace) * Math.min(1, 0.7 * dt),
-            DOWNHILL_NPC_PACE_MIN,
-            DOWNHILL_NPC_PACE_MAX
+            dhDiff.paceMin,
+            dhDiff.paceMax
           );
         }
 
@@ -889,6 +943,31 @@ export class DownhillSimulation {
 
       // Advance along trail
       r.totalS = Math.min(track.length + 12, r.totalS + r.speed * dt);
+      const currGroundH = track.getRampHeight(r.totalS, r.lat);
+      if (prevGroundH > 0.04 && currGroundH === 0) {
+        // Preserve altitude cleanly when exiting ramp lip or side (zero teleport drop)
+        r.hopY += prevGroundH;
+        for (const ramp of track.ramps) {
+          if (
+            prevS <= ramp.s + 0.2 &&
+            r.totalS >= ramp.s - 0.5 &&
+            Math.abs(prevLat - ramp.lat) <= ramp.halfWidth &&
+            r.speed > 7.5 &&
+            r.hopVel <= 0.5
+          ) {
+            r.hopVel = Math.max(ramp.launchVel * 0.72, r.speed * 0.28);
+            if (r.isPlayer) {
+              this.playerAirborne = true;
+              this.playerAirtime = 0;
+              this.stats.bunnyhops++;
+              callbacks.onHop();
+            } else {
+              r.boostTimer = Math.max(r.boostTimer, 0.65);
+            }
+            break;
+          }
+        }
+      }
       r.wheelAngle += (r.speed / (r.bikeType === 'seli' ? 0.27 : 0.42)) * dt;
       if (!r.coasting && r.speed > 0.3) {
         const cadenceMult = r.sprinting ? 1.2 : 0.95;
@@ -899,6 +978,26 @@ export class DownhillSimulation {
       if (!r.finished && r.totalS >= track.length) {
         r.finished = true;
         r.finishTime = this.raceTime;
+      }
+    }
+
+    // Smooth bike-to-bike lateral separation (clamped safely away from cliff edges)
+    for (let i = 0; i < racers.length; i++) {
+      for (let j = i + 1; j < racers.length; j++) {
+        const a = racers[i];
+        const b = racers[j];
+        if (Math.abs(a.hopY - b.hopY) > 0.5) continue;
+        const ds = Math.abs(a.totalS - b.totalS);
+        const dLat = a.lat - b.lat;
+        if (ds < 2.2 && Math.abs(dLat) < 0.95) {
+          const push = (0.95 - Math.abs(dLat)) * 0.5;
+          const shift = Math.min(push, 4.2 * dt);
+          const dir = dLat >= 0 ? 1 : -1;
+          const hwA = track.getHalfWidthAt(a.totalS) - 0.55;
+          const hwB = track.getHalfWidthAt(b.totalS) - 0.55;
+          a.lat = THREE.MathUtils.clamp(a.lat + dir * shift, -hwA, hwA);
+          b.lat = THREE.MathUtils.clamp(b.lat - dir * shift, -hwB, hwB);
+        }
       }
     }
 

@@ -220,12 +220,16 @@ export class StreetEvents {
         .addScaledVector(this.tmpSample.right, lat)
         .addScaledVector(this.tmpSample.up, 0.11);
 
+      const yaw = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
+
       const rim = new THREE.Mesh(rimGeo, rimMat);
       rim.position.copy(basePos);
+      rim.rotation.y = yaw;
       rim.scale.set(1.1, 1, 0.85);
 
       const puddle = new THREE.Mesh(puddleGeo, puddleMat);
       puddle.position.copy(basePos).addScaledVector(this.tmpSample.up, 0.01);
+      puddle.rotation.y = yaw;
       puddle.scale.set(1.05, 1, 0.82);
 
       scene.add(rim, puddle);
@@ -322,6 +326,27 @@ export class StreetEvents {
     });
   }
 
+  private prevWrappedS: number | null = null;
+
+  private sweptMinDist(prevS: number, currS: number, targetS: number, len: number): number {
+    let delta = currS - prevS;
+    if (delta < -len * 0.5) delta += len;
+    if (delta > len * 0.5) delta -= len;
+    if (Math.abs(delta) < 0.05) {
+      let ds = Math.abs(currS - targetS);
+      if (ds > len * 0.5) ds = len - ds;
+      return ds;
+    }
+    let rel = targetS - prevS;
+    if (rel < -len * 0.5) rel += len;
+    if (rel > len * 0.5) rel -= len;
+    const t = THREE.MathUtils.clamp(rel / delta, 0, 1);
+    const closest = ((prevS + delta * t) % len + len) % len;
+    let ds = Math.abs(closest - targetS);
+    if (ds > len * 0.5) ds = len - ds;
+    return ds;
+  }
+
   update(
     dt: number,
     player: RacerState,
@@ -333,6 +358,8 @@ export class StreetEvents {
     cullDist = 120
   ): void {
     const wrappedS = ((player.totalS % track.length) + track.length) % track.length;
+    const prevS = this.prevWrappedS ?? wrappedS;
+    this.prevWrappedS = wrappedS;
 
     // 1. Update Photographers (CFD / Fotoyu)
     for (const ph of this.photographers) {
@@ -384,15 +411,14 @@ export class StreetEvents {
       );
 
       if (activeRace && !player.finished && player.shortcutId < 0) {
-        let ds = Math.abs(wrappedS - c.s);
-        if (ds > track.length * 0.5) ds = track.length - ds;
+        const ds = this.sweptMinDist(prevS, wrappedS, c.s, track.length);
         const dist = Math.hypot(ds, player.lat - c.lat);
         if (dist < 14) {
           callbacks.onCatNearby?.(Math.max(0.35, 1 - dist / 14));
         }
-        if (c.cooldown <= 0 && ds < 1.55 && Math.abs(player.lat - c.lat) < 1.25) {
+        if (c.cooldown <= 0 && ds < 0.65 && Math.abs(player.lat - c.lat) < 0.58) {
           c.cooldown = 4.0;
-          if (player.hopY > 0.25) {
+          if (player.hopY > 0.48) {
             player.stamina = Math.min(1, player.stamina + 0.18);
             player.boostTimer = Math.max(player.boostTimer, 0.7);
             callbacks.onCatClear();
@@ -410,9 +436,9 @@ export class StreetEvents {
     for (const p of this.potholes) {
       if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
       if (activeRace && !player.finished && player.shortcutId < 0 && p.cooldown <= 0) {
-        let ds = Math.abs(wrappedS - p.s);
-        if (ds > track.length * 0.5) ds = track.length - ds;
-        if (ds < 1.35 && Math.abs(player.lat - p.lat) < 1.25) {
+        const ds = this.sweptMinDist(prevS, wrappedS, p.s, track.length);
+        const dLat = player.lat - p.lat;
+        if ((ds / 1.18) * (ds / 1.18) + (dLat / 1.02) * (dLat / 1.02) < 1.0) {
           p.cooldown = 3.0;
           if (player.hopY > 0.20) {
             player.stamina = Math.min(1, player.stamina + 0.15);

@@ -166,8 +166,15 @@ import {
   unlockOrSelectLivery,
 } from './core/progression';
 import {
+  CAREER_DIFFICULTIES,
+  getDifficultyCoinMult,
+  loadCareerDifficulty,
+  saveCareerDifficulty,
+} from './core/difficulty';
+import {
   BikeLiveryId,
   BikeType,
+  CareerDifficulty,
   CameraMode,
   CoastalSample,
   CyclistId,
@@ -448,10 +455,11 @@ function main(): void {
   };
   syncCoinsUI();
 
-  const awardCoins = (baseCoins: number): number => {
+  const awardCoins = (baseCoins: number, applyCareerDiff = false): number => {
     if (baseCoins <= 0) return 0;
     const mult = getActiveCoinMultiplier();
-    const total = Math.max(1, Math.round(baseCoins * mult));
+    const diffMult = applyCareerDiff ? getDifficultyCoinMult(selectedDifficulty) : 1.0;
+    const total = Math.max(1, Math.round(baseCoins * mult * diffMult));
     addGowesCoins(total);
     syncCoinsUI();
     audio.playCoinEarned();
@@ -513,7 +521,9 @@ function main(): void {
   let selectedBike: BikeType = getSelectedBike();
   let selectedCyclist: CyclistId = getSelectedCyclist();
   let gameMode: GameMode = 'race';
-  let racers = createInitialRacers(selectedBike, selectedCyclist);
+  let selectedDifficulty: CareerDifficulty = loadCareerDifficulty();
+  hud.setDifficulty(selectedDifficulty);
+  let racers = createInitialRacers(selectedBike, selectedCyclist, selectedDifficulty);
   const cyclistMeshes = racers.map((r) => new CyclistMesh(raceWorldGroup, r));
   let player = racers.find((r) => r.isPlayer)!;
   cyclistMeshes[player.id]?.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
@@ -2123,6 +2133,7 @@ function main(): void {
     syncBikeCarouselUI(0);
     syncCyclistCarouselUI(0);
     syncCareerModeTabsUI(0);
+    syncDifficultyCarouselUI(0);
     syncLiveryUI();
     syncHelmetUI();
     hud.setKoplingNotice(gameMode === 'kopling', isBikeUnlocked('kopling'));
@@ -2161,6 +2172,13 @@ function main(): void {
   const careerModeCounterEl = document.getElementById('career-mode-counter');
   const careerModeDotsEl = document.getElementById('career-mode-dots');
   let careerModeDotBtns: HTMLButtonElement[] = [];
+
+  const careerDiffSlideEl = document.getElementById('career-diff-slide');
+  const careerDiffNameEl = document.getElementById('career-diff-name');
+  const careerDiffTagEl = document.getElementById('career-diff-tag');
+  const careerDiffCounterEl = document.getElementById('career-diff-counter');
+  const careerDiffDotsEl = document.getElementById('career-diff-dots');
+  let careerDiffDotBtns: HTMLButtonElement[] = [];
 
   const MODE_PREP_CONFIG: Record<
     GameMode | 'shop_garage',
@@ -2345,6 +2363,45 @@ function main(): void {
     }
     careerModeDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
     triggerSlideAnim(careerModeSlideEl, dir);
+  };
+
+  const syncDifficultyCarouselUI = (dir: -1 | 0 | 1 = 0): void => {
+    const idx = Math.max(0, CAREER_DIFFICULTIES.indexOf(selectedDifficulty));
+    const diff = CAREER_DIFFICULTIES[idx];
+    if (careerDiffNameEl) {
+      careerDiffNameEl.textContent =
+        diff === 'easy' ? t('diff_easy') : diff === 'high' ? t('diff_high') : t('diff_medium');
+    }
+    if (careerDiffTagEl) {
+      careerDiffTagEl.textContent =
+        diff === 'easy'
+          ? t('diff_tag_easy')
+          : diff === 'high'
+            ? t('diff_tag_high')
+            : t('diff_tag_medium');
+    }
+    if (careerDiffCounterEl) {
+      careerDiffCounterEl.textContent = `${idx + 1} / ${CAREER_DIFFICULTIES.length}`;
+    }
+    if (careerDiffSlideEl) {
+      careerDiffSlideEl.classList.remove('is-easy', 'is-medium', 'is-high');
+      careerDiffSlideEl.classList.add(`is-${diff}`);
+    }
+    if (careerDiffDotBtns.length !== CAREER_DIFFICULTIES.length) {
+      careerDiffDotBtns = renderCarouselDots(careerDiffDotsEl, CAREER_DIFFICULTIES.length, (i) => {
+        const cur = Math.max(0, CAREER_DIFFICULTIES.indexOf(selectedDifficulty));
+        selectDifficulty(CAREER_DIFFICULTIES[i], i >= cur ? 1 : -1);
+      });
+    }
+    careerDiffDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
+    triggerSlideAnim(careerDiffSlideEl, dir);
+  };
+
+  const selectDifficulty = (diff: CareerDifficulty, dir: -1 | 0 | 1 = 0): void => {
+    selectedDifficulty = diff;
+    saveCareerDifficulty(diff);
+    hud.setDifficulty(diff);
+    syncDifficultyCarouselUI(dir);
   };
 
   const returnToMainMenu = (): void => {
@@ -2639,7 +2696,7 @@ function main(): void {
         if (freeRoamSim.activeClubRace) {
           freeRoamSim.cancelClubRace(freeRoamWorld, freeRoamCallbacks);
         }
-        btw.reset();
+        btw.reset(selectedDifficulty);
         const sp = btw.getSpawnPose();
         freeRoamSim.courierMode = true;
         freeRoamSim.reset(selectedBike, freeRoamWorld);
@@ -2690,7 +2747,7 @@ function main(): void {
         hud.initFreeRoamMinimap(freeRoamWorld);
         hud.setMode('kopling');
         kopling.setVisible(true);
-        kopling.reset();
+        kopling.reset(selectedDifficulty);
       }
       audio.stopFinish();
       audio.stopCountdown();
@@ -2722,7 +2779,7 @@ function main(): void {
         hud.initFreeRoamMinimap(freeRoamWorld);
         hud.setMode('courier');
         courier.setVisible(true);
-        courier.reset(freeRoamSim.x, freeRoamSim.z);
+        courier.reset(freeRoamSim.x, freeRoamSim.z, selectedDifficulty);
       }
       audio.stopFinish();
       audio.stopCountdown();
@@ -2752,10 +2809,10 @@ function main(): void {
     if (gameMode === 'coastal_gravel') {
       ensureCoastalWorld();
       if (coastalSim && coastalTrack && coastalWorld && coastalPlayer) {
-        coastalRacers = createCoastalRacers(selectedBike, selectedCyclist);
+        coastalRacers = createCoastalRacers(selectedBike, selectedCyclist, selectedDifficulty);
         coastalPlayer = coastalRacers.find((r) => r.isPlayer)!;
         coastalSim.setTotalLaps(selectedRaceLaps === 3 ? 3 : 2);
-        coastalSim.reset(coastalRacers, selectedBike);
+        coastalSim.reset(coastalRacers, selectedBike, selectedDifficulty);
         coastalWorld.reset();
         if (coastalGarageWalkerMesh) coastalGarageWalkerMesh.root.visible = false;
         coastalMeshes.forEach((m, i) => {
@@ -2783,9 +2840,9 @@ function main(): void {
     if (gameMode === 'downhill') {
       ensureDownhillWorld();
       if (downhillSim && downhillTrack && downhillWorld && downhillPlayer) {
-        downhillRacers = createDownhillRacers(selectedBike, selectedCyclist);
+        downhillRacers = createDownhillRacers(selectedBike, selectedCyclist, selectedDifficulty);
         downhillPlayer = downhillRacers.find((r) => r.isPlayer)!;
-        downhillSim.reset(selectedBike, save.downhillBestSplits ?? []);
+        downhillSim.reset(selectedBike, save.downhillBestSplits ?? [], selectedDifficulty);
         downhillWorld.reset();
         dhGhostRec.reset();
         syncDownhillGhost();
@@ -2813,10 +2870,10 @@ function main(): void {
       return;
     }
 
-    racers = createInitialRacers(selectedBike, selectedCyclist);
+    racers = createInitialRacers(selectedBike, selectedCyclist, selectedDifficulty);
     player = racers.find((r) => r.isPlayer)!;
     sim.setTotalLaps(selectedRaceLaps);
-    sim.reset(selectedBike);
+    sim.reset(selectedBike, selectedDifficulty);
     raceGhostRec.reset();
     cityLife.reset();
     anomaly.reset();
@@ -2869,7 +2926,7 @@ function main(): void {
     if (gameMode === 'bike_to_work') {
       const btw = ensureBikeToWorkMode();
       if (freeRoamSim && freeRoamWorld && freeRoamPlayerMesh && btw) {
-        btw.reset();
+        btw.reset(selectedDifficulty);
         const sp = btw.getSpawnPose();
         freeRoamSim.courierMode = true;
         freeRoamSim.reset(selectedBike, freeRoamWorld);
@@ -2913,7 +2970,7 @@ function main(): void {
         hud.initFreeRoamMinimap(freeRoamWorld);
         hud.setMode('kopling');
         kopling.setVisible(true);
-        kopling.reset();
+        kopling.reset(selectedDifficulty);
       }
       phase = 'countdown';
       countdownTimer = 3.2;
@@ -2938,7 +2995,7 @@ function main(): void {
         hud.initFreeRoamMinimap(freeRoamWorld);
         hud.setMode('courier');
         courier.setVisible(true);
-        courier.reset(freeRoamSim.x, freeRoamSim.z);
+        courier.reset(freeRoamSim.x, freeRoamSim.z, selectedDifficulty);
       }
       phase = 'countdown';
       countdownTimer = 3.2;
@@ -2972,10 +3029,10 @@ function main(): void {
     if (gameMode === 'coastal_gravel') {
       ensureCoastalWorld();
       if (coastalSim && coastalTrack && coastalWorld) {
-        coastalRacers = createCoastalRacers(selectedBike, selectedCyclist);
+        coastalRacers = createCoastalRacers(selectedBike, selectedCyclist, selectedDifficulty);
         coastalPlayer = coastalRacers.find((r) => r.isPlayer)!;
         coastalSim.setTotalLaps(selectedRaceLaps === 3 ? 3 : 2);
-        coastalSim.reset(coastalRacers, selectedBike);
+        coastalSim.reset(coastalRacers, selectedBike, selectedDifficulty);
         coastalWorld.reset();
         if (coastalGarageWalkerMesh) coastalGarageWalkerMesh.root.visible = false;
         coastalMeshes.forEach((m, i) => {
@@ -3000,9 +3057,9 @@ function main(): void {
     if (gameMode === 'downhill') {
       ensureDownhillWorld();
       if (downhillSim && downhillTrack && downhillWorld) {
-        downhillRacers = createDownhillRacers(selectedBike, selectedCyclist);
+        downhillRacers = createDownhillRacers(selectedBike, selectedCyclist, selectedDifficulty);
         downhillPlayer = downhillRacers.find((r) => r.isPlayer)!;
-        downhillSim.reset(selectedBike, save.downhillBestSplits ?? []);
+        downhillSim.reset(selectedBike, save.downhillBestSplits ?? [], selectedDifficulty);
         downhillWorld.reset();
         dhGhostRec.reset();
         syncDownhillGhost();
@@ -3027,7 +3084,7 @@ function main(): void {
       return;
     }
 
-    racers = createInitialRacers(selectedBike, selectedCyclist);
+    racers = createInitialRacers(selectedBike, selectedCyclist, selectedDifficulty);
     player = racers.find((r) => r.isPlayer)!;
     raceGarageWalkerMesh.root.visible = false;
     cyclistMeshes.forEach((m, i) => {
@@ -3041,7 +3098,7 @@ function main(): void {
       }
     });
     sim.setTotalLaps(selectedRaceLaps);
-    sim.reset(selectedBike);
+    sim.reset(selectedBike, selectedDifficulty);
     raceGhostRec.reset();
     cityLife.reset();
     anomaly.reset();
@@ -4364,6 +4421,7 @@ function main(): void {
     syncBikeCarouselUI(0);
     syncCyclistCarouselUI(0);
     syncCareerModeTabsUI(0);
+    syncDifficultyCarouselUI(0);
     syncQualityCarouselUI(0);
     syncLangCarouselUI(0);
     syncLiveryUI();
@@ -4431,6 +4489,15 @@ function main(): void {
   document.getElementById('career-mode-prev-btn')?.addEventListener('click', () => stepCareerMode(-1));
   document.getElementById('career-mode-next-btn')?.addEventListener('click', () => stepCareerMode(1));
   bindCarouselSwipe(careerModeSlideEl, (delta) => stepCareerMode(delta));
+
+  const stepDifficulty = (delta: -1 | 1): void => {
+    const cur = Math.max(0, CAREER_DIFFICULTIES.indexOf(selectedDifficulty));
+    const next = (cur + delta + CAREER_DIFFICULTIES.length) % CAREER_DIFFICULTIES.length;
+    selectDifficulty(CAREER_DIFFICULTIES[next], delta);
+  };
+  document.getElementById('career-diff-prev-btn')?.addEventListener('click', () => stepDifficulty(-1));
+  document.getElementById('career-diff-next-btn')?.addEventListener('click', () => stepDifficulty(1));
+  bindCarouselSwipe(careerDiffSlideEl, (delta) => stepDifficulty(delta));
 
   document.getElementById('garage-open-shop-btn')?.addEventListener('click', () => {
     prepareAndSwitchMode('shop_garage', () => openShopGarage('garage'));
@@ -4740,7 +4807,7 @@ function main(): void {
       if (rank <= 3) audio.playCheer(0.6);
       raceGhostRec.saveIfBest('tibatiba_ghost_race_v1', finishTime, selectedBike);
       const basePodiumCoins = rank === 1 ? 180 : rank === 2 ? 120 : rank === 3 ? 80 : 40;
-      const coinsAwarded = awardCoins(basePodiumCoins);
+      const coinsAwarded = awardCoins(basePodiumCoins, true);
       if (rank <= 3) {
         track.sampleRacerPose(player, sampleTmp);
         const partyPos = sampleTmp.pos
@@ -4765,6 +4832,7 @@ function main(): void {
       void recordMatchAndLeaderboard({
         mode: 'race',
         bike: selectedBike,
+        difficulty: selectedDifficulty,
         rank,
         laps: sim.totalLaps,
         finishTime,
@@ -4896,7 +4964,7 @@ function main(): void {
       releaseDesktopPointerLock();
       audio.updateRace(0, false, false, false, false, 0.016);
       audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
-      const coinsEarned = awardCoins(courierSim.getCoinsReward());
+      const coinsEarned = awardCoins(courierSim.getCoinsReward(), true);
       const isNewPb = !save.courierBestScore || courierSim.score > save.courierBestScore;
       if (isNewPb) save.courierBestScore = courierSim.score;
       if (!save.courierBestDeliveries || courierSim.deliveries > save.courierBestDeliveries) {
@@ -4911,6 +4979,7 @@ function main(): void {
       void recordMatchAndLeaderboard({
         mode: 'courier',
         bike: freeRoamSim.player.bikeType,
+        difficulty: selectedDifficulty,
         rank: null,
         laps: null,
         finishTime: null,
@@ -4961,7 +5030,7 @@ function main(): void {
       audio.updateRace(0, false, false, false, false, 0.016);
       audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
       const reward = bikeToWorkSim.getCoinsReward();
-      const btwCoins = awardCoins(reward.total);
+      const btwCoins = awardCoins(reward.total, true);
       const isNewPb =
         bikeToWorkSim.arrived &&
         (!save.btwBestTime || bikeToWorkSim.clockMinutes < save.btwBestTime);
@@ -4976,6 +5045,7 @@ function main(): void {
       void recordMatchAndLeaderboard({
         mode: 'bike_to_work',
         bike: freeRoamSim.player.bikeType,
+        difficulty: selectedDifficulty,
         rank: null,
         laps: null,
         finishTime: null,
@@ -5021,7 +5091,7 @@ function main(): void {
       audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
       const ownsKopling = isBikeUnlocked('kopling');
       const reward = koplingSim.getCoinsReward(ownsKopling);
-      const koplingCoins = awardCoins(reward.total);
+      const koplingCoins = awardCoins(reward.total, true);
       const isNewPb = !save.koplingBestRevenue || koplingSim.revenue > save.koplingBestRevenue;
       if (isNewPb) save.koplingBestRevenue = koplingSim.revenue;
       if (!save.koplingBestCups || koplingSim.cupsSold > save.koplingBestCups) {
@@ -5036,6 +5106,7 @@ function main(): void {
       void recordMatchAndLeaderboard({
         mode: 'kopling',
         bike: 'kopling',
+        difficulty: selectedDifficulty,
         rank: null,
         laps: null,
         finishTime: null,
@@ -5478,7 +5549,7 @@ function main(): void {
       releaseDesktopPointerLock();
       const baseCoins = playerRank === 1 ? 150 : playerRank === 2 ? 110 : playerRank === 3 ? 85 : 50;
       const isNewPb = save.gravelBestTime == null || finishTime < save.gravelBestTime;
-      const coinsEarned = awardCoins(baseCoins + (isNewPb ? 20 : 0));
+      const coinsEarned = awardCoins(baseCoins + (isNewPb ? 20 : 0), true);
       if (isNewPb) save.gravelBestTime = finishTime;
       if (save.gravelBestRank == null || playerRank < save.gravelBestRank) save.gravelBestRank = playerRank;
       if (playerRank === 1) save.gravelWins = (save.gravelWins ?? 0) + 1;
@@ -5487,6 +5558,7 @@ function main(): void {
       void recordMatchAndLeaderboard({
         mode: 'coastal_gravel',
         bike: selectedBike,
+        difficulty: selectedDifficulty,
         rank: playerRank,
         laps: 2,
         finishTime,
@@ -5609,7 +5681,7 @@ function main(): void {
       audio.playFinish(playerRank <= 3);
       if (playerRank <= 3) audio.playCheer(0.6);
       dhGhostRec.saveIfBest('tibatiba_ghost_downhill_v1', finishTime, selectedBike);
-      const dhCoins = awardCoins(medal === 'gold' ? 220 : medal === 'silver' ? 140 : medal === 'bronze' ? 90 : 50);
+      const dhCoins = awardCoins(medal === 'gold' ? 220 : medal === 'silver' ? 140 : medal === 'bronze' ? 90 : 50, true);
       const isNewPb = !save.downhillBestTime || finishTime < save.downhillBestTime;
       if (isNewPb) {
         save.downhillBestTime = finishTime;
@@ -5621,6 +5693,7 @@ function main(): void {
       void recordMatchAndLeaderboard({
         mode: 'downhill',
         bike: selectedBike,
+        difficulty: selectedDifficulty,
         rank: playerRank,
         laps: 1,
         finishTime,
@@ -5864,7 +5937,8 @@ function main(): void {
             freeRoamSim.player.bikeType,
             dt,
             elapsed,
-            courierCallbacks
+            courierCallbacks,
+            freeRoamSim.player.hopY
           );
         } else if (gameMode === 'bike_to_work' && bikeToWorkSim) {
           const res = bikeToWorkSim.step(
@@ -5884,7 +5958,7 @@ function main(): void {
             freeRoamSim.player.stamina = Math.min(1, freeRoamSim.player.stamina + res.staminaBoost);
           }
         } else if (gameMode === 'kopling' && koplingSim) {
-          koplingSim.step(
+          const kCol = koplingSim.step(
             freeRoamSim.x,
             freeRoamSim.z,
             Math.abs(freeRoamSim.player.speed),
@@ -5893,8 +5967,18 @@ function main(): void {
             freeRoamWorld,
             dt,
             elapsed,
-            koplingCallbacks
+            koplingCallbacks,
+            freeRoamSim.player.hopY
           );
+          if (kCol.pushX !== 0 || kCol.pushZ !== 0) {
+            freeRoamSim.x += kCol.pushX;
+            freeRoamSim.z += kCol.pushZ;
+            if (kCol.bumped) {
+              freeRoamSim.player.speed *= 0.55;
+              freeRoamSim.player.wobbleTimer = 0.45;
+              audio.playHazardBump();
+            }
+          }
         }
         tickCooldownMap(roamBellCooldowns, dt);
         for (const w of freeRoamWorld.wildlife) {
@@ -6500,10 +6584,16 @@ function main(): void {
         coastalTrack.sampleAt(r.totalS, coastalSampleTmp);
         coastalPosTmp.copy(coastalSampleTmp.pos).addScaledVector(coastalSampleTmp.right, r.lat);
         coastalPosTmp.y += Math.sin(coastalSampleTmp.bankAngle) * r.lat * 0.45 + 0.04;
-        if (coastalTrack.getSurfaceAt(r.totalS, r.lat) === 'wood_pier' &&
-            coastalTrack.wrapS(r.totalS) >= coastalTrack.woodBridge.sStart &&
-            coastalTrack.wrapS(r.totalS) <= coastalTrack.woodBridge.sEnd) {
-          coastalPosTmp.y += 0.41;
+        const wsCoastal = coastalTrack.wrapS(r.totalS);
+        const wb = coastalTrack.woodBridge;
+        if (coastalTrack.getSurfaceAt(r.totalS, r.lat) === 'wood_pier') {
+          if (wsCoastal >= wb.sStart && wsCoastal <= wb.sEnd) {
+            coastalPosTmp.y += 0.44;
+          } else if (wsCoastal >= wb.sStart - 4.5 && wsCoastal < wb.sStart) {
+            coastalPosTmp.y += ((wsCoastal - (wb.sStart - 4.5)) / 4.5) * 0.44;
+          } else if (wsCoastal > wb.sEnd && wsCoastal <= wb.sEnd + 4.5) {
+            coastalPosTmp.y += ((wb.sEnd + 4.5 - wsCoastal) / 4.5) * 0.44;
+          }
         }
         if (phase === 'garage' && r.isPlayer) {
           m.setRiderVisible(false);

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { ALL_CYCLIST_IDS } from '../../assets/polyMollyAssets';
 import { t } from '../../core/i18n';
+import { wrapTrackAbsDist } from '../../core/collision';
+import { CAREER_DIFFICULTY_CONFIG, scaleSpeedHit } from '../../core/difficulty';
 import { CityLife } from '../../systems/traffic';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
-import { BikeType, CyclistId, DistrictInfo, RacerState, RaceStats, TrackSample } from '../../core/types';
+import { BikeType, CareerDifficulty, CyclistId, DistrictInfo, RacerState, RaceStats, TrackSample } from '../../core/types';
 
 export const TOTAL_LAPS = 2;
 
@@ -46,8 +48,6 @@ export interface RaceCallbacks {
 // Medium difficulty randomized NPC base pace range: 14.80 - 17.80 m/s (53.3 - 64.1 km/h)
 export const NPC_PACE_MIN = 14.8;
 export const NPC_PACE_MAX = 17.8;
-const NPC_SKILL_MIN = 0.70;
-const NPC_SKILL_MAX = 0.95;
 
 const NPC_ROSTER: Array<{
   name: string;
@@ -67,14 +67,15 @@ const NPC_ROSTER: Array<{
 
 export function createInitialRacers(
   playerBike: BikeType = 'roadbike',
-  playerCyclist: CyclistId = 'cyclist-1'
+  playerCyclist: CyclistId = 'cyclist-1',
+  difficulty: CareerDifficulty = 'medium'
 ): RacerState[] {
   const racers: RacerState[] = [];
-  // Stratified random paces across [NPC_PACE_MIN, NPC_PACE_MAX] shuffled per race
+  const diffCfg = CAREER_DIFFICULTY_CONFIG[difficulty].race;
   const npcCount = NPC_ROSTER.length;
-  const paceStep = (NPC_PACE_MAX - NPC_PACE_MIN) / npcCount;
+  const paceStep = (diffCfg.paceMax - diffCfg.paceMin) / npcCount;
   const shuffledPaces = Array.from({ length: npcCount }, (_, i) => {
-    const lo = NPC_PACE_MIN + i * paceStep;
+    const lo = diffCfg.paceMin + i * paceStep;
     return lo + Math.random() * paceStep;
   });
   for (let i = shuffledPaces.length - 1; i > 0; i--) {
@@ -150,11 +151,11 @@ export function createInitialRacers(
       const npc = NPC_ROSTER[slot.npcIdx];
       const npcCyclist = ALL_CYCLIST_IDS[(slot.npcIdx + 1) % ALL_CYCLIST_IDS.length];
       const initialPace = shuffledPaces[slot.npcIdx];
-      const paceNorm = (initialPace - NPC_PACE_MIN) / (NPC_PACE_MAX - NPC_PACE_MIN);
+      const paceNorm = (initialPace - diffCfg.paceMin) / (diffCfg.paceMax - diffCfg.paceMin);
       const initialSkill = THREE.MathUtils.clamp(
-        THREE.MathUtils.lerp(NPC_SKILL_MIN, NPC_SKILL_MAX, paceNorm) + (Math.random() - 0.5) * 0.06,
-        NPC_SKILL_MIN,
-        NPC_SKILL_MAX
+        THREE.MathUtils.lerp(diffCfg.skillMin, diffCfg.skillMax, paceNorm) + (Math.random() - 0.5) * 0.06,
+        diffCfg.skillMin,
+        diffCfg.skillMax
       );
       racers.push({
         id: idx,
@@ -216,6 +217,7 @@ export class RaceSimulation {
   raceTime = 0;
   totalLaps = TOTAL_LAPS;
   secretTurbo = false;
+  private difficulty: CareerDifficulty = 'medium';
   readonly stats: RaceStats = {
     distanceKm: 0,
     avgSpeedKmh: 0,
@@ -246,9 +248,11 @@ export class RaceSimulation {
     this.totalLaps = laps === 3 || laps === 5 ? laps : 2;
   }
 
-  reset(playerBike: BikeType = 'roadbike'): void {
+  reset(playerBike: BikeType = 'roadbike', difficulty: CareerDifficulty = 'medium'): void {
+    this.difficulty = difficulty;
     this.raceTime = 0;
     this.secretTurbo = false;
+    this.stats.difficulty = difficulty;
     this.lastPlayerRank = 6;
     this.lastPlayerLap = 1;
     this.lastDistrictId = 0;
@@ -314,6 +318,9 @@ export class RaceSimulation {
     }
     for (const ws of track.waterStations) {
       if (ws.cooldown > 0) ws.cooldown = Math.max(0, ws.cooldown - dt);
+    }
+    for (const ob of track.sidewalkObstacles) {
+      if (ob.cooldown > 0) ob.cooldown = Math.max(0, ob.cooldown - dt);
     }
 
     for (const r of racers) {
@@ -431,8 +438,9 @@ export class RaceSimulation {
         if (this.secretTurbo) {
           r.stamina = 1.0;
         } else if (wantsSprint) {
+          const diffDrain = CAREER_DIFFICULTY_CONFIG[this.difficulty].race.staminaDrainMult;
           const climbDrain = 1 + THREE.MathUtils.clamp(this.tmpSample.slope, 0, 0.15) * 2.0;
-          r.stamina = Math.max(0, r.stamina - 0.27 * climbDrain * dt);
+          r.stamina = Math.max(0, r.stamina - 0.27 * climbDrain * diffDrain * dt);
         } else {
           const regen = r.drafting
             ? 0.35
@@ -461,10 +469,10 @@ export class RaceSimulation {
           roadbike: { top: 29.6, powerMult: 1.0, cdaMult: 0.94, steerMult: 1.0, rollShortcut: 0.56, rollSidewalk: 0.64, climbMult: 3.1 },
           fixie: { top: 28.2, powerMult: 1.13, cdaMult: 1.0, steerMult: 1.08, rollShortcut: 0.44, rollSidewalk: 0.5, climbMult: 4.0 },
           seli: { top: 27.6, powerMult: 1.07, cdaMult: 1.03, steerMult: 1.24, rollShortcut: 0.44, rollSidewalk: 0.5, climbMult: 3.5 },
-          gravel: { top: 28.6, powerMult: 1.09, cdaMult: 0.99, steerMult: 1.12, rollShortcut: 0.34, rollSidewalk: 0.35, climbMult: 3.3 },
-          mtb: { top: 28.3, powerMult: 1.11, cdaMult: 1.04, steerMult: 1.18, rollShortcut: 0.31, rollSidewalk: 0.31, climbMult: 3.2 },
-          commuter: { top: 27.8, powerMult: 1.06, cdaMult: 1.02, steerMult: 1.10, rollShortcut: 0.39, rollSidewalk: 0.42, climbMult: 3.15 },
-          kopling: { top: 25.4, powerMult: 1.02, cdaMult: 1.08, steerMult: 1.08, rollShortcut: 0.44, rollSidewalk: 0.48, climbMult: 3.6 },
+          gravel: { top: 28.6, powerMult: 1.09, cdaMult: 0.99, steerMult: 1.12, rollShortcut: 0.34, rollSidewalk: 0.46, climbMult: 3.3 },
+          mtb: { top: 28.3, powerMult: 1.11, cdaMult: 1.04, steerMult: 1.18, rollShortcut: 0.31, rollSidewalk: 0.44, climbMult: 3.2 },
+          commuter: { top: 27.8, powerMult: 1.06, cdaMult: 1.02, steerMult: 1.10, rollShortcut: 0.39, rollSidewalk: 0.48, climbMult: 3.15 },
+          kopling: { top: 25.4, powerMult: 1.02, cdaMult: 1.08, steerMult: 1.08, rollShortcut: 0.44, rollSidewalk: 0.52, climbMult: 3.6 },
         };
         const prof = RACE_PROFILES[r.bikeType];
         const baseTopSpeed = prof.top;
@@ -584,23 +592,34 @@ export class RaceSimulation {
           const prevLat = r.lat;
           r.lat += r.latVel * dt;
 
-          const streetLevel = this.tmpSample.pos.y < 1.35;
+          const streetLevel = this.tmpSample.pos.y < 1.5;
           const sidewalkMax = ROAD_HALF_WIDTH + 3.15;
 
           if (!streetLevel) {
             // Flyover guardrails keep rider safely on the bridge deck
-            const flyMax = ROAD_HALF_WIDTH - 1.0;
+            const flyMax = ROAD_HALF_WIDTH - 0.55;
+            if (Math.abs(prevLat) > flyMax + 0.35 && r.isPlayer && !r.finished) {
+              r.speed = Math.max(
+                4.0,
+                r.speed * scaleSpeedHit(0.62, CAREER_DIFFICULTY_CONFIG[this.difficulty].race.hazardPenaltyMult)
+              );
+              r.wobbleTimer = 0.45;
+              callbacks.onHazardHit();
+            }
             if (r.lat > flyMax) {
               r.lat = flyMax;
               r.latVel = Math.min(0, r.latVel);
+              r.speed *= 0.992;
             } else if (r.lat < -flyMax) {
               r.lat = -flyMax;
               r.latVel = Math.max(0, r.latVel);
+              r.speed *= 0.992;
             }
             r.surfaceY += (0 - r.surfaceY) * Math.min(1, 14 * dt);
           } else {
-            // Street-level: Bunnyhop over curb onto trotoar!
-            if (Math.abs(prevLat) <= curbLat && Math.abs(r.lat) > curbLat) {
+            // Street-level: Bunnyhop over curb onto trotoar (skip curb wall on shortcut mouths)!
+            const onScMouth = track.isOnShortcutMouth(wrappedS);
+            if (!onScMouth && Math.abs(prevLat) <= curbLat && Math.abs(r.lat) > curbLat) {
               if (r.hopY >= 0.14) {
                 callbacks.onSidewalkHop();
               } else {
@@ -609,21 +628,21 @@ export class RaceSimulation {
                 r.speed *= 0.992;
               }
             }
-            if (Math.abs(r.lat) > sidewalkMax) {
+            if (!onScMouth && Math.abs(r.lat) > sidewalkMax) {
               r.lat = Math.sign(r.lat) * sidewalkMax;
               r.latVel = 0;
               r.speed *= 0.992;
             }
-            const targetSurfY = Math.abs(r.lat) > curbLat ? 0.22 : 0;
+            const targetSurfY = !onScMouth && Math.abs(r.lat) > curbLat ? 0.22 : 0;
             r.surfaceY += (targetSurfY - r.surfaceY) * Math.min(1, 14 * dt);
 
             // Check Jalan Tikus shortcut entry on right side
-            if (r.lat >= ROAD_HALF_WIDTH - 2.2 && r.speed > 4.0) {
+            if (r.lat >= ROAD_HALF_WIDTH - 1.3 && r.speed > 4.0) {
               for (const sc of track.shortcuts) {
                 let dEntry = wrappedS - sc.entryS;
                 if (dEntry > track.length * 0.5) dEntry -= track.length;
                 if (dEntry < -track.length * 0.5) dEntry += track.length;
-                if (dEntry >= -3.5 && dEntry <= 7.5) {
+                if (dEntry >= -1.2 && dEntry <= 4.5 && (input.steer >= -0.05 || dEntry >= 0)) {
                   r.shortcutId = sc.id;
                   r.shortcutS = Math.max(0, dEntry);
                   r.shortcutLat = 0;
@@ -755,11 +774,11 @@ export class RaceSimulation {
           !r.finished &&
           r.shortcutId < 0 &&
           r.aiSkill > 0.7 &&
-          r.lat > 1.0 &&
+          r.lat > 5.0 &&
           r.speed > 9
         ) {
           for (const sc of track.shortcuts) {
-            if (Math.abs(wrappedS - sc.entryS) < 4.5 && (r.id + Math.floor(r.totalS / track.length)) % 2 === 0) {
+            if (wrapTrackAbsDist(wrappedS, sc.entryS, track.length) < 4.5 && (r.id + Math.floor(r.totalS / track.length)) % 2 === 0) {
               r.shortcutId = sc.id;
               r.shortcutS = 0;
               r.shortcutLat = 0;
@@ -837,20 +856,21 @@ export class RaceSimulation {
         }
 
         if (!r.finished) {
+          const raceDiff = CAREER_DIFFICULTY_CONFIG[this.difficulty].race;
           r.aiPaceTimer = (r.aiPaceTimer ?? 0) - dt;
           if (r.aiPaceTimer <= 0) {
             r.aiPaceTimer = 4.5 + Math.random() * 5.5;
             r.aiPaceTarget = THREE.MathUtils.clamp(
               r.aiBasePace + (Math.random() - 0.5) * 2.2,
-              NPC_PACE_MIN,
-              NPC_PACE_MAX
+              raceDiff.paceMin,
+              raceDiff.paceMax
             );
           }
           const paceTarget = r.aiPaceTarget ?? r.aiBasePace;
           r.aiBasePace = THREE.MathUtils.clamp(
             r.aiBasePace + (paceTarget - r.aiBasePace) * Math.min(1, 0.65 * dt),
-            NPC_PACE_MIN,
-            NPC_PACE_MAX
+            raceDiff.paceMin,
+            raceDiff.paceMax
           );
         }
 
@@ -882,7 +902,7 @@ export class RaceSimulation {
           r.totalS = lapBase + sc.exitS;
           r.shortcutId = -1;
           r.shortcutS = 0;
-          r.lat = ROAD_HALF_WIDTH - 1.6;
+          r.lat = Math.min(ROAD_HALF_WIDTH - 0.6, 8.2);
           r.boostTimer = Math.max(r.boostTimer, 0.85);
           if (r.isPlayer) callbacks.onShortcutExit(sc.name);
         }
@@ -905,7 +925,7 @@ export class RaceSimulation {
       }
       if (r.isPlayer && !r.finished && r.shortcutId < 0) {
         for (const ws of track.waterStations) {
-          if (ws.cooldown <= 0 && Math.abs(wrappedS - ws.s) < 3.4 && r.lat < -ROAD_HALF_WIDTH + 2.6) {
+          if (ws.cooldown <= 0 && wrapTrackAbsDist(wrappedS, ws.s, track.length) < 3.4 && r.lat < -ROAD_HALF_WIDTH + 2.6) {
             ws.cooldown = 14.0;
             r.stamina = Math.min(1, r.stamina + 0.45);
             callbacks.onWaterStation?.();
@@ -917,8 +937,8 @@ export class RaceSimulation {
       if (r.shortcutId < 0) {
         for (const pad of track.boostPads) {
           if (
-            Math.abs(wrappedS - pad.s) < pad.length * 0.5 &&
-            Math.abs(r.lat - pad.lat) < pad.width
+            wrapTrackAbsDist(wrappedS, pad.s, track.length) < pad.length * 0.5 &&
+            Math.abs(r.lat - pad.lat) < pad.width * 0.5
           ) {
             if (r.boostTimer < 1.2) {
               r.boostTimer = 1.55;
@@ -933,14 +953,14 @@ export class RaceSimulation {
       if (r.isPlayer && !r.finished && r.shortcutId < 0) {
         if (Math.abs(r.lat) < ROAD_HALF_WIDTH - 0.2) {
           for (const b of track.speedBumps) {
-            if (Math.abs(wrappedS - b.s) < 1.15 && b.hitCooldown <= 0) {
+            if (wrapTrackAbsDist(wrappedS, b.s, track.length) < b.length * 0.5 + 0.55 && b.hitCooldown <= 0) {
               b.hitCooldown = 2.0;
               if (r.hopY > 0.24) {
                 r.stamina = Math.min(1, r.stamina + 0.18);
                 r.boostTimer = Math.max(r.boostTimer, 0.65);
                 callbacks.onSpeedBumpClear();
               } else {
-                r.speed *= 0.88;
+                r.speed *= scaleSpeedHit(0.88, CAREER_DIFFICULTY_CONFIG[this.difficulty].race.hazardPenaltyMult);
                 r.hopVel = Math.max(r.hopVel, 2.1);
                 r.hopY = Math.max(r.hopY, 0.03);
                 r.wobbleTimer = 0.28;
@@ -950,10 +970,11 @@ export class RaceSimulation {
           }
         }
         for (const h of track.hazards) {
-          const ds = Math.abs(wrappedS - h.s);
+          let ds = Math.abs(wrappedS - h.s);
+          if (ds > track.length * 0.5) ds = track.length - ds;
           const dLat = Math.abs(r.lat - h.lat);
-          if (ds < 2.1 && dLat < h.radius && h.hitCooldown <= 0) {
-            if (r.hopY > 0.45) {
+          if (ds < 1.55 && dLat < h.radius && h.hitCooldown <= 0) {
+            if (r.hopY > 0.62) {
               h.hitCooldown = 1.2;
               h.closeCallCooldown = 4.0;
               r.stamina = Math.min(1, r.stamina + 0.26);
@@ -961,14 +982,14 @@ export class RaceSimulation {
               callbacks.onHopClear();
             } else {
               h.hitCooldown = 1.8;
-              r.speed *= 0.72;
+              r.speed *= scaleSpeedHit(0.72, CAREER_DIFFICULTY_CONFIG[this.difficulty].race.hazardPenaltyMult);
               r.wobbleTimer = 0.55;
               callbacks.onHazardHit();
             }
           } else if (
-            ds < 2.2 &&
+            ds < 1.75 &&
             dLat >= h.radius &&
-            dLat < 3.2 &&
+            dLat < h.radius + 1.4 &&
             r.speed > 13 &&
             h.hitCooldown <= 0 &&
             h.closeCallCooldown <= 0
@@ -980,7 +1001,53 @@ export class RaceSimulation {
           }
         }
 
+        // Sidewalk solid obstacles & pedestrians when riding on trotoar
+        const hazardMult = CAREER_DIFFICULTY_CONFIG[this.difficulty].race.hazardPenaltyMult;
+        const onStreetSidewalk =
+          this.tmpSample.pos.y < 1.5 && Math.abs(r.lat) > ROAD_HALF_WIDTH - 0.55;
+        if (onStreetSidewalk) {
+          for (const ob of track.sidewalkObstacles) {
+            if (ob.cooldown > 0) continue;
+            let ds = wrappedS - ob.s;
+            if (ds > track.length * 0.5) ds -= track.length;
+            if (ds < -track.length * 0.5) ds += track.length;
+            if (Math.abs(ds) < ob.halfS + 0.55 && Math.abs(r.lat - ob.lat) < ob.halfLat + 0.32) {
+              ob.cooldown = 1.2;
+              r.speed = Math.max(3.5, r.speed * scaleSpeedHit(0.7, hazardMult));
+              r.wobbleTimer = 0.45;
+              const pushSign = r.lat >= ob.lat ? 1 : -1;
+              r.lat = THREE.MathUtils.clamp(
+                ob.lat + pushSign * (ob.halfLat + 0.45),
+                -(ROAD_HALF_WIDTH + 3.15),
+                ROAD_HALF_WIDTH + 3.15
+              );
+              callbacks.onHazardHit();
+            }
+          }
+          for (const p of cityLife.pedestrians) {
+            if (!p.group || !p.group.visible || p.dodgeTimer > 0) continue;
+            let ds = wrappedS - p.s;
+            if (ds > track.length * 0.5) ds -= track.length;
+            if (ds < -track.length * 0.5) ds += track.length;
+            if (Math.abs(ds) < 0.85 && Math.abs(r.lat - p.lat) < 0.65) {
+              p.dodgeTimer = 1.6;
+              r.speed = Math.max(3.5, r.speed * scaleSpeedHit(0.78, hazardMult));
+              r.wobbleTimer = 0.35;
+              const pushSign = r.lat >= p.lat ? 1 : -1;
+              r.lat = THREE.MathUtils.clamp(
+                p.lat + pushSign * 0.72,
+                -(ROAD_HALF_WIDTH + 3.15),
+                ROAD_HALF_WIDTH + 3.15
+              );
+              callbacks.onHazardHit();
+            }
+          }
+        }
+
         for (const v of cityLife.vehicles) {
+          if (Math.abs(r.lat) > ROAD_HALF_WIDTH - 0.4 && r.surfaceY > 0.12) continue;
+          const vehClearH = v.kind === 'car' ? 1.85 : 1.15;
+          if (r.hopY > vehClearH) continue;
           let ds = wrappedS - v.s;
           if (ds > track.length * 0.5) ds -= track.length;
           if (ds < -track.length * 0.5) ds += track.length;
@@ -988,21 +1055,22 @@ export class RaceSimulation {
           const dLat = r.lat - v.lat;
           const absDLat = Math.abs(dLat);
 
-          if (absDs < v.halfLength + 0.9 && absDLat < v.halfWidth + 0.58 && v.hitCooldown <= 0) {
+          if (absDs < v.halfLength + 0.9 && absDLat < v.halfWidth + 0.28 && v.hitCooldown <= 0) {
             v.hitCooldown = 1.6;
-            r.speed = Math.max(4.5, r.speed * 0.7);
+            r.speed = Math.max(4.5, r.speed * scaleSpeedHit(0.7, hazardMult));
             r.wobbleTimer = 0.55;
             const pushDir = dLat >= 0 ? 1 : -1;
-            r.lat = THREE.MathUtils.clamp(
-              v.lat + pushDir * (v.halfWidth + 0.85),
-              -ROAD_HALF_WIDTH + 1.15,
-              ROAD_HALF_WIDTH - 1.15
-            );
+            const roadLimit = ROAD_HALF_WIDTH - 0.55;
+            let pushOut = v.lat + pushDir * (v.halfWidth + 0.55);
+            if (Math.abs(pushOut) > roadLimit) {
+              pushOut = v.lat - pushDir * (v.halfWidth + 0.55);
+            }
+            r.lat = THREE.MathUtils.clamp(pushOut, -roadLimit, roadLimit);
             callbacks.onTrafficBump(v.kind);
           } else if (
             absDs < v.halfLength + 1.0 &&
-            absDLat >= v.halfWidth + 0.58 &&
-            absDLat < v.halfWidth + 1.85 &&
+            absDLat >= v.halfWidth + 0.28 &&
+            absDLat < v.halfWidth + 1.55 &&
             r.speed > 12 &&
             v.hitCooldown <= 0 &&
             v.closeCallCooldown <= 0
@@ -1022,22 +1090,40 @@ export class RaceSimulation {
     }
 
     // Smooth bike-to-bike lateral separation so peloton maintains breathing room
+    const roadEdgeLimit = ROAD_HALF_WIDTH - 0.55;
     for (let i = 0; i < racers.length; i++) {
       for (let j = i + 1; j < racers.length; j++) {
         const a = racers[i];
         const b = racers[j];
-        if (a.shortcutId >= 0 || b.shortcutId >= 0) continue;
-        const ds = Math.abs(a.totalS - b.totalS);
+        if (a.shortcutId !== b.shortcutId) continue;
+        if (Math.abs(a.hopY - b.hopY) > 0.5 || Math.abs(a.surfaceY - b.surfaceY) > 0.15) continue;
+        if (a.shortcutId >= 0) {
+          const sc = track.shortcuts[a.shortcutId];
+          const ds = Math.abs(a.shortcutS - b.shortcutS);
+          const dLat = a.shortcutLat - b.shortcutLat;
+          if (ds < 2.6 && Math.abs(dLat) < 1.05) {
+            const push = (1.05 - Math.abs(dLat)) * 0.5;
+            const shift = Math.min(push, 4.8 * dt);
+            const dir = dLat >= 0 ? 1 : -1;
+            const scLim = sc.halfWidth - 0.55;
+            a.shortcutLat = THREE.MathUtils.clamp(a.shortcutLat + dir * shift, -scLim, scLim);
+            b.shortcutLat = THREE.MathUtils.clamp(b.shortcutLat - dir * shift, -scLim, scLim);
+          }
+          continue;
+        }
+        const sA = ((a.totalS % track.length) + track.length) % track.length;
+        const sB = ((b.totalS % track.length) + track.length) % track.length;
+        const ds = wrapTrackAbsDist(sA, sB, track.length);
         const dLat = a.lat - b.lat;
-        if (ds < 2.8 && Math.abs(dLat) < 1.75) {
-          const push = (1.75 - Math.abs(dLat)) * 0.5;
+        if (ds < 2.6 && Math.abs(dLat) < 1.05) {
+          const push = (1.05 - Math.abs(dLat)) * 0.5;
           const shift = Math.min(push, 4.8 * dt);
           const dir = dLat >= 0 ? 1 : -1;
-          if (Math.abs(a.lat) <= ROAD_HALF_WIDTH - 0.55) {
-            a.lat = THREE.MathUtils.clamp(a.lat + dir * shift, -ROAD_HALF_WIDTH + 1.1, ROAD_HALF_WIDTH - 1.1);
+          if (Math.abs(a.lat) <= roadEdgeLimit) {
+            a.lat = THREE.MathUtils.clamp(a.lat + dir * shift, -roadEdgeLimit, roadEdgeLimit);
           }
-          if (Math.abs(b.lat) <= ROAD_HALF_WIDTH - 0.55) {
-            b.lat = THREE.MathUtils.clamp(b.lat - dir * shift, -ROAD_HALF_WIDTH + 1.1, ROAD_HALF_WIDTH - 1.1);
+          if (Math.abs(b.lat) <= roadEdgeLimit) {
+            b.lat = THREE.MathUtils.clamp(b.lat - dir * shift, -roadEdgeLimit, roadEdgeLimit);
           }
         }
       }

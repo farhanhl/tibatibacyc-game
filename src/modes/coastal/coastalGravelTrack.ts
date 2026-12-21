@@ -116,9 +116,9 @@ export class CoastalGravelTrack {
     ];
 
     this.driftwoodLogs = [
-      { s: this.length * 0.28, lat: -1.2, halfWidth: 2.3, radius: 0.55, hitCooldown: 0, clearCooldown: 0 },
-      { s: this.length * 0.43, lat: 1.0, halfWidth: 2.4, radius: 0.55, hitCooldown: 0, clearCooldown: 0 },
-      { s: this.length * 0.56, lat: -1.5, halfWidth: 2.2, radius: 0.55, hitCooldown: 0, clearCooldown: 0 },
+      { s: this.length * 0.28, lat: -1.2, halfWidth: 1.25, radius: 0.55, hitCooldown: 0, clearCooldown: 0 },
+      { s: this.length * 0.43, lat: 1.0, halfWidth: 1.25, radius: 0.55, hitCooldown: 0, clearCooldown: 0 },
+      { s: this.length * 0.56, lat: -1.5, halfWidth: 1.25, radius: 0.55, hitCooldown: 0, clearCooldown: 0 },
     ];
 
     this.wildlife = [
@@ -128,8 +128,8 @@ export class CoastalGravelTrack {
     ];
 
     this.crocodiles = [
-      { s: this.length * 0.47, lat: -5.6, yaw: 1.1 },
-      { s: this.length * 0.505, lat: -5.9, yaw: 1.7 },
+      { s: this.length * 0.47, lat: -6.8, yaw: 1.1 },
+      { s: this.length * 0.505, lat: -7.0, yaw: 1.7 },
     ];
 
     this.windZones = [
@@ -145,17 +145,29 @@ export class CoastalGravelTrack {
 
   public getHalfWidthAt(s: number): number {
     const ratio = this.wrapS(s) / this.length;
-    if (ratio < 0.16) return 4.6;
-    if (ratio < 0.40) return 5.0;
-    if (ratio < 0.60) return 5.2;
-    if (ratio < 0.80) return 4.2;
+    const smooth = (edge: number, w0: number, w1: number): number => {
+      const t = THREE.MathUtils.clamp((ratio - (edge - 0.03)) / 0.06, 0, 1);
+      const u = t * t * (3 - 2 * t);
+      return THREE.MathUtils.lerp(w0, w1, u);
+    };
+    if (ratio < 0.13) return 4.6;
+    if (ratio < 0.19) return smooth(0.16, 4.6, 5.0);
+    if (ratio < 0.37) return 5.0;
+    if (ratio < 0.43) return smooth(0.40, 5.0, 5.2);
+    if (ratio < 0.57) return 5.2;
+    if (ratio < 0.63) return smooth(0.60, 5.2, 4.2);
+    if (ratio < 0.77) return 4.2;
+    if (ratio < 0.83) return smooth(0.80, 4.2, 4.6);
     return 4.6;
   }
 
   public getBankAngleAt(s: number): number {
     const ratio = this.wrapS(s) / this.length;
-    if (ratio > 0.72 && ratio < 0.79) return -0.22; // banked descent turn
-    return 0;
+    const tIn = THREE.MathUtils.clamp((ratio - 0.69) / 0.06, 0, 1);
+    const tOut = THREE.MathUtils.clamp((0.82 - ratio) / 0.06, 0, 1);
+    const uIn = tIn * tIn * (3 - 2 * tIn);
+    const uOut = tOut * tOut * (3 - 2 * tOut);
+    return -0.22 * Math.min(uIn, uOut);
   }
 
   public getSectorAt(s: number): CoastalSectorInfo {

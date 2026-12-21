@@ -321,6 +321,24 @@
         </div>
         <div id="kopling-bike-notice" class="kopling-notice" hidden></div>
       </div>
+      <div id="career-difficulty-picker">
+        <div class="garage-subhead">
+          <span data-i18n="diff_heading">DIFFICULTY</span>
+          <span id="career-diff-counter" class="picker-counter">2 / 3</span>
+        </div>
+        <div id="career-diff-carousel" class="carousel-picker" role="group" aria-label="Select Difficulty"
+          data-i18n-aria="diff_aria">
+          <button id="career-diff-prev-btn" type="button" class="carousel-arrow" aria-label="Previous difficulty"
+            data-i18n-aria="diff_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <div id="career-diff-slide" class="carousel-stage is-medium" tabindex="0">
+            <strong id="career-diff-name">MEDIUM</strong>
+            <span id="career-diff-tag">Balanced · Coin 1.0x</span>
+            <div id="career-diff-dots" class="carousel-dots" aria-hidden="true"></div>
+          </div>
+          <button id="career-diff-next-btn" type="button" class="carousel-arrow" aria-label="Next difficulty"
+            data-i18n-aria="diff_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+        </div>
+      </div>
       <div id="race-laps-row" class="race-laps-row">
         <span class="laps-label" data-i18n="garage_laps_heading">RACE LAPS</span>
         <div class="laps-pills">
@@ -495,6 +513,7 @@
           <strong>TIBA-TIBA CYCLING</strong>
           <div id="district-label">01 &nbsp;/&nbsp; JL. AHMAD YANI BEKASI</div>
           <div id="lap-label">LAP 1 / 2</div>
+          <span id="hud-diff-badge" class="hud-diff-badge is-medium" hidden>SEDANG</span>
         </div>
       </header>
       <div id="hud-room-badge" hidden>

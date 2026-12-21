@@ -24,7 +24,7 @@ const PED_COUNT = 24;
 export class CityLife {
   readonly vehicles: TrafficVehicle[] = [];
   private readonly visuals: VehicleVisual[] = [];
-  private readonly pedestrians: PedestrianSlot[] = [];
+  readonly pedestrians: PedestrianSlot[] = [];
   private readonly initialVehicleState: Array<{ s: number; ngetemTimer: number }> = [];
   private readonly initialPedS: number[] = [];
 
@@ -123,6 +123,7 @@ export class CityLife {
         : isMoto
           ? 10.5 + (i % 4) * 1.1
           : 9.4 + (i % 3) * 1.25;
+      const isAngkot = variant === 'angkot';
       const vehicle: TrafficVehicle = {
         id: i,
         kind: isMoto || isCfdBike ? 'moto' : 'car',
@@ -132,8 +133,8 @@ export class CityLife {
         targetLat: lat,
         speed: baseSpeed,
         baseSpeed,
-        halfLength: isCfdBike ? 0.9 : isMoto ? 1.05 : 2.25,
-        halfWidth: isCfdBike ? 0.36 : isMoto ? 0.45 : 1.05,
+        halfLength: isCfdBike ? 0.85 : isMoto ? 1.06 : isAngkot ? 2.05 : 2.35,
+        halfWidth: isCfdBike ? 0.28 : isMoto ? 0.36 : isAngkot ? 0.90 : 1.00,
         wheelAngle: 0,
         hitCooldown: 0,
         closeCallCooldown: 0,
@@ -257,14 +258,18 @@ export class CityLife {
         }
       }
 
-      // Keep safe headway behind slower vehicles in same lane
+      // Keep safe headway behind slower vehicles in same lane (never drive through stopped angkot)
       for (let j = 0; j < this.vehicles.length; j++) {
         if (i === j) continue;
         const other = this.vehicles[j];
         let ds = other.s - v.s;
         if (ds < 0) ds += len;
         if (ds > 0 && ds < 16 && Math.abs(other.lat - v.lat) < other.halfWidth + v.halfWidth + 0.6) {
-          desiredSpeed = Math.min(desiredSpeed, Math.max(4, other.speed - 0.8));
+          desiredSpeed = Math.min(desiredSpeed, Math.max(0.2, other.speed - 0.5));
+          if (other.speed < 1.5 && ds < 14 && v.dodgeTimer <= 0) {
+            v.dodgeOffset = other.lat > 0 ? -2.6 : 2.6;
+            v.dodgeTimer = 2.4;
+          }
         }
       }
 

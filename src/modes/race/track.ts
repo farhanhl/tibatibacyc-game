@@ -5,6 +5,14 @@ import { BoostPad, DistrictInfo, RacerState, RoadHazard, SpeedBump, TrackSample,
 
 export const ROAD_HALF_WIDTH = 9.0;
 
+export interface SidewalkObstacle {
+  s: number;
+  lat: number;
+  halfS: number;
+  halfLat: number;
+  cooldown: number;
+}
+
 const SHORTCUT_SPECS = [
   { id: 0, name: 'Gang Harapan', rIn: 0.65, rOut: 0.79 },
   { id: 1, name: 'Gang Warung', rIn: 0.835, rOut: 0.96 },
@@ -24,6 +32,7 @@ export class CityTrack {
   readonly speedBumps: SpeedBump[] = [];
   readonly shortcuts: TrackShortcut[] = [];
   readonly waterStations: Array<{ s: number; lat: number; cooldown: number }> = [];
+  readonly sidewalkObstacles: SidewalkObstacle[] = [];
   readonly komS: number;
   readonly minimapPoints: Array<[number, number]> = [];
   readonly boostMat: THREE.ShaderMaterial;
@@ -604,7 +613,15 @@ export class CityTrack {
         signFace.position.set(0, 9.75, -0.1);
         signFace.rotation.y = Math.PI;
         group.add(signBack, signFace);
+        this.sidewalkObstacles.push(
+          { s: 0, lat: -10.5, halfS: 0.9, halfLat: 1.5, cooldown: 0 },
+          { s: 0, lat: 10.5, halfS: 0.9, halfLat: 1.5, cooldown: 0 }
+        );
       } else {
+        this.sidewalkObstacles.push(
+          { s: r * this.length, lat: -(ROAD_HALF_WIDTH + 0.6), halfS: 0.55, halfLat: 0.55, cooldown: 0 },
+          { s: r * this.length, lat: ROAD_HALF_WIDTH + 0.6, halfS: 0.55, halfLat: 0.55, cooldown: 0 }
+        );
         const leftP = new THREE.Mesh(poleGeo, frameMat);
         leftP.position.set(-ROAD_HALF_WIDTH - 0.6, 3.9, 0);
         const rightP = new THREE.Mesh(poleGeo, frameMat);
@@ -714,6 +731,7 @@ export class CityTrack {
       const lat = -ROAD_HALF_WIDTH - 1.1;
       this.sampleTrack(s, sample);
       this.waterStations.push({ s, lat, cooldown: 0 });
+      this.sidewalkObstacles.push({ s, lat, halfS: 1.65, halfLat: 0.65, cooldown: 0 });
 
       const grp = new THREE.Group();
       grp.position.copy(sample.pos).addScaledVector(sample.right, lat);
@@ -780,7 +798,7 @@ export class CityTrack {
       mesh.frustumCulled = false;
       scene.add(mesh);
 
-      this.boostPads.push({ s, lat, width: 2.3, length: 8.5 });
+      this.boostPads.push({ s, lat, width: 3.4, length: 14.0 });
     }
   }
 
@@ -807,25 +825,25 @@ export class CityTrack {
     const signTransforms: PolyInstanceTransform[] = [];
     const coneOffsets: Array<[number, number]> = [
       [0, 0],
-      [-0.9, 0.6],
-      [0.9, -0.5],
+      [-0.75, 0.45],
+      [0.75, -0.45],
     ];
 
     for (const [ratio, lat] of specs) {
       const s = ratio * this.length;
       this.sampleTrack(s, sample);
       const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
-      const bx = sample.pos.x + sample.right.x * lat;
-      const by = sample.pos.y + 0.08;
-      const bz = sample.pos.z + sample.right.z * lat;
 
-      for (const [ox, oz] of coneOffsets) {
+      for (const [latOff, sOff] of coneOffsets) {
+        const coneS = (s + sOff + this.length) % this.length;
+        this.sampleTrack(coneS, sample);
+        const coneLat = lat + latOff;
         coneTransforms.push({
-          x: bx + ox,
-          y: by,
-          z: bz + oz,
+          x: sample.pos.x + sample.right.x * coneLat,
+          y: sample.pos.y + 0.08,
+          z: sample.pos.z + sample.right.z * coneLat,
           rotY: yaw,
-          scale: 1.95,
+          scale: 1.35,
         });
       }
 
@@ -842,7 +860,7 @@ export class CityTrack {
       this.hazards.push({
         s,
         lat,
-        radius: 1.6,
+        radius: 1.15,
         hitCooldown: 0,
         closeCallCooldown: 0,
       });

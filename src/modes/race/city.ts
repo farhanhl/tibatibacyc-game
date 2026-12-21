@@ -388,11 +388,20 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
     const s = (i / 48) * track.length;
     track.sampleTrack(s, sample);
     for (const side of [-1, 1]) {
-      const onFlyover = sample.pos.y >= 1.4;
+      const onFlyover = sample.pos.y >= 1.5;
       const lampOffset = onFlyover ? ROAD_HALF_WIDTH + 0.35 : ROAD_HALF_WIDTH + 0.8;
       const lx = sample.pos.x + sample.right.x * side * lampOffset;
       const lz = sample.pos.z + sample.right.z * side * lampOffset;
       if (side === 1 && !track.isClearOfShortcuts(lx, lz, 4.5)) continue;
+      if (!onFlyover) {
+        track.sidewalkObstacles.push({
+          s,
+          lat: side * lampOffset,
+          halfS: 0.45,
+          halfLat: 0.45,
+          cooldown: 0,
+        });
+      }
       const ly = sample.pos.y;
       const baseLift = onFlyover ? 0.9 : -0.1;
       const baseY = ly + baseLift;
@@ -868,6 +877,13 @@ function buildTrafficLights(scene: THREE.Object3D, track: CityTrack): TrafficLig
 
     const rotY = Math.atan2(-sample.tangent.x, -sample.tangent.z);
     tlTransforms.push({ x: px, y: sample.pos.y, z: pz, rotY, scale: 1.45 });
+    track.sidewalkObstacles.push({
+      s,
+      lat: ROAD_HALF_WIDTH + 1.2,
+      halfS: 0.5,
+      halfLat: 0.5,
+      cooldown: 0,
+    });
 
     const rMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const yMat = new THREE.MeshBasicMaterial({ color: 0x332908 });

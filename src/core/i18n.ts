@@ -1,4 +1,4 @@
-import { BikeType, Language } from './types';
+import { BikeType, CareerDifficulty, Language } from './types';
 
 const LANG_SAVE_KEY = 'tibatiba_lang_v1';
 
@@ -872,6 +872,19 @@ const EN = {
   onb_s9_body: 'Want a relaxed ride? Pick Free Roam to explore Bekasi solo offline or online with friends. Dismount with [F], ride boats at Kalimalang Water Park, or join Bekasi Loop and Gravel Loop club races.',
   onb_s10_title: 'Garage & Ready to Ride!',
   onb_s10_body: 'Finally, open the Garage to spend Gowes Coins on new bikes, riders, helmets, helmet colors, and frame liveries. Pick a mode and hit the road!',
+
+  // Career Difficulty
+  diff_heading: 'DIFFICULTY',
+  diff_aria: 'Select Difficulty',
+  diff_prev: 'Previous difficulty',
+  diff_next: 'Next difficulty',
+  diff_easy: 'EASY',
+  diff_medium: 'MEDIUM',
+  diff_high: 'HIGH',
+  diff_tag_easy: 'Relaxed · Coin 0.8x',
+  diff_tag_medium: 'Balanced · Coin 1.0x',
+  diff_tag_high: 'Challenging · Coin 1.4x',
+  diff_badge: 'DIFFICULTY',
 } as const;
 
 export type TranslationKey = keyof typeof EN;
@@ -1705,6 +1718,19 @@ const ID: Record<TranslationKey, string> = {
   onb_s9_body: 'Mau santai? Pilih Jalan-Jalan buat keliling Bekasi secara offline solo atau mabar online. Kamu bisa turun sepeda [F], naik wahana Wisata Air Kalimalang, atau ikut balap klub Bekasi Loop dan Gravel Loop.',
   onb_s10_title: 'Garasi & Siap Gowes!',
   onb_s10_body: 'Terakhir, buka Garasi untuk belanja sepeda baru, ganti karakter, helm, warna helm, sampai warna rangka pakai Koin Gowes. Yuk langsung pilih mode dan mulai gowes!',
+
+  // Career Difficulty
+  diff_heading: 'TINGKAT KESULITAN',
+  diff_aria: 'Pilih Tingkat Kesulitan',
+  diff_prev: 'Tingkat kesulitan sebelumnya',
+  diff_next: 'Tingkat kesulitan berikutnya',
+  diff_easy: 'MUDAH',
+  diff_medium: 'SEDANG',
+  diff_high: 'TINGGI',
+  diff_tag_easy: 'Santai · Koin 0.8x',
+  diff_tag_medium: 'Seimbang · Koin 1.0x',
+  diff_tag_high: 'Menantang · Koin 1.4x',
+  diff_badge: 'KESULITAN',
 };
 
 export function formatOrdinal(n: number): string {
@@ -1944,4 +1970,10 @@ export function localizeFlowLabel(raw: string): string {
     'PRO LINE': 'JALUR PRO',
   };
   return map[raw] ?? raw;
+}
+
+export function localizeDifficulty(diff: CareerDifficulty): string {
+  if (diff === 'easy') return t('diff_easy');
+  if (diff === 'high') return t('diff_high');
+  return t('diff_medium');
 }

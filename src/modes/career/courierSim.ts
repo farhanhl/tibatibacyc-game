@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FreeRoamWorld } from '../freeroam/freeroam';
 import { t } from '../../core/i18n';
+import { CAREER_DIFFICULTY_CONFIG } from '../../core/difficulty';
 import {
   attachSeatedPolyCharacter,
   instantiatePolyCharacter,
@@ -11,7 +12,7 @@ import {
   POLY_VEHICLES,
   PolyCharacterInstance,
 } from '../../assets/polyMollyAssets';
-import { BikeType, DownhillMedal } from '../../core/types';
+import { BikeType, CareerDifficulty, DownhillMedal } from '../../core/types';
 
 export type CourierOrderTier = 1 | 2 | 3;
 
@@ -89,15 +90,15 @@ interface RivalScooter {
 }
 
 const DROPOFF_POOL: readonly DropoffSpec[] = [
-  { key: 'courier_dropoff_apt', x: 14, z: -185 },
+  { key: 'courier_dropoff_apt', x: 11.5, z: -185 },
   { key: 'courier_dropoff_office', x: 46, z: -268 },
   { key: 'courier_dropoff_market', x: 130, z: -140 },
   { key: 'courier_dropoff_hospital', x: -16, z: 95 },
-  { key: 'courier_dropoff_factory', x: 268, z: -185 },
+  { key: 'courier_dropoff_factory', x: 264, z: -185 },
   { key: 'courier_dropoff_alun', x: -135, z: 120 },
   { key: 'courier_dropoff_galaxy', x: 263, z: 118 },
   { key: 'courier_dropoff_kalimalang', x: -18, z: 252 },
-  { key: 'courier_dropoff_stadium', x: -134, z: -30 },
+  { key: 'courier_dropoff_stadium', x: -138, z: -22 },
   { key: 'courier_dropoff_summarecon', x: -42, z: -245 },
 ];
 
@@ -126,6 +127,7 @@ const FALLBACK_SHOPS: ReadonlyArray<{ name: string; x: number; z: number; kind: 
 export class CourierRushController {
   public readonly group = new THREE.Group();
   public timeLeft = 90.0;
+  public difficulty: CareerDifficulty = 'medium';
   public elapsedShift = 0;
   public score = 0;
   public deliveries = 0;
@@ -391,8 +393,9 @@ export class CourierRushController {
     this.group.visible = visible;
   }
 
-  public reset(px = 0, pz = 36): void {
-    this.timeLeft = 90.0;
+  public reset(px = 0, pz = 36, difficulty: CareerDifficulty = 'medium'): void {
+    this.difficulty = difficulty;
+    this.timeLeft = CAREER_DIFFICULTY_CONFIG[difficulty].courier.shiftDurationSec;
     this.elapsedShift = 0;
     this.score = 0;
     this.deliveries = 0;
@@ -437,7 +440,7 @@ export class CourierRushController {
       const tier: CourierOrderTier = i === 2 && this.streak >= 3 ? 3 : i === 0 ? 1 : 2;
       const itemKind = tier === 1 ? 'drink' : tier === 2 ? 'burger' : 'coffee';
       const basePoints = tier === 1 ? 100 : tier === 2 ? 175 : 280;
-      const baseTimeBonus = tier === 1 ? 14 : tier === 2 ? 19 : 25;
+      const baseTimeBonus = CAREER_DIFFICULTY_CONFIG[this.difficulty].courier.timeBonusTier[tier - 1];
       const node = this.pickupNodes[i];
       if (node) {
         node.group.position.set(shop.x, 0, shop.z);
@@ -516,7 +519,8 @@ export class CourierRushController {
 
   private applyConditionDamage(amount: number, callbacks: CourierCallbacks): void {
     if (!this.activeOrder) return;
-    this.activeOrder.condition = Math.max(0, this.activeOrder.condition - amount);
+    const scaled = amount * CAREER_DIFFICULTY_CONFIG[this.difficulty].courier.damageMult;
+    this.activeOrder.condition = Math.max(0, this.activeOrder.condition - scaled);
     let streakLost = false;
     if (this.activeOrder.condition <= 0 && this.streak > 1) {
       this.streak = 1;
@@ -532,7 +536,8 @@ export class CourierRushController {
     bikeType: BikeType,
     dt: number,
     elapsed: number,
-    callbacks: CourierCallbacks
+    callbacks: CourierCallbacks,
+    hopY = 0
   ): void {
     if (this.finished) return;
 
@@ -554,19 +559,28 @@ export class CourierRushController {
       this.constructionCooldown = Math.max(0, this.constructionCooldown - dt);
     }
     const cSlot = CONSTRUCTION_SLOTS[this.constructionSlotIdx];
-    if (!onFlyover && this.constructionCooldown <= 0 && Math.hypot(px - cSlot.x, pz - cSlot.z) < 2.6) {
-      this.constructionCooldown = 1.8;
-      this.applyConditionDamage(
-        bikeType === 'mtb' ? 0.08 : bikeType === 'kopling' ? 0.09 : bikeType === 'commuter' ? 0.10 : 0.16,
-        callbacks
-      );
-      callbacks.onConeHit();
+    if (!onFlyover && hopY < 0.6 && this.constructionCooldown <= 0) {
+      const dx = px - cSlot.x;
+      const dz = pz - cSlot.z;
+      const cosC = Math.cos(cSlot.rotY);
+      const sinC = Math.sin(cSlot.rotY);
+      const lx = dx * cosC - dz * sinC;
+      const lz = dx * sinC + dz * cosC;
+      if (Math.abs(lx) < 1.35 && lz > -2.75 && lz < 1.95) {
+        this.constructionCooldown = 1.8;
+        this.applyConditionDamage(
+          bikeType === 'mtb' ? 0.08 : bikeType === 'kopling' ? 0.09 : bikeType === 'commuter' ? 0.10 : 0.16,
+          callbacks
+        );
+        callbacks.onConeHit();
+      }
     }
 
     // Update rival courier scooters
+    const rivalMult = CAREER_DIFFICULTY_CONFIG[this.difficulty].courier.rivalSpeedMult;
     for (const r of this.rivals) {
       if (r.cooldown > 0) r.cooldown = Math.max(0, r.cooldown - dt);
-      r.pos += r.dir * r.speed * dt;
+      r.pos += r.dir * r.speed * rivalMult * dt;
       if (r.pos > r.maxPos) {
         r.pos = r.maxPos;
         r.dir = -1;
@@ -582,11 +596,18 @@ export class CourierRushController {
       r.group.rotation.y = r.axis === 'x' ? (r.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : r.dir > 0 ? 0 : Math.PI;
       r.marker.rotation.y += dt * 2.2;
 
-      if (!onFlyover && r.cooldown <= 0 && Math.hypot(px - r.x, pz - r.z) < 4.2) {
-        r.cooldown = 8.0;
-        this.rivalsPassed++;
-        this.score += 30;
-        callbacks.onRivalPass(30);
+      if (!onFlyover && r.cooldown <= 0) {
+        const dist = Math.hypot(px - r.x, pz - r.z);
+        if (dist < 1.35 && hopY < 0.9) {
+          r.cooldown = 3.0;
+          this.applyConditionDamage(0.18, callbacks);
+          callbacks.onConeHit();
+        } else if (dist >= 1.35 && dist < 4.2) {
+          r.cooldown = 8.0;
+          this.rivalsPassed++;
+          this.score += 30;
+          callbacks.onRivalPass(30);
+        }
       }
     }
 

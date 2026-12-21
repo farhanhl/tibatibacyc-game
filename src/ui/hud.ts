@@ -11,6 +11,7 @@ import { KoplingController } from '../modes/career/koplingSim';
 import {
   formatOrdinal,
   localizeBikeLabel,
+  localizeDifficulty,
   localizeDistrictLabel,
   localizeDownhillSectorLabel,
   localizeFlowLabel,
@@ -21,7 +22,7 @@ import {
 } from '../core/i18n';
 import { TOTAL_LAPS } from '../modes/race/race';
 import { CityTrack } from '../modes/race/track';
-import { BikeType, CoastalSample, DistrictInfo, DownhillSample, GameMode, RacerState, RaceStats, TimeOfDay, TrackSample, WeatherMode } from '../core/types';
+import { BikeType, CareerDifficulty, CoastalSample, DistrictInfo, DownhillSample, GameMode, RacerState, RaceStats, TimeOfDay, TrackSample, WeatherMode } from '../core/types';
 
 function el<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -46,6 +47,8 @@ export class HudController {
   private readonly garageEl = el('garage');
   private readonly shopGarageEl = el('shop-garage');
   private readonly careerModePickerEl = document.getElementById('career-mode-picker') as HTMLElement | null;
+  private readonly careerDiffPickerEl = document.getElementById('career-difficulty-picker') as HTMLElement | null;
+  private readonly hudDiffBadgeEl = document.getElementById('hud-diff-badge') as HTMLElement | null;
   private readonly shopStatSpeedEl = el('shop-stat-speed');
   private readonly shopStatAccelEl = el('shop-stat-accel');
   private readonly shopStatHopEl = el('shop-stat-hop');
@@ -183,6 +186,7 @@ export class HudController {
   private lastSpotDiscovered: boolean[] = [];
   private isFreeRoamMode = false;
   private currentMode: GameMode = 'race';
+  private currentDifficulty: CareerDifficulty = 'medium';
   private currentRaceLaps = TOTAL_LAPS;
   private currentBike: BikeType = 'seli';
   private currentMuted = false;
@@ -206,6 +210,7 @@ export class HudController {
     this.lastCompassKind = '';
     this.lastDismountLabel = '';
     this.setMode(this.currentMode);
+    this.setDifficulty(this.currentDifficulty);
     this.updateGarageStats(this.currentBike);
     this.setMuted(this.currentMuted);
     this.setDismounted(this.currentOnFoot);
@@ -217,6 +222,25 @@ export class HudController {
         this.lastOnlineBadge.isHost
       );
     }
+  }
+
+  setDifficulty(diff: CareerDifficulty): void {
+    this.currentDifficulty = diff;
+    this.syncHudDiffBadge();
+  }
+
+  private syncHudDiffBadge(): void {
+    if (!this.hudDiffBadgeEl) return;
+    const isRoam = this.currentMode === 'freeroam';
+    this.hudDiffBadgeEl.hidden = isRoam;
+    if (isRoam) return;
+    this.hudDiffBadgeEl.textContent = localizeDifficulty(this.currentDifficulty);
+    this.hudDiffBadgeEl.classList.remove('is-easy', 'is-medium', 'is-high');
+    this.hudDiffBadgeEl.classList.add(`is-${this.currentDifficulty}`);
+  }
+
+  private renderDiffPill(): string {
+    return `<span class="finish-diff-pill is-${this.currentDifficulty}">${localizeDifficulty(this.currentDifficulty)}</span>`;
   }
 
   private resetDynamicCaches(): void {
@@ -303,6 +327,10 @@ export class HudController {
     if (this.careerModePickerEl) {
       this.careerModePickerEl.toggleAttribute('hidden', isRoam);
     }
+    if (this.careerDiffPickerEl) {
+      this.careerDiffPickerEl.toggleAttribute('hidden', isRoam);
+    }
+    this.syncHudDiffBadge();
     this.garageEl.querySelector('#garage-heading')?.setAttribute('data-i18n', isRoam ? 'garage_heading' : 'garage_career_heading');
     const headingEl = document.getElementById('garage-heading');
     if (headingEl) {
@@ -894,7 +922,7 @@ export class HudController {
     this.stravaCardEl.innerHTML = `
       <div class="strava-head">
         <span>${t('coastal_card_head', { bike: bikeLabel })}</span>
-        <span class="strava-badge">${badge}</span>
+        <span><span class="strava-badge">${badge}</span>${this.renderDiffPill()}</span>
       </div>
       <div class="strava-grid">
         <div class="strava-stat"><small>${t('stat_distance')}</small><strong>${stats.distanceKm.toFixed(2)} km</strong></div>
@@ -1081,7 +1109,7 @@ export class HudController {
     this.stravaCardEl.innerHTML = `
       <div class="strava-head">
         <span>${t('btw_card_head', { bike: bikeLabel })}</span>
-        <span class="strava-badge">${medalBadge}</span>
+        <span><span class="strava-badge">${medalBadge}</span>${this.renderDiffPill()}</span>
       </div>
       <div class="strava-grid">
         <div class="strava-stat"><small>${t('btw_stat_clock')}</small><strong>${btw.getClockText()}</strong></div>
@@ -1143,7 +1171,7 @@ export class HudController {
     this.stravaCardEl.innerHTML = `
       <div class="strava-head">
         <span>${t('kopling_card_head', { bike: bikeLabel })}</span>
-        <span class="strava-badge">${medalBadge}</span>
+        <span><span class="strava-badge">${medalBadge}</span>${this.renderDiffPill()}</span>
       </div>
       <div class="strava-grid">
         <div class="strava-stat"><small>${t('kopling_stat_cups')}</small><strong>${kopling.cupsSold}</strong></div>
@@ -1204,7 +1232,7 @@ export class HudController {
     this.stravaCardEl.innerHTML = `
       <div class="strava-head">
         <span>${t('courier_card_head', { bike: bikeLabel })}</span>
-        <span class="strava-badge">${medalBadge}</span>
+        <span><span class="strava-badge">${medalBadge}</span>${this.renderDiffPill()}</span>
       </div>
       <div class="strava-grid">
         <div class="strava-stat"><small>${t('courier_stat_deliveries')}</small><strong>${courier.deliveries}</strong></div>
@@ -1293,7 +1321,7 @@ export class HudController {
     this.stravaCardEl.innerHTML = `
       <div class="strava-head">
         <span>${t('card_race_head', { bike: bikeLabel })}</span>
-        <span class="strava-badge">${titleBadge}</span>
+        <span><span class="strava-badge">${titleBadge}</span>${this.renderDiffPill()}</span>
       </div>
       <div class="strava-grid">
         <div class="strava-stat"><small>${t('stat_distance')}</small><strong>${stats.distanceKm.toFixed(2)} km</strong></div>
@@ -2461,7 +2489,7 @@ export class HudController {
     this.stravaCardEl.innerHTML = `
       <div class="strava-head">
         <span>${t('card_dh_head', { bike: bikeLabel })}</span>
-        <span class="strava-badge">${medalLabel}</span>
+        <span><span class="strava-badge">${medalLabel}</span>${this.renderDiffPill()}</span>
       </div>
       <div class="strava-grid">
         <div class="strava-stat"><small>${t('stat_drop_dist')}</small><strong>-300M / ${sim.stats.distanceKm.toFixed(2)}km</strong></div>

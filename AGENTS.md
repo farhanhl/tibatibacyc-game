@@ -78,7 +78,7 @@ Never dump new `.ts` files flat into `src/`. Only `main.ts` (entry point) and `s
 
 | Folder | Contents |
 | :--- | :--- |
-| `src/core/` | Shared foundations with no mode logic: `types.ts`, `i18n.ts`, `input.ts`, `progression.ts` (save/unlock), `ghost.ts`, `icons.ts`, `firebase.ts`, `auth.ts`, `cloudSave.ts` |
+| `src/core/` | Shared foundations with no mode logic: `types.ts`, `i18n.ts`, `input.ts`, `progression.ts` (save/unlock), `ghost.ts`, `icons.ts`, `collision.ts`, `firebase.ts`, `auth.ts`, `cloudSave.ts` |
 | `src/audio/` | `audio.ts` and any new audio/BGM/SFX code |
 | `src/ui/` | `hud.ts` and any new HUD/menu/modal UI modules |
 | `src/assets/` | GLB/asset pipeline & rendering helpers: `assetCache.ts`, `polyMollyAssets.ts`, `bikeModels.ts`, `shaders.ts`, `shadows.ts` |
@@ -96,3 +96,9 @@ Never dump new `.ts` files flat into `src/`. Only `main.ts` (entry point) and `s
 - **Dependency direction**: `core` and `assets` should not import from `modes/*`, `ui`, `audio`, `entities`, or `systems`; `entities`/`systems`/`audio`/`ui` may import `core` + `assets`; `modes/*` may import everything above. Do NOT add new cross-mode imports (`modes/a` → `modes/b`); put shared code in `core`/`systems`/`entities` instead.
   - **Known legacy exceptions (move to `core/` when touched, do not copy the pattern)**: `core/input.ts` → `modes/race/race` (`RaceInput`); `modes/{downhill,coastal,freeroam}` → `modes/race/race` (`RaceInput`); `modes/{downhill,freeroam}` → `modes/race/city` (`buildHorizonHillsRing`); `modes/career/*` → `modes/freeroam/freeroam` (`FreeRoamWorld`).
 - **Moving files**: use `git mv` to preserve history, then fix every relative import and verify with `npm run build`. Update the paths in this file when a module moves.
+
+## 11. Collision Precision & Shared Geometry Helpers
+- **Derive colliders from actual scaled/rotated GLB bounds**: Never guess oversized circle colliders on top of rectangular buildings, stalls, shelters, or props. Compute rotated half-extents (`getPolyFootprintHalfExtents` / `ObbCollider` + `resolveCircleVsObb` from `src/core/collision.ts`) from measured GLB dimensions after scale & yaw.
+- **Shared collision helpers (`src/core/collision.ts`)**: Use `wrapTrackDelta` / `wrapTrackAbsDist` for all circular track distance checks across `s = 0`, `obbIntersectsCircle` / `resolveCircleVsObb` for rotated obstacles (Tugu, benches, parked vehicles, fallen logs), and `SpatialCircleGrid` for high-count static city/forest props.
+- **Realistic `hopY` clearance & sub-stepping**: Match bunnyhop clear thresholds (`hopY`) to actual visual obstacle height (never allow jumping through cars/buses or tall rocks). Keep fixed-timestep sub-stepping (`<= 1/120s` or `<= 0.45m/substep`) in all high-speed simulations.
+- **Elevation-aware markers & NPCs**: Ground all career markers, hotspots, and NPCs to actual surface elevation (`isOnSidewalk(x, z) ? 0.22 : 0.05` or terrain height) and guard ground-level triggers with `!onFlyover`.

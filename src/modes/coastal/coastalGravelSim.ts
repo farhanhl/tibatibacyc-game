@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { CoastalGravelTrack } from './coastalGravelTrack';
 import { t } from '../../core/i18n';
+import { wrapTrackAbsDist } from '../../core/collision';
+import { CAREER_DIFFICULTY_CONFIG, scaleSpeedHit } from '../../core/difficulty';
 import { ALL_CYCLIST_IDS } from '../../assets/polyMollyAssets';
 import { RaceInput } from '../race/race';
-import { BikeType, CoastalSample, CoastalSurface, CyclistId, RacerState, RaceStats } from '../../core/types';
+import { BikeType, CareerDifficulty, CoastalSample, CoastalSurface, CyclistId, RacerState, RaceStats } from '../../core/types';
 
 export interface CoastalCallbacks {
   onHop: () => void;
@@ -26,8 +28,6 @@ export interface CoastalCallbacks {
 // Medium (relaxed) randomized Coastal Gravel NPC base pace range: 16.20 - 18.80 m/s
 export const COASTAL_NPC_PACE_MIN = 16.2;
 export const COASTAL_NPC_PACE_MAX = 18.8;
-const COASTAL_NPC_SKILL_MIN = 0.72;
-const COASTAL_NPC_SKILL_MAX = 0.96;
 
 const COASTAL_AI_ROSTER: Array<{
   name: string;
@@ -56,13 +56,15 @@ const SURFACE_MULT: Record<BikeType, Record<CoastalSurface, number>> = {
 
 export function createCoastalRacers(
   playerBike: BikeType = 'gravel',
-  playerCyclist: CyclistId = 'cyclist-1'
+  playerCyclist: CyclistId = 'cyclist-1',
+  difficulty: CareerDifficulty = 'medium'
 ): RacerState[] {
   const racers: RacerState[] = [];
+  const diffCfg = CAREER_DIFFICULTY_CONFIG[difficulty].coastal;
   const aiCount = COASTAL_AI_ROSTER.length;
-  const paceStep = (COASTAL_NPC_PACE_MAX - COASTAL_NPC_PACE_MIN) / aiCount;
+  const paceStep = (diffCfg.paceMax - diffCfg.paceMin) / aiCount;
   const shuffledPaces = Array.from({ length: aiCount }, (_, i) => {
-    const lo = COASTAL_NPC_PACE_MIN + i * paceStep;
+    const lo = diffCfg.paceMin + i * paceStep;
     return lo + Math.random() * paceStep;
   });
   for (let i = shuffledPaces.length - 1; i > 0; i--) {
@@ -137,11 +139,11 @@ export function createCoastalRacers(
       const pool = ALL_CYCLIST_IDS.filter((id) => id !== playerCyclist);
       const aiCyclist = pool[slot.aiIdx % pool.length] ?? 'cyclist-2';
       const initialPace = shuffledPaces[slot.aiIdx];
-      const paceNorm = (initialPace - COASTAL_NPC_PACE_MIN) / (COASTAL_NPC_PACE_MAX - COASTAL_NPC_PACE_MIN);
+      const paceNorm = (initialPace - diffCfg.paceMin) / (diffCfg.paceMax - diffCfg.paceMin);
       const initialSkill = THREE.MathUtils.clamp(
-        THREE.MathUtils.lerp(COASTAL_NPC_SKILL_MIN, COASTAL_NPC_SKILL_MAX, paceNorm) + (Math.random() - 0.5) * 0.06,
-        COASTAL_NPC_SKILL_MIN,
-        COASTAL_NPC_SKILL_MAX
+        THREE.MathUtils.lerp(diffCfg.skillMin, diffCfg.skillMax, paceNorm) + (Math.random() - 0.5) * 0.06,
+        diffCfg.skillMin,
+        diffCfg.skillMax
       );
       racers.push({
         id: idx,
@@ -206,6 +208,7 @@ export class CoastalGravelSimulation {
   public currentWindDir = 1;
   public currentWindSpeedKmh = 8;
   public secretTurbo = false;
+  private difficulty: CareerDifficulty = 'medium';
   public stats: RaceStats = {
     distanceKm: 0,
     avgSpeedKmh: 0,
@@ -223,6 +226,7 @@ export class CoastalGravelSimulation {
   private photoCooldown = 0;
   private splashCooldown = 0;
   private crocCooldown = 0;
+  private crocHitCooldown = 0;
   private speedSum = 0;
   private speedSamples = 0;
 
@@ -243,7 +247,8 @@ export class CoastalGravelSimulation {
     this.totalLaps = laps === 3 ? 3 : 2;
   }
 
-  public reset(racers: RacerState[], playerBike: BikeType): void {
+  public reset(racers: RacerState[], playerBike: BikeType, difficulty: CareerDifficulty = 'medium'): void {
+    this.difficulty = difficulty;
     this.secretTurbo = false;
     this.raceTime = 0;
     this.currentLap = 1;
@@ -256,6 +261,7 @@ export class CoastalGravelSimulation {
     this.photoCooldown = 0;
     this.splashCooldown = 0;
     this.crocCooldown = 0;
+    this.crocHitCooldown = 0;
     this.speedSum = 0;
     this.speedSamples = 0;
     this.stats = {
@@ -309,10 +315,30 @@ export class CoastalGravelSimulation {
     dt: number,
     isWet = false
   ): void {
+    const clampedDt = Math.min(dt, 0.05);
+    const FIXED_DT = 1 / 120;
+    const steps = Math.max(1, Math.min(6, Math.ceil(clampedDt / FIXED_DT)));
+    const subDt = clampedDt / steps;
+    for (let s = 0; s < steps; s++) {
+      const subInput: RaceInput =
+        s === 0 ? input : { ...input, hop: false, bell: false };
+      this.stepFixed(racers, subInput, track, callbacks, subDt, isWet);
+    }
+  }
+
+  private stepFixed(
+    racers: RacerState[],
+    input: RaceInput,
+    track: CoastalGravelTrack,
+    callbacks: CoastalCallbacks,
+    dt: number,
+    isWet: boolean
+  ): void {
     this.raceTime += dt;
     if (this.photoCooldown > 0) this.photoCooldown = Math.max(0, this.photoCooldown - dt);
     if (this.splashCooldown > 0) this.splashCooldown = Math.max(0, this.splashCooldown - dt);
     if (this.crocCooldown > 0) this.crocCooldown = Math.max(0, this.crocCooldown - dt);
+    if (this.crocHitCooldown > 0) this.crocHitCooldown = Math.max(0, this.crocHitCooldown - dt);
 
     // Update crossing wildlife
     for (const w of track.wildlife) {
@@ -345,7 +371,12 @@ export class CoastalGravelSimulation {
       const ws = track.wrapS(r.totalS);
       const sample = track.sampleAt(ws, this.tmpSample);
       const surface = track.getSurfaceAt(ws, r.lat);
-      const surfMult = SURFACE_MULT[r.bikeType][surface];
+      const coastalDiff = CAREER_DIFFICULTY_CONFIG[this.difficulty].coastal;
+      const baseSurfMult = SURFACE_MULT[r.bikeType][surface];
+      const surfMult =
+        r.isPlayer && (surface === 'sand' || surface === 'mud_water')
+          ? THREE.MathUtils.clamp(baseSurfMult + coastalDiff.heavySurfaceDelta, 0.55, 1.1)
+          : baseSurfMult;
       const wind = track.getWindAt(ws);
 
       if (r.isPlayer) {
@@ -366,7 +397,7 @@ export class CoastalGravelSimulation {
 
         if (this.crocCooldown <= 0) {
           for (const c of track.crocodiles) {
-            if (Math.abs(ws - c.s) < 22) {
+            if (wrapTrackAbsDist(ws, c.s, track.length) < 22) {
               this.crocCooldown = 6.0;
               callbacks.onCrocNear();
               break;
@@ -374,7 +405,7 @@ export class CoastalGravelSimulation {
           }
         }
 
-        if (this.photoCooldown <= 0 && Math.abs(ws - track.photoS) < 10 && r.speed > 10) {
+        if (this.photoCooldown <= 0 && wrapTrackAbsDist(ws, track.photoS, track.length) < 10 && r.speed > 10) {
           this.photoCooldown = 12.0;
           this.stats.photosTaken++;
           r.stamina = Math.min(1, r.stamina + 0.15);
@@ -461,17 +492,41 @@ export class CoastalGravelSimulation {
           );
         }
 
+        const prevLat = r.lat;
+        const wb = track.woodBridge;
+        const prevOnBridge =
+          ws >= wb.sStart && ws <= wb.sEnd && Math.abs(prevLat - wb.latCenter) <= wb.halfWidth;
         const steerResp = r.bikeType === 'seli' || r.bikeType === 'gravel' ? 8.2 : 7.0;
         const windPush = (wind.speedKmh / 45) * wind.dir * (r.hopY > 0.1 ? 2.2 : 0.85);
         r.latVel += (input.steer * steerResp - r.latVel * 4.5 + windPush) * dt;
-        r.lat = THREE.MathUtils.clamp(r.lat + r.latVel * dt, -sample.halfWidth + 0.6, sample.halfWidth - 0.6);
+        const minLat = -sample.halfWidth + 0.6;
+        const maxLat = sample.halfWidth - 0.6;
+        const nextLat = r.lat + r.latVel * dt;
+        if (nextLat < minLat) {
+          r.lat = minLat;
+          r.latVel = Math.max(0, r.latVel);
+        } else if (nextLat > maxLat) {
+          r.lat = maxLat;
+          r.latVel = Math.min(0, r.latVel);
+        } else {
+          r.lat = nextLat;
+        }
+        if (!prevOnBridge && ws > wb.sStart + 3.5 && ws < wb.sEnd - 3.5 && r.hopY < 0.35) {
+          const leftSide = wb.latCenter - wb.halfWidth;
+          if (prevLat < leftSide && r.lat >= leftSide - 0.25) {
+            r.lat = leftSide - 0.35;
+            r.latVel = Math.min(0, r.latVel);
+            r.speed *= 0.992;
+          }
+        }
         r.lean += (input.steer * 0.34 - r.lean) * 8 * dt;
         r.steerAngle += (input.steer * 0.25 - r.steerAngle) * 10 * dt;
 
         // Hazards: Driftwood logs
         for (const log of track.driftwoodLogs) {
-          if (Math.abs(ws - log.s) < 1.3 && Math.abs(r.lat - log.lat) < log.halfWidth) {
-            if (r.hopY > 0.25) {
+          const wrappedDs = wrapTrackAbsDist(ws, log.s, track.length);
+          if (wrappedDs < 0.85 && Math.abs(r.lat - log.lat) < log.halfWidth) {
+            if (r.hopY > 0.45) {
               if (log.clearCooldown <= 0) {
                 log.clearCooldown = 2.0;
                 r.boostTimer = Math.max(r.boostTimer, 1.0);
@@ -479,19 +534,36 @@ export class CoastalGravelSimulation {
               }
             } else if (log.hitCooldown <= 0) {
               log.hitCooldown = 2.0;
-              r.speed *= 0.75;
+              r.speed *= scaleSpeedHit(0.75, coastalDiff.hitPenaltyMult);
               r.wobbleTimer = 0.5;
               callbacks.onLogHit();
             }
           }
         }
 
-        // Hazards: Wildlife
+        // Hazards: Bank Crocodiles (snout/tail clipping near left bank)
+        if (this.crocHitCooldown <= 0 && r.hopY < 0.45) {
+          for (const c of track.crocodiles) {
+            const wrappedDs = wrapTrackAbsDist(ws, c.s, track.length);
+            if (wrappedDs < 1.5 && r.lat < -4.25) {
+              this.crocHitCooldown = 2.2;
+              r.speed *= scaleSpeedHit(0.72, coastalDiff.hitPenaltyMult);
+              r.wobbleTimer = 0.55;
+              r.lat = Math.min(sample.halfWidth - 0.6, r.lat + 0.65);
+              callbacks.onCrocNear();
+              break;
+            }
+          }
+        }
+
+        // Hazards: Wildlife (per-species hitbox & realistic hop clearance)
         for (const w of track.wildlife) {
-          const ds = Math.abs(ws - w.s);
+          const ds = wrapTrackAbsDist(ws, w.s, track.length);
           const dl = Math.abs(r.lat - w.lat);
-          if (ds < 1.4 && dl < 1.05) {
-            if (r.hopY > 0.25) {
+          const halfS = w.kind === 'chicken' ? 0.45 : w.kind === 'dog' ? 0.65 : 0.7;
+          const halfL = w.kind === 'chicken' ? 0.4 : w.kind === 'dog' ? 0.6 : 0.65;
+          if (ds < halfS && dl < halfL) {
+            if (r.hopY > 0.48) {
               if (w.dodgeCooldown <= 0) {
                 w.dodgeCooldown = 3.0;
                 r.stamina = Math.min(1, r.stamina + 0.12);
@@ -499,7 +571,7 @@ export class CoastalGravelSimulation {
               }
             } else if (w.hitCooldown <= 0) {
               w.hitCooldown = 2.5;
-              r.speed *= 0.75;
+              r.speed *= scaleSpeedHit(0.75, coastalDiff.hitPenaltyMult);
               r.wobbleTimer = 0.5;
               callbacks.onWildlifeHit(w.kind);
             }
@@ -520,15 +592,15 @@ export class CoastalGravelSimulation {
             r.aiPaceTimer = 3.0 + Math.random() * 4.0;
             r.aiPaceTarget = THREE.MathUtils.clamp(
               r.aiBasePace + (Math.random() - 0.5) * 2.0,
-              COASTAL_NPC_PACE_MIN,
-              COASTAL_NPC_PACE_MAX
+              coastalDiff.paceMin,
+              coastalDiff.paceMax
             );
           }
           const paceTarget = r.aiPaceTarget ?? r.aiBasePace;
           r.aiBasePace = THREE.MathUtils.clamp(
             r.aiBasePace + (paceTarget - r.aiBasePace) * Math.min(1, 0.75 * dt),
-            COASTAL_NPC_PACE_MIN,
-            COASTAL_NPC_PACE_MAX
+            coastalDiff.paceMin,
+            coastalDiff.paceMax
           );
         }
 
@@ -647,6 +719,26 @@ export class CoastalGravelSimulation {
         r.finished = true;
         r.finishTime = this.raceTime;
         r.celebrating = true;
+      }
+    }
+
+    // Smooth bike-to-bike lateral separation
+    for (let i = 0; i < racers.length; i++) {
+      for (let j = i + 1; j < racers.length; j++) {
+        const a = racers[i];
+        const b = racers[j];
+        if (Math.abs(a.hopY - b.hopY) > 0.5) continue;
+        const ds = wrapTrackAbsDist(track.wrapS(a.totalS), track.wrapS(b.totalS), track.length);
+        const dLat = a.lat - b.lat;
+        if (ds < 2.2 && Math.abs(dLat) < 0.95) {
+          const push = (0.95 - Math.abs(dLat)) * 0.5;
+          const shift = Math.min(push, 4.2 * dt);
+          const dir = dLat >= 0 ? 1 : -1;
+          const hwA = track.getHalfWidthAt(track.wrapS(a.totalS)) - 0.6;
+          const hwB = track.getHalfWidthAt(track.wrapS(b.totalS)) - 0.6;
+          a.lat = THREE.MathUtils.clamp(a.lat + dir * shift, -hwA, hwA);
+          b.lat = THREE.MathUtils.clamp(b.lat - dir * shift, -hwB, hwB);
+        }
       }
     }
 

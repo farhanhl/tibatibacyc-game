@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FreeRoamWorld } from '../freeroam/freeroam';
 import { t } from '../../core/i18n';
+import { CAREER_DIFFICULTY_CONFIG } from '../../core/difficulty';
 import {
   ALL_POLY_CHARACTER_PATHS,
   attachSeatedPolyCharacter,
@@ -12,7 +13,7 @@ import {
   POLY_VEHICLES,
   PolyCharacterInstance,
 } from '../../assets/polyMollyAssets';
-import { DownhillMedal, WeatherMode } from '../../core/types';
+import { CareerDifficulty, DownhillMedal, WeatherMode } from '../../core/types';
 import { CareerMinimapPin } from './bikeToWorkSim';
 
 export interface KoplingCallbacks {
@@ -48,11 +49,11 @@ interface RestockSpot {
 const HOTSPOT_POOL: readonly HotspotSpec[] = [
   { id: 'halte_utara', labelKey: 'kopling_spot_halte_n', x: -13.2, z: -86, risky: false },
   { id: 'halte_selatan', labelKey: 'kopling_spot_halte_s', x: 13.2, z: 86, risky: false },
-  { id: 'pabrik', labelKey: 'kopling_spot_factory', x: 266, z: -182, risky: false },
+  { id: 'pabrik', labelKey: 'kopling_spot_factory', x: 262, z: -182, risky: false },
   { id: 'rs_bekasi', labelKey: 'kopling_spot_hospital', x: -15, z: 95, risky: false },
   { id: 'alun_alun', labelKey: 'kopling_spot_alun', x: -134, z: 118, risky: false },
   { id: 'taman_kota', labelKey: 'kopling_spot_park', x: 135, z: -16, risky: false },
-  { id: 'bundaran', labelKey: 'kopling_spot_bundaran', x: 42, z: -268, risky: true },
+  { id: 'bundaran', labelKey: 'kopling_spot_bundaran', x: 46, z: -268, risky: true },
   { id: 'protokol', labelKey: 'kopling_spot_protokol', x: 11.5, z: -36, risky: true },
 ];
 
@@ -64,10 +65,10 @@ const RESTOCK_SPOTS: readonly RestockSpot[] = [
 ];
 
 const SHIFT_DURATION_SEC = 180.0;
-const SIDEWALK_Y = 0.16;
 
 export class KoplingController {
   public readonly group = new THREE.Group();
+  public difficulty: CareerDifficulty = 'medium';
   public timeLeft = SHIFT_DURATION_SEC;
   public cupsSold = 0;
   public revenue = 0;
@@ -116,10 +117,13 @@ export class KoplingController {
   private patrolX = -4.5;
   private patrolZ = 220;
   private patrolCooldown = 0;
+  private patrolBumpCooldown = 0;
   private lastHotspotId: string | null = null;
   private disposed = false;
+  private readonly world: FreeRoamWorld;
 
   constructor(world: FreeRoamWorld) {
+    this.world = world;
     this.group.visible = false;
     world.group.add(this.group);
     this.buildHotspotVisuals();
@@ -138,7 +142,7 @@ export class KoplingController {
         ringGeo,
         new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.92 })
       );
-      ring.position.y = SIDEWALK_Y + 0.12;
+      ring.position.y = 0.10;
       const beam = new THREE.Mesh(
         beamGeo,
         new THREE.MeshBasicMaterial({
@@ -164,7 +168,7 @@ export class KoplingController {
             if (this.disposed) return;
             const ch = instantiatePolyCharacter(tpl, c === 0 ? 'wave' : 'idle', 0.94, 1.0);
             const ang = (c - 1) * 0.85;
-            ch.group.position.set(Math.sin(ang) * 1.9, SIDEWALK_Y, Math.cos(ang) * 1.9);
+            ch.group.position.set(Math.sin(ang) * 1.8, 0, Math.cos(ang) * 1.8);
             ch.group.rotation.y = Math.PI + ang;
             g.add(ch.group);
             npcs.push(ch);
@@ -190,13 +194,14 @@ export class KoplingController {
     const beamGeo = new THREE.CylinderGeometry(0.32, 0.65, 13, 12, 1, true);
 
     for (const sp of RESTOCK_SPOTS) {
+      const groundY = this.world.isOnSidewalk(sp.x, sp.z) ? 0.22 : 0.05;
       const g = new THREE.Group();
-      g.position.set(sp.x, 0, sp.z);
+      g.position.set(sp.x, groundY, sp.z);
       const ring = new THREE.Mesh(
         ringGeo,
         new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.88 })
       );
-      ring.position.y = SIDEWALK_Y + 0.12;
+      ring.position.y = 0.10;
       const beam = new THREE.Mesh(
         beamGeo,
         new THREE.MeshBasicMaterial({
@@ -236,8 +241,9 @@ export class KoplingController {
     this.group.visible = visible;
   }
 
-  public reset(): void {
-    this.timeLeft = SHIFT_DURATION_SEC;
+  public reset(difficulty: CareerDifficulty = 'medium'): void {
+    this.difficulty = difficulty;
+    this.timeLeft = CAREER_DIFFICULTY_CONFIG[difficulty].kopling.shiftDurationSec;
     this.cupsSold = 0;
     this.revenue = 0;
     this.stock = this.maxStock;
@@ -255,6 +261,7 @@ export class KoplingController {
     this.patrolAlertActive = false;
     this.patrolAlertTimer = 0;
     this.patrolCooldown = 0;
+    this.patrolBumpCooldown = 0;
     this.lastHotspotId = null;
     this.patrolSegIdx = 0;
     this.patrolT = 0;
@@ -305,7 +312,8 @@ export class KoplingController {
         continue;
       }
       node.group.visible = true;
-      node.group.position.set(hs.spec.x, 0, hs.spec.z);
+      const groundY = this.world.isOnSidewalk(hs.spec.x, hs.spec.z) ? 0.22 : 0.05;
+      node.group.position.set(hs.spec.x, groundY, hs.spec.z);
       const col = hs.spec.risky ? 0xf97316 : 0xfacc15;
       (node.ring.material as THREE.MeshBasicMaterial).color.setHex(col);
       (node.beam.material as THREE.MeshBasicMaterial).color.setHex(col);
@@ -399,9 +407,11 @@ export class KoplingController {
     world: FreeRoamWorld,
     dt: number,
     elapsed: number,
-    callbacks: KoplingCallbacks
-  ): void {
-    if (this.finished) return;
+    callbacks: KoplingCallbacks,
+    hopY = 0
+  ): { bumped: boolean; pushX: number; pushZ: number } {
+    const out = { bumped: false, pushX: 0, pushZ: 0 };
+    if (this.finished) return out;
     this.updateVisuals(dt, elapsed);
 
     this.timeLeft = Math.max(0, this.timeLeft - dt);
@@ -413,17 +423,19 @@ export class KoplingController {
       this.restockProgress = 0;
       if (this.buyerProp) this.buyerProp.visible = false;
       callbacks.onFinish();
-      return;
+      return out;
     }
 
     if (this.bellCalledTimer > 0) this.bellCalledTimer = Math.max(0, this.bellCalledTimer - dt);
     if (this.patrolCooldown > 0) this.patrolCooldown = Math.max(0, this.patrolCooldown - dt);
+    if (this.patrolBumpCooldown > 0) this.patrolBumpCooldown = Math.max(0, this.patrolBumpCooldown - dt);
 
     // Move patrol car along main avenue loop
+    const kopDiff = CAREER_DIFFICULTY_CONFIG[this.difficulty].kopling;
     const a = this.patrolWaypoints[this.patrolSegIdx];
     const b = this.patrolWaypoints[(this.patrolSegIdx + 1) % this.patrolWaypoints.length];
     const segLen = Math.max(1, Math.hypot(b.x - a.x, b.z - a.z));
-    this.patrolT += (11.5 * dt) / segLen;
+    this.patrolT += (kopDiff.patrolSpeed * dt) / segLen;
     if (this.patrolT >= 1) {
       this.patrolT -= 1;
       this.patrolSegIdx = (this.patrolSegIdx + 1) % this.patrolWaypoints.length;
@@ -432,8 +444,38 @@ export class KoplingController {
     const pB = this.patrolWaypoints[(this.patrolSegIdx + 1) % this.patrolWaypoints.length];
     this.patrolX = pA.x + (pB.x - pA.x) * this.patrolT;
     this.patrolZ = pA.z + (pB.z - pA.z) * this.patrolT;
+    const patrolYaw = Math.atan2(pB.x - pA.x, pB.z - pA.z);
     this.patrolGroup.position.set(this.patrolX, 0.04, this.patrolZ);
-    this.patrolGroup.rotation.y = Math.atan2(pB.x - pA.x, pB.z - pA.z);
+    this.patrolGroup.rotation.y = patrolYaw;
+
+    // Physical OBB collision between player and patrol car
+    if (!onFlyover && hopY < 1.9) {
+      const dx = px - this.patrolX;
+      const dz = pz - this.patrolZ;
+      const sinP = Math.sin(patrolYaw);
+      const cosP = Math.cos(patrolYaw);
+      const fwd = dx * sinP + dz * cosP;
+      const side = dx * cosP - dz * sinP;
+      const halfW = 1.05 + 0.55;
+      const halfL = 2.4 + 0.55;
+      if (Math.abs(side) < halfW && Math.abs(fwd) < halfL) {
+        const penSide = halfW - Math.abs(side);
+        const penFwd = halfL - Math.abs(fwd);
+        if (penSide < penFwd) {
+          const pushSide = (side >= 0 ? 1 : -1) * (penSide + 0.06);
+          out.pushX = pushSide * cosP;
+          out.pushZ = -pushSide * sinP;
+        } else {
+          const pushFwd = (fwd >= 0 ? 1 : -1) * (penFwd + 0.06);
+          out.pushX = pushFwd * sinP;
+          out.pushZ = pushFwd * cosP;
+        }
+        if (this.patrolBumpCooldown <= 0) {
+          this.patrolBumpCooldown = 1.4;
+          out.bumped = true;
+        }
+      }
+    }
 
     // Tick hotspots & check Bus Surge
     for (let i = 0; i < this.activeHotspots.length; i++) {
@@ -452,11 +494,11 @@ export class KoplingController {
     let restockingNow = false;
     if (this.stock < this.maxStock && !onFlyover) {
       for (const sp of RESTOCK_SPOTS) {
-        if (Math.hypot(px - sp.x, pz - sp.z) < 6.0) {
+        if (Math.hypot(px - sp.x, pz - sp.z) < 3.6) {
           this.inRestock = true;
           if (speedAbs < 4.5) {
             restockingNow = true;
-            this.restockProgress = Math.min(1, this.restockProgress + dt / 1.8);
+            this.restockProgress = Math.min(1, this.restockProgress + dt / kopDiff.restockSec);
             if (this.restockProgress >= 1) {
               this.stock = this.maxStock;
               this.restockProgress = 0;
@@ -476,7 +518,7 @@ export class KoplingController {
     this.inHotspot = null;
     if (!onFlyover) {
       for (const hs of this.activeHotspots) {
-        if (Math.hypot(px - hs.spec.x, pz - hs.spec.z) < 6.8) {
+        if (Math.hypot(px - hs.spec.x, pz - hs.spec.z) < 3.8) {
           this.inHotspot = hs;
           break;
         }
@@ -494,13 +536,13 @@ export class KoplingController {
     ) {
       if (!this.patrolAlertActive) {
         this.patrolAlertActive = true;
-        this.patrolAlertTimer = 4.0;
+        this.patrolAlertTimer = kopDiff.patrolAlertSec;
       } else {
         this.patrolAlertTimer -= dt;
         if (this.patrolAlertTimer <= 0) {
           this.patrolAlertActive = false;
           this.patrolCooldown = 12.0;
-          const fine = 35;
+          const fine = kopDiff.patrolFine;
           this.revenue = Math.max(0, this.revenue - fine);
           this.streak = 1;
           this.patrolFines++;
@@ -518,7 +560,7 @@ export class KoplingController {
 
     // Vending transaction when stopped inside hotspot after ringing bell
     if (this.inHotspot && speedAbs < 4.5 && this.stock > 0 && this.bellCalledTimer > 0) {
-      this.saleProgress = Math.min(1, this.saleProgress + dt / 1.25);
+      this.saleProgress = Math.min(1, this.saleProgress + dt / kopDiff.brewSec);
       if (this.buyerProp) {
         this.buyerProp.visible = true;
         this.buyerProp.position.set(px, 1.85 + Math.sin(elapsed * 5) * 0.1, pz);
@@ -549,6 +591,7 @@ export class KoplingController {
       this.saleProgress = Math.max(0, this.saleProgress - dt * 0.7);
       if (this.buyerProp) this.buyerProp.visible = false;
     }
+    return out;
   }
 
   public getMedal(): DownhillMedal {

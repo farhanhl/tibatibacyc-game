@@ -341,11 +341,11 @@ export class DownhillTrack {
       this.rocks.push({ s: L * r, lat, radius, hitCooldown: 0, clearCooldown: 0 });
     }
 
-    // 3 Rolling Boulder Triggers (Falling Scree) in Sector 03
+    // 3 Rolling Boulder Triggers (Falling Scree) in Sector 03 (spawn off-track)
     this.fallingRocks.push(
-      { s: L * 0.465, lat: -3.5, startLat: -3.5, dir: 1, active: false, progress: 0, cooldown: 0 },
-      { s: L * 0.53, lat: 3.5, startLat: 3.5, dir: -1, active: false, progress: 0, cooldown: 0 },
-      { s: L * 0.605, lat: -3.5, startLat: -3.5, dir: 1, active: false, progress: 0, cooldown: 0 }
+      { s: L * 0.465, lat: -7.0, startLat: -7.0, dir: 1, active: false, progress: 0, cooldown: 0 },
+      { s: L * 0.53, lat: 7.0, startLat: 7.0, dir: -1, active: false, progress: 0, cooldown: 0 },
+      { s: L * 0.605, lat: -7.0, startLat: -7.0, dir: 1, active: false, progress: 0, cooldown: 0 }
     );
 
     // 5 Crossing Mountain Wildlife
@@ -360,7 +360,7 @@ export class DownhillTrack {
     this.proGates.push(
       { s: L * 0.24, lat: -2.4, halfWidth: 1.5, cleared: false },
       { s: L * 0.54, lat: 2.3, halfWidth: 1.5, cleared: false },
-      { s: L * 0.78, lat: -2.2, halfWidth: 1.5, cleared: false }
+      { s: L * 0.74, lat: -2.2, halfWidth: 1.5, cleared: false }
     );
 
     // 2 Crosswind Zones in Sector 04 (Windy Ridge)
@@ -408,7 +408,16 @@ export class DownhillTrack {
       const ds = s - r.s;
       if (ds >= -r.length && ds <= 0 && Math.abs(lat - r.lat) <= r.halfWidth) {
         const u = (ds + r.length) / r.length; // 0 -> 1 at lip
-        return r.height * Math.pow(u, 1.35);
+        return r.height * u;
+      }
+    }
+    return 0;
+  }
+
+  getBridgeHeight(s: number, lat: number): number {
+    for (const br of this.woodBridges) {
+      if (s >= br.sStart && s <= br.sEnd && Math.abs(lat - br.latCenter) <= br.halfWidth) {
+        return 0.21;
       }
     }
     return 0;
@@ -487,10 +496,15 @@ export class DownhillTrack {
     out.bankAngle = THREE.MathUtils.lerp(a.bankAngle, b.bankAngle, t);
     out.halfWidth = THREE.MathUtils.lerp(a.halfWidth, b.halfWidth, t);
 
-    const bankLift = Math.sin(out.bankAngle) * lat;
+    const bankLat = THREE.MathUtils.clamp(lat, -out.halfWidth, out.halfWidth);
+    const overLeft = Math.max(0, -out.halfWidth - lat);
+    const overRight = Math.max(0, lat - out.halfWidth);
+    const vergeOffset = overLeft * 0.22 - overRight * 0.2;
+    const bankLift = Math.sin(out.bankAngle) * bankLat + vergeOffset;
     const rampLift = includeRamp ? this.getRampHeight(clampedS, lat) : 0;
+    const bridgeLift = includeRamp ? this.getBridgeHeight(clampedS, lat) : 0;
     out.pos.addScaledVector(out.right, lat);
-    out.pos.y += bankLift + rampLift;
+    out.pos.y += bankLift + rampLift + bridgeLift;
 
     out.surface = this.getSurface(clampedS, lat);
     out.sectorId = this.getSector(clampedS).id;

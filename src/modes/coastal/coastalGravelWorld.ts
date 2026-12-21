@@ -114,7 +114,7 @@ export class CoastalGravelWorld {
   private readonly oceanMat: THREE.MeshStandardMaterial;
   private readonly windSocks: Array<{ group: THREE.Group; swivel?: THREE.Object3D }> = [];
   private readonly animatedChars: PolyCharacterInstance[] = [];
-  private readonly wildlifeMeshes: Array<{ group: THREE.Group; baseS: number }> = [];
+  private readonly wildlifeMeshes: Array<{ group: THREE.Group; baseS: number } | undefined> = [];
   private readonly boats: Array<{
     group: THREE.Group;
     cx: number;
@@ -289,6 +289,8 @@ export class CoastalGravelWorld {
 
   private buildTrackRibbon(): void {
     const segs = 420;
+    const cols = 4;
+    const stride = cols + 1;
     const positions: number[] = [];
     const colors: number[] = [];
     const uvs: number[] = [];
@@ -300,30 +302,36 @@ export class CoastalGravelWorld {
       const dist = (i / segs) * this.track.length;
       this.track.sampleAt(dist, s);
       const hw = s.halfWidth;
-      const surf = this.track.getSurfaceAt(dist, 0);
-
-      if (surf === 'wood_pier') col.setHex(0x8b5a2b);
-      else if (surf === 'asphalt') col.setHex(0x363d4b);
-      else if (surf === 'sand') col.setHex(0xe2c78c);
-      else if (surf === 'mud_water') col.setHex(0x1f6f78);
-      else col.setHex(0xa89f91);
-
       const bankOff = Math.sin(s.bankAngle) * hw * 0.45;
-      const lx = s.pos.x - s.right.x * hw;
-      const ly = s.pos.y - bankOff + 0.04;
-      const lz = s.pos.z - s.right.z * hw;
-      const rx = s.pos.x + s.right.x * hw;
-      const ry = s.pos.y + bankOff + 0.04;
-      const rz = s.pos.z + s.right.z * hw;
 
-      positions.push(lx, ly, lz, rx, ry, rz);
-      colors.push(col.r, col.g, col.b, col.r, col.g, col.b);
-      uvs.push(0, dist / 7, 1, dist / 7);
+      for (let c = 0; c <= cols; c++) {
+        const uLat = c / cols;
+        const frac = -1 + uLat * 2;
+        const lat = frac * hw;
+        const surf = this.track.getSurfaceAt(dist, lat);
+
+        if (surf === 'wood_pier') col.setHex(0x8b5a2b);
+        else if (surf === 'asphalt') col.setHex(0x363d4b);
+        else if (surf === 'sand') col.setHex(0xe2c78c);
+        else if (surf === 'mud_water') col.setHex(0x1f6f78);
+        else col.setHex(0xa89f91);
+
+        positions.push(
+          s.pos.x + s.right.x * lat,
+          s.pos.y + bankOff * frac + 0.04,
+          s.pos.z + s.right.z * lat
+        );
+        colors.push(col.r, col.g, col.b);
+        uvs.push(uLat, dist / 7);
+      }
 
       if (i < segs) {
-        const b = i * 2;
-        // +Y upward winding so track top surface renders cleanly
-        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        const r0 = i * stride;
+        const r1 = (i + 1) * stride;
+        for (let c = 0; c < cols; c++) {
+          // +Y upward winding so track top surface renders cleanly
+          indices.push(r0 + c, r0 + c + 1, r1 + c, r0 + c + 1, r1 + c + 1, r1 + c);
+        }
       }
     }
 
@@ -396,6 +404,29 @@ export class CoastalGravelWorld {
           post.position.set(px, (cy + groundY) * 0.5, pz);
           this.group.add(post);
         }
+      }
+    }
+
+    // Approach & Exit Ramps (4.5m sloped planks rising from ground to +0.44m)
+    const rampLen = 4.5;
+    const rampSteps = 4;
+    for (const endDir of [-1, 1] as const) {
+      for (let k = 0; k < rampSteps; k++) {
+        const u = (k + 0.5) / rampSteps; // 0 -> 1 from outer end to deck
+        const dist = endDir < 0 ? wb.sStart - (1 - u) * rampLen : wb.sEnd + (1 - u) * rampLen;
+        this.track.sampleAt(dist, s);
+        const rx = s.pos.x + s.right.x * wb.latCenter;
+        const rz = s.pos.z + s.right.z * wb.latCenter;
+        const ry = s.pos.y + u * 0.42;
+        const yaw = Math.atan2(s.tangent.x, s.tangent.z);
+        const plank = new THREE.Mesh(
+          new THREE.BoxGeometry(wb.halfWidth * 2, 0.12, rampLen / rampSteps + 0.12),
+          plankMat
+        );
+        plank.position.set(rx, ry, rz);
+        plank.rotation.y = yaw;
+        plank.rotation.x = endDir * -0.095;
+        this.group.add(plank);
       }
     }
   }
@@ -717,8 +748,9 @@ export class CoastalGravelWorld {
       }
     } catch {}
 
-    // 8. Crossing Wildlife (dog, chicken, pig)
-    for (const w of this.track.wildlife) {
+    // 8. Crossing Wildlife (dog, chicken, pig) — fixed-slot indexing
+    for (let wi = 0; wi < this.track.wildlife.length; wi++) {
+      const w = this.track.wildlife[wi];
       try {
         const path =
           w.kind === 'dog' ? POLY_ANIMALS.dog : w.kind === 'chicken' ? POLY_ANIMALS.chicken : POLY_ANIMALS.pig;
@@ -726,7 +758,7 @@ export class CoastalGravelWorld {
         if (this.disposed) return;
         const { group } = instantiatePolyStatic(tpl, 1.05);
         this.group.add(group);
-        this.wildlifeMeshes.push({ group, baseS: w.s });
+        this.wildlifeMeshes[wi] = { group, baseS: w.s };
       } catch {}
     }
 
@@ -739,11 +771,15 @@ export class CoastalGravelWorld {
           const lx = s.pos.x + s.right.x * log.lat;
           const lz = s.pos.z + s.right.z * log.lat;
           const ly = s.pos.y + Math.sin(s.bankAngle) * log.lat * 0.45 + 0.06;
+          const pivot = new THREE.Group();
+          pivot.position.set(lx, ly, lz);
+          pivot.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
+          pivot.rotation.z = Math.PI * 0.5;
           const { group } = instantiatePolyStatic(logTpl, 0.35);
-          group.position.set(lx, ly, lz);
-          group.rotation.z = Math.PI * 0.5;
-          group.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
-          this.group.add(group);
+          // dead-tree.glb has base pivot at Y=0..6.88; shift by half-length so mesh centers on log.lat
+          group.position.y = -1.204;
+          pivot.add(group);
+          this.group.add(pivot);
         }
       }
     } catch {}

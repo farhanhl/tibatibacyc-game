@@ -4331,3 +4331,102 @@ canvas.cam-dragging {
     min-height: 44px;
   }
 }
+
+/* ============================================================
+   Career Difficulty Carousel & HUD/Finish Badges
+   ============================================================ */
+#career-difficulty-picker[hidden],
+#hud-diff-badge[hidden] {
+  display: none !important;
+}
+
+#career-difficulty-picker {
+  flex-shrink: 0;
+}
+
+.garage-card #career-diff-slide {
+  height: auto;
+  min-height: 62px;
+  padding: 8px 10px 7px;
+  gap: 3px;
+}
+
+#career-diff-tag {
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+#career-diff-dots {
+  margin-top: 3px;
+}
+
+@media (max-height: 520px),
+(max-width: 720px) {
+  .garage-card #career-diff-slide {
+    height: auto;
+    min-height: 52px;
+    padding: 6px 8px 5px;
+    gap: 2px;
+  }
+}
+
+#career-diff-slide.is-easy {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.14), rgba(15, 19, 28, 0.72));
+}
+
+#career-diff-slide.is-medium {
+  border-color: rgba(200, 62, 55, 0.5);
+  background: linear-gradient(180deg, rgba(200, 62, 55, 0.14), rgba(15, 19, 28, 0.72));
+}
+
+#career-diff-slide.is-high {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.16), rgba(15, 19, 28, 0.72));
+}
+
+.hud-diff-badge,
+.finish-diff-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 19, 28, 0.78);
+  color: #f1f5f9;
+  margin-top: 3px;
+}
+
+.finish-diff-pill {
+  margin-top: 0;
+  margin-left: 6px;
+}
+
+.hud-diff-badge.is-easy,
+.finish-diff-pill.is-easy {
+  border-color: rgba(52, 211, 153, 0.6);
+  background: rgba(16, 185, 129, 0.18);
+  color: #a7f3d0;
+}
+
+.hud-diff-badge.is-medium,
+.finish-diff-pill.is-medium {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(200, 62, 55, 0.2);
+  color: #fecaca;
+}
+
+.hud-diff-badge.is-high,
+.finish-diff-pill.is-high {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}

@@ -176,6 +176,17 @@ export class AnomalyCyclist {
     track.sampleTrack(r.totalS, this.tmpSample);
     this.mesh.update(r, this.tmpSample);
 
+    if (!player.finished && player.shortcutId < 0 && Math.abs(r.hopY - player.hopY) < 0.5) {
+      const ds = Math.abs(r.totalS - player.totalS);
+      const dLat = player.lat - r.lat;
+      if (ds < 2.2 && Math.abs(dLat) < 0.95) {
+        const push = (0.95 - Math.abs(dLat)) * 0.65;
+        const dir = dLat >= 0 ? 1 : -1;
+        player.lat = THREE.MathUtils.clamp(player.lat + dir * push, -ROAD_HALF_WIDTH + 0.6, ROAD_HALF_WIDTH - 0.6);
+        player.wobbleTimer = Math.max(player.wobbleTimer, 0.25);
+      }
+    }
+
     if (!this.passAudioPlayed && r.totalS >= player.totalS - 12) {
       this.passAudioPlayed = true;
       onOvertakePlayer();
@@ -388,6 +399,17 @@ export class AnomalyPeloton {
 
       track.sampleTrack(r.totalS, this.tmpSample);
       this.meshes[i].update(r, this.tmpSample);
+
+      if (!player.finished && player.shortcutId < 0 && Math.abs(r.hopY - player.hopY) < 0.5) {
+        const ds = Math.abs(r.totalS - player.totalS);
+        const dLat = player.lat - r.lat;
+        if (ds < 2.2 && Math.abs(dLat) < 0.95) {
+          const push = (0.95 - Math.abs(dLat)) * 0.65;
+          const dir = dLat >= 0 ? 1 : -1;
+          player.lat = THREE.MathUtils.clamp(player.lat + dir * push, -ROAD_HALF_WIDTH + 0.6, ROAD_HALF_WIDTH - 0.6);
+          player.wobbleTimer = Math.max(player.wobbleTimer, 0.25);
+        }
+      }
     }
 
     if (!this.notified && maxS >= player.totalS - 18) {
@@ -698,6 +720,17 @@ class SpecialAnomalyBase {
       this.rig.crankY,
       this.rig.crankZ
     );
+
+    if (!player.finished && player.shortcutId < 0 && Math.abs(player.hopY) < 0.6) {
+      const ds = Math.abs(this.totalS - player.totalS);
+      const dLat = player.lat - this.lat;
+      if (ds < 2.4 && Math.abs(dLat) < 0.95) {
+        const push = (0.95 - Math.abs(dLat)) * 0.65;
+        const dir = dLat >= 0 ? 1 : -1;
+        player.lat = THREE.MathUtils.clamp(player.lat + dir * push, -ROAD_HALF_WIDTH + 0.6, ROAD_HALF_WIDTH - 0.6);
+        player.wobbleTimer = Math.max(player.wobbleTimer, 0.28);
+      }
+    }
 
     if (!this.passNotified && this.totalS >= player.totalS - 14) {
       this.passNotified = true;

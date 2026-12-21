@@ -23,6 +23,7 @@ export type CameraMode = 'chase' | 'low' | 'helmet';
 export type WeatherMode = 'cerah' | 'gerimis';
 export type TimeOfDay = 'pagi' | 'siang' | 'sore' | 'malam';
 export type QualityPreset = 'ringan' | 'standar' | 'tinggi';
+export type CareerDifficulty = 'easy' | 'medium' | 'high';
 export type Language = 'en' | 'id';
 export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel' | 'mtb' | 'commuter' | 'kopling';
 export type BikeLiveryId =
@@ -66,6 +67,7 @@ export interface RaceStats {
   obstaclesCleared?: number;
   flowBest?: number;
   medal?: DownhillMedal;
+  difficulty?: CareerDifficulty;
 }
 
 export interface DistrictInfo {
@@ -296,6 +298,7 @@ export interface MatchLogDoc {
   username: string;
   mode: GameMode;
   bike: BikeType;
+  difficulty?: CareerDifficulty;
   rank: number | null;
   laps: number | null;
   finishTime: number | null;

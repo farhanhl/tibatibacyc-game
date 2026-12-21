@@ -510,30 +510,41 @@ export class DownhillWorld {
       this.group.add(lip);
     }
 
-    // Skinny Wooden Bridges
+    // Skinny Wooden Bridges (segmented along curve so planks never drift off the collision lane)
+    const brP0 = new THREE.Vector3();
+    const brP1 = new THREE.Vector3();
+    const brMid = new THREE.Vector3();
     for (const br of this.track.woodBridges) {
       const len = br.sEnd - br.sStart;
-      const sMid = (br.sStart + br.sEnd) * 0.5;
-      this.track.samplePose(sMid, br.latCenter, this.tmpSample);
-      const bridgeGrp = new THREE.Group();
-      bridgeGrp.position.copy(this.tmpSample.pos);
-      bridgeGrp.lookAt(
-        this.tmpSample.pos.x + this.tmpSample.tangent.x * 10,
-        this.tmpSample.pos.y + this.tmpSample.tangent.y * 10,
-        this.tmpSample.pos.z + this.tmpSample.tangent.z * 10
-      );
-      const plankDeck = new THREE.Mesh(
-        new THREE.BoxGeometry(br.halfWidth * 2, 0.18, len),
-        woodMat
-      );
-      plankDeck.position.y = 0.12;
-      bridgeGrp.add(plankDeck);
-      for (const sx of [-br.halfWidth, br.halfWidth]) {
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, len), darkWoodMat);
-        curb.position.set(sx, 0.24, 0);
-        bridgeGrp.add(curb);
+      const segs = Math.max(8, Math.ceil(len / 3.5));
+      for (let i = 0; i < segs; i++) {
+        const s0 = br.sStart + (i / segs) * len;
+        const s1 = br.sStart + ((i + 1) / segs) * len;
+        this.track.samplePose(s0, br.latCenter, this.tmpSample, false);
+        brP0.copy(this.tmpSample.pos);
+        this.track.samplePose(s1, br.latCenter, this.tmpSampleB, false);
+        brP1.copy(this.tmpSampleB.pos);
+        const segLen = brP0.distanceTo(brP1) + 0.14;
+        brMid.copy(brP0).lerp(brP1, 0.5);
+
+        const segGrp = new THREE.Group();
+        segGrp.position.copy(brMid);
+        segGrp.lookAt(brP1);
+
+        const plankDeck = new THREE.Mesh(
+          new THREE.BoxGeometry(br.halfWidth * 2, 0.18, segLen),
+          woodMat
+        );
+        plankDeck.position.y = 0.12;
+        segGrp.add(plankDeck);
+
+        for (const sx of [-br.halfWidth, br.halfWidth]) {
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, segLen), darkWoodMat);
+          curb.position.set(sx, 0.24, 0);
+          segGrp.add(curb);
+        }
+        this.group.add(segGrp);
       }
-      this.group.add(bridgeGrp);
     }
 
     // Exposed Pine Roots
@@ -900,11 +911,11 @@ export class DownhillWorld {
       );
       logMesh.position.copy(this.tmpSample.pos);
       logMesh.position.y += 0.28;
-      logMesh.rotation.set(0, yaw, Math.PI / 2);
+      logMesh.rotation.set(0, yaw, Math.PI / 2 - this.tmpSample.bankAngle);
       this.group.add(logMesh);
 
-      // Decorative dead-tree root beside log
-      this.sampleTerrainPos(fl.s, fl.lat > 0 ? 6.5 : -6.5, this.tmpSampleB);
+      // Decorative dead-tree root beside log (clear of trail)
+      this.sampleTerrainPos(fl.s, (fl.lat > 0 ? 1 : -1) * (this.tmpSample.halfWidth + 3.4), this.tmpSampleB);
       if (this.track.isClearOfTrack(this.tmpSampleB.pos.x, this.tmpSampleB.pos.z, 5.5)) {
         fallenLogs.push({ x: this.tmpSampleB.pos.x, y: this.tmpSampleB.pos.y - 0.1, z: this.tmpSampleB.pos.z, rotY: yaw, scale: 0.85 });
       }
@@ -1309,14 +1320,8 @@ export class DownhillWorld {
       if (this.propR) this.propR.rotation.z -= 38 * dt;
     }
 
-    // 3. Animate Trail Wildlife
+    // 3. Render Trail Wildlife (movement/cooldowns ticked at 120Hz in DownhillSimulation)
     for (const w of this.track.wildlife) {
-      if (w.hitCooldown > 0) w.hitCooldown = Math.max(0, w.hitCooldown - dt);
-      if (w.clearCooldown > 0) w.clearCooldown = Math.max(0, w.clearCooldown - dt);
-      w.lat += w.dir * w.speed * dt;
-      if (w.lat > 3.6) w.dir = -1;
-      else if (w.lat < -3.6) w.dir = 1;
-
       if (w.group) {
         this.track.samplePose(w.s, w.lat, this.tmpSample);
         w.group.position.copy(this.tmpSample.pos);
@@ -1328,23 +1333,14 @@ export class DownhillWorld {
       }
     }
 
-    // 4. Animate Rolling Falling Rocks
+    // 4. Render Rolling Falling Rocks (movement/cooldowns ticked at 120Hz in DownhillSimulation)
     for (const fr of this.track.fallingRocks) {
-      if (fr.cooldown > 0) fr.cooldown = Math.max(0, fr.cooldown - dt);
-      if (fr.active) {
-        fr.progress += dt * 0.85;
-        fr.lat = fr.startLat + fr.dir * fr.progress * 7.0;
-        if (fr.mesh) {
-          this.track.samplePose(fr.s, fr.lat, this.tmpSample);
-          fr.mesh.position.copy(this.tmpSample.pos);
-          fr.mesh.position.y += 0.55;
-          fr.mesh.rotation.z -= fr.dir * 7 * dt;
-          fr.mesh.visible = true;
-        }
-        if (fr.progress >= 1.15) {
-          fr.active = false;
-          if (fr.mesh) fr.mesh.visible = false;
-        }
+      if (fr.active && fr.mesh) {
+        this.track.samplePose(fr.s, fr.lat, this.tmpSample);
+        fr.mesh.position.copy(this.tmpSample.pos);
+        fr.mesh.position.y += 0.55;
+        fr.mesh.rotation.z -= fr.dir * 7 * dt;
+        fr.mesh.visible = true;
       } else if (fr.mesh) {
         fr.mesh.visible = false;
       }

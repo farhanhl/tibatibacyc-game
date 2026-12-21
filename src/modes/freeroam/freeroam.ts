@@ -3,6 +3,12 @@ import { buildHorizonHillsRing } from '../race/city';
 import { CyclistMesh } from '../../entities/cyclist';
 import { getUnlockedBikes } from '../../core/progression';
 import {
+  ObbCollider,
+  SpatialCircleGrid,
+  obbIntersectsCircle,
+  resolveCircleVsObb,
+} from '../../core/collision';
+import {
   localizeBoatLabel,
   localizeEasterEggLabel,
   localizeMission,
@@ -832,9 +838,20 @@ export class FreeRoamWorld {
     { name: 'Jembatan Kalimalang', x: 0, z: 305, radius: 26 },
     { name: 'Sungai Hutan Kota Bekasi', x: -382, z: 0, radius: 34 },
   ];
-  readonly ramps: Array<{ x: number; z: number; halfW: number; halfL: number; cooldown: number }> = [];
+  readonly ramps: Array<{
+    x: number;
+    z: number;
+    halfW: number;
+    halfL: number;
+    rotY: number;
+    height: number;
+    cooldown: number;
+  }> = [];
   readonly aabbs: AABBCollider[] = [];
   readonly circles: CircleCollider[] = [];
+  readonly ellipses: Array<{ x: number; z: number; rx: number; rz: number }> = [];
+  readonly obbs: ObbCollider[] = [];
+  readonly propGrid = new SpatialCircleGrid(24);
   readonly vehicles: FreeRoamVehicle[] = [];
   readonly cityBuses: CityBusState[] = [];
   private readonly cityBusRoutePts: Array<{ x: number; z: number; s: number; yaw: number }> = [];
@@ -893,7 +910,7 @@ export class FreeRoamWorld {
   private readonly trafficLights: TrafficLightRig[] = [];
   private readonly lrtTrains: Array<{ group: THREE.Group; x: number; dir: 1 | -1; speed: number }> = [];
   private readonly anglers: AnglerAnim[] = [];
-  private readonly watercrafts: WatercraftAnim[] = [];
+  readonly watercrafts: WatercraftAnim[] = [];
   private gravelRaceBarriersGroup: THREE.Group | null = null;
   private courierModeActive = false;
 
@@ -1836,6 +1853,7 @@ export class FreeRoamWorld {
         const bol = new THREE.Mesh(wfBolGeo, wfBolMat);
         bol.position.set(bx, 0.45, bz);
         this.group.add(bol);
+        this.propGrid.add({ x: bx, z: bz, r: 0.26 });
       }
     }
   }
@@ -1971,6 +1989,12 @@ export class FreeRoamWorld {
         this.circles.push({ x: FLYOVER_X, z, r: 1.5 });
       }
     }
+
+    // Solid under-ramp & side-wall colliders for low flyover ramp bellies (leaving +/-8m mouths open)
+    this.aabbs.push(
+      { minX: FLYOVER_X - 6.6, maxX: FLYOVER_X + 6.6, minZ: FLYOVER_Z_MIN + 8, maxZ: FLYOVER_Z_MIN + 48 },
+      { minX: FLYOVER_X - 6.6, maxX: FLYOVER_X + 6.6, minZ: FLYOVER_Z_MAX - 48, maxZ: FLYOVER_Z_MAX - 8 }
+    );
 
     const deckGeo = new THREE.BufferGeometry();
     deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
@@ -2688,7 +2712,7 @@ export class FreeRoamWorld {
     pitch.scale.set(1.1, 0.85, 1);
     pitch.position.set(sx, 0.08, sz);
     this.group.add(outer, roof, pitch);
-    this.circles.push({ x: sx, z: sz, r: 58 });
+    this.ellipses.push({ x: sx, z: sz, rx: 63.8, rz: 49.3 });
 
     const towerMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
     const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
@@ -2704,6 +2728,7 @@ export class FreeRoamWorld {
       bank.position.set(sx + fx, 29.5, sz + fz);
       bank.lookAt(sx, 2, sz);
       this.group.add(pole, bank);
+      this.circles.push({ x: sx + fx, z: sz + fz, r: 1.4 });
     }
 
     // Authentic Tugu Patriot / Bambu Runcing Bekasi (-44, -44)
@@ -2737,7 +2762,7 @@ export class FreeRoamWorld {
       spear.add(shaft, tip);
       this.group.add(spear);
     }
-    this.circles.push({ x: tx, z: tz, r: 8.2 });
+    this.circles.push({ x: tx, z: tz, r: 9.8 });
   }
 
   private buildAlunAlun(conblockMat: THREE.MeshStandardMaterial): void {
@@ -2880,7 +2905,15 @@ export class FreeRoamWorld {
       const ramp = new THREE.Mesh(buildWedgeGeo(dirSign), rampMat);
       ramp.position.set(rx, 0, az);
       this.group.add(ramp);
-      this.ramps.push({ x: rx, z: az, halfW: 3.0, halfL: 3.4, cooldown: 0 });
+      this.ramps.push({
+        x: rx,
+        z: az,
+        halfW: 2.8,
+        halfL: 3.2,
+        rotY: dirSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5,
+        height: 1.0,
+        cooldown: 0,
+      });
     }
   }
 
@@ -3020,8 +3053,7 @@ export class FreeRoamWorld {
       })
       .catch(() => {});
     this.group.add(msq);
-    this.aabbs.push({ minX: mx - 17, maxX: mx + 17, minZ: mz - 17, maxZ: mz + 17 });
-    this.circles.push({ x: mx, z: mz, r: 18 });
+    this.aabbs.push({ minX: mx - 15.9, maxX: mx + 15.9, minZ: mz - 15.9, maxZ: mz + 15.9 });
     void glassMallMat;
   }
 
@@ -3314,6 +3346,7 @@ export class FreeRoamWorld {
       }
       this.group.add(grp);
       this.aabbs.push({ minX: tx - 4.5, maxX: tx + 4.5, minZ: tz - 10, maxZ: tz - 7.8 });
+      this.aabbs.push({ minX: tx - 4.5, maxX: tx + 4.5, minZ: tz - 1.0, maxZ: tz + 1.0 });
       this.aabbs.push({ minX: tx - 4.5, maxX: tx + 4.5, minZ: tz + 7.8, maxZ: tz + 10 });
       this.photoLandmarks.push({ name: 'Gerbang Tol Bekasi Barat', x: tx, z: tz, radius: 22 });
     }
@@ -3351,7 +3384,6 @@ export class FreeRoamWorld {
       this.group.add(grp);
       this.aabbs.push({ minX: -13.4, maxX: -8.75, minZ: jz - 4.75, maxZ: jz + 4.75 });
       this.aabbs.push({ minX: 8.75, maxX: 13.4, minZ: jz - 4.75, maxZ: jz + 4.75 });
-      this.circles.push({ x: -11.1, z: jz, r: 5.0 }, { x: 11.1, z: jz, r: 5.0 });
     }
 
     // 6. TUGU "BEKASI" 3D + PAPAN SUHU "PLANET BEKASI"
@@ -3370,10 +3402,11 @@ export class FreeRoamWorld {
       const monBack = monSign.clone();
       monBack.rotation.y = Math.PI * 1.25;
       this.group.add(plinth, monSign, monBack);
-      this.aabbs.push({ minX: -29, maxX: -19, minZ: 19, maxZ: 29 });
+      this.obbs.push({ x: -24, z: 24, halfW: 6.25, halfL: 1.6, rotY: Math.PI * 0.25 });
 
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 4.32, 8), darkSteelMat);
       pole.position.set(-15, 2.16, 18);
+      this.propGrid.add({ x: -15, z: 18, r: 0.28 });
       this.planetTempMat = makeLitSignMat(
         makeSignTexture('31°C PAGI', 'BEKASI CERAH · GOWES SANTAI', '#090b10', '#22c55e', '#facc15')
       );
@@ -3428,10 +3461,9 @@ export class FreeRoamWorld {
       }
       this.group.add(grp);
       const swapped = Math.abs(Math.sin(rotY)) > 0.5;
-      const hx = swapped ? 2.6 : 3.6;
-      const hz = swapped ? 3.6 : 2.6;
+      const hx = swapped ? 2.25 : 2.60;
+      const hz = swapped ? 2.60 : 2.25;
       this.aabbs.push({ minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz });
-      this.circles.push({ x, z, r: 3.8 });
       const fx = Math.sin(rotY);
       const fz = Math.cos(rotY);
       const mx = x + fx * 4.4;
@@ -3455,10 +3487,9 @@ export class FreeRoamWorld {
     ];
     const busShelters: PolyInstanceTransform[] = busShelterSpecs.map(([bx, bz, rotY]) => {
       const swapped = Math.abs(Math.sin(rotY)) > 0.5;
-      const hx = swapped ? 1.6 : 3.4;
-      const hz = swapped ? 3.4 : 1.6;
+      const hx = swapped ? 1.15 : 2.95;
+      const hz = swapped ? 2.95 : 1.15;
       this.aabbs.push({ minX: bx - hx, maxX: bx + hx, minZ: bz - hz, maxZ: bz + hz });
-      this.circles.push({ x: bx, z: bz, r: 3.8 });
       return { x: bx, y: -0.32, z: bz, rotY, scale: 1.25 };
     });
     buildInstancedPolyModel(POLY_UTILITIES.busShelter, busShelters, this.group);
@@ -3506,7 +3537,8 @@ export class FreeRoamWorld {
         grp.add(p);
       }
       this.group.add(grp);
-      this.circles.push({ x: -26, z: 242, r: 4.5 });
+      this.propGrid.add({ x: -27.2, z: 238.8, r: 0.22 });
+      this.propGrid.add({ x: -27.2, z: 245.2, r: 0.22 });
     }
 
     // 10. PEDAGANG STARLING & GEROBAK BAKSO / NASI GORENG (PolyMolly carriage.glb)
@@ -3520,7 +3552,7 @@ export class FreeRoamWorld {
       rotY: number
     ): void => {
       gerobakCarriages.push({ x, y: 0.04, z, rotY, scale: 0.92 });
-      this.circles.push({ x, z, r: 1.4 });
+      this.circles.push({ x, z, r: 1.2 });
       const mx = x + Math.sin(rotY) * 2.8;
       const mz = z + Math.cos(rotY) * 2.8;
       this.interactShops.push({ name: title, item, kind, x: mx, z: mz, radius: 2.3 });
@@ -3529,7 +3561,7 @@ export class FreeRoamWorld {
     addGerobak('STARLING BEKASI', 'Kopi Sachet Es', 'drink', -124, 122, 0);
     addGerobak('STARLING KALIMALANG', 'Es Teh Manis', 'drink', -24, 274, Math.PI);
     addGerobak('BAKSO SOLO MAS JOKO', 'Bakso Urat Komplit', 'food', -158, 122, 0);
-    addGerobak('NASGOR TEK-TEK', 'Nasi Goreng Gila', 'food', 24, 155, -Math.PI * 0.5);
+    addGerobak('NASGOR TEK-TEK', 'Nasi Goreng Gila', 'food', 15.5, 174, -Math.PI * 0.5);
     buildInstancedPolyModel(POLY_UTILITIES.carriage, gerobakCarriages, this.group);
 
     // 11. PAK OGAH DI U-TURN
@@ -3677,6 +3709,7 @@ export class FreeRoamWorld {
         const table = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.8, 1.1), woodMat);
         table.position.set(bx, 0.45, 162);
         cfd.add(tent, table);
+        this.aabbs.push({ minX: bx - 1.4, maxX: bx + 1.4, minZ: 162 - 0.6, maxZ: 162 + 0.6 });
       }
       this.group.add(cfd);
       this.cfdGroup = cfd;
@@ -3718,7 +3751,24 @@ export class FreeRoamWorld {
       ];
       for (const hs of houseSpecs) {
         this.polyHouses.push(hs);
-        this.aabbs.push({ minX: hs.x - 6.5, maxX: hs.x + 6.5, minZ: hs.z - 6.5, maxZ: hs.z + 6.5 });
+        const swapped = Math.abs(Math.sin(hs.rotY)) > 0.5;
+        const baseW =
+          hs.relPath === POLY_BUILDINGS.cottage
+            ? 4.1
+            : hs.relPath === POLY_BUILDINGS.splitLevel
+              ? 6.9
+              : 5.7;
+        const baseD =
+          hs.relPath === POLY_BUILDINGS.cottage
+            ? 4.0
+            : hs.relPath === POLY_BUILDINGS.craftsman
+              ? 6.15
+              : hs.relPath === POLY_BUILDINGS.splitLevel
+                ? 5.35
+                : 5.7;
+        const hx = (swapped ? baseD : baseW) * hs.scale;
+        const hz = (swapped ? baseW : baseD) * hs.scale;
+        this.aabbs.push({ minX: hs.x - hx, maxX: hs.x + hx, minZ: hs.z - hz, maxZ: hs.z + hz });
       }
     }
   }
@@ -3820,7 +3870,22 @@ export class FreeRoamWorld {
     }
 
     this.group.add(grp);
-    this.circles.push({ x, z, r: kind === 'kiosk' ? 3.5 : 7.5 });
+    const shopBaseHalf =
+      kind === 'cafe'
+        ? [5.2, 2.5]
+        : kind === 'cafe-large'
+          ? [5.5, 2.6]
+          : kind === 'store'
+            ? [6.3, 3.45]
+            : kind === 'store-2'
+              ? [6.05, 4.55]
+              : kind === 'supermarket'
+                ? [5.3, 4.55]
+                : [3.2, 2.7];
+    const shopSwapped = Math.abs(Math.sin(rotY)) > 0.5;
+    const shopHx = shopSwapped ? shopBaseHalf[1] : shopBaseHalf[0];
+    const shopHz = shopSwapped ? shopBaseHalf[0] : shopBaseHalf[1];
+    this.aabbs.push({ minX: x - shopHx, maxX: x + shopHx, minZ: z - shopHz, maxZ: z + shopHz });
     const fx = Math.sin(rotY);
     const fz = Math.cos(rotY);
     this.shopFronts.push({ x, z, fx, fz });
@@ -3944,7 +4009,7 @@ export class FreeRoamWorld {
       [-18, 170, Math.PI * 0.5],
     ];
     const pklCarriages: PolyInstanceTransform[] = pklCoords.map(([px, pz, rotY]) => {
-      this.circles.push({ x: px, z: pz, r: 2.0 });
+      this.circles.push({ x: px, z: pz, r: 1.25 });
       return { x: px, y: -0.32, z: pz, rotY: rotY + Math.PI * 0.5, scale: 0.96 };
     });
     buildInstancedPolyModel(POLY_UTILITIES.carriage, pklCarriages, this.group);
@@ -4025,7 +4090,10 @@ export class FreeRoamWorld {
         const rotY = cor.axis === 'x' ? (side > 0 ? Math.PI : 0) : side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
         midAptTransforms.push({ x: ax, y: -0.32, z: az, rotY, scale: 1.55 });
         placedRukos.push({ x: ax, z: az, r: 9.0 });
-        this.aabbs.push({ minX: ax - 7.5, maxX: ax + 7.5, minZ: az - 7.5, maxZ: az + 7.5 });
+        const aptSwapped = Math.abs(Math.sin(rotY)) > 0.5;
+        const aptHx = aptSwapped ? 7.6 : 4.65;
+        const aptHz = aptSwapped ? 4.65 : 7.6;
+        this.aabbs.push({ minX: ax - aptHx, maxX: ax + aptHx, minZ: az - aptHz, maxZ: az + aptHz });
       }
     }
     buildInstancedPolyModel(POLY_BUILDINGS.apartment, midAptTransforms, this.group);
@@ -4641,6 +4709,7 @@ export class FreeRoamWorld {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.05, 8), logMat);
       post.position.set(sx, 2.025, 0);
       gap.add(post);
+      this.propGrid.add({ x: -296, z: sx, r: 0.30 });
     }
     const gBar = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.55, 0.45), woodMat);
     gBar.position.set(0, 4.3, 0);
@@ -4678,7 +4747,15 @@ export class FreeRoamWorld {
       plank.position.set(0, 0.75, 1.98);
       rampGrp.add(wedge, plank);
       this.group.add(rampGrp);
-      this.ramps.push({ x: rp.x, z: rp.z, halfW: 2.3, halfL: 2.5, cooldown: 0 });
+      this.ramps.push({
+        x: rp.x,
+        z: rp.z,
+        halfW: 1.9,
+        halfL: 2.2,
+        rotY: Math.atan2(rTan.x, rTan.z),
+        height: 0.78,
+        cooldown: 0,
+      });
     }
 
     const logGeo = new THREE.CylinderGeometry(0.22, 0.25, 4.4, 8);
@@ -4816,6 +4893,7 @@ export class FreeRoamWorld {
       } else {
         forestDeadTransforms.push({ x: tx, y: ty, z: tz, rotY, scale: 0.95 + fRand() * 0.3 });
       }
+      this.propGrid.add({ x: tx, z: tz, r: 0.36 });
       tCount++;
     }
     buildInstancedPolyModel(POLY_TREES.tree, forestTreeTransforms, this.group);
@@ -4849,13 +4927,15 @@ export class FreeRoamWorld {
       const side = i % 2 === 0 ? -1 : 1;
       const rx = getForestRiverX(rz) + side * (8.8 + fRand() * 3.0);
       const ry = getForestTerrainY(rx, rz);
+      const rockScale = 0.75 + fRand() * 0.95;
       forestRockTransforms.push({
         x: rx,
         y: ry - 0.08,
         z: rz,
         rotY: fRand() * Math.PI * 2,
-        scale: 0.75 + fRand() * 0.95,
+        scale: rockScale,
       });
+      this.propGrid.add({ x: rx, z: rz, r: rockScale * 0.65 });
     }
     for (let i = 0; i < 16; i++) {
       const kx = -245 + i * 32;
@@ -5304,10 +5384,12 @@ export class FreeRoamWorld {
       if (Math.abs(x - getForestRiverX(-263)) > 11) {
         fenceSegs.push({ x, z: -263, yaw: 0 });
         fencePosts.push({ x: x - 6, z: -263 }, { x: x + 6, z: -263 });
+        this.aabbs.push({ minX: x - 6.0, maxX: x + 6.0, minZ: -263.35, maxZ: -262.65 });
       }
       if (Math.abs(x - getForestRiverX(243)) > 11) {
         fenceSegs.push({ x, z: 243, yaw: 0 });
         fencePosts.push({ x: x - 6, z: 243 }, { x: x + 6, z: 243 });
+        this.aabbs.push({ minX: x - 6.0, maxX: x + 6.0, minZ: 242.65, maxZ: 243.35 });
       }
     }
     if (fenceSegs.length > 0) {
@@ -5354,13 +5436,22 @@ export class FreeRoamWorld {
     const addSuburbHouse = (hx: number, hz: number, rotY: number): void => {
       if (!isClearOfOutskirts(hx, hz, 8)) return;
       const bucket = hCount % houseModels.length;
+      const sc = bucket === 1 ? 1.15 : 1.0;
       houseBuckets[bucket].push({
         x: hx,
         y: -0.35,
         z: hz,
         rotY,
-        scale: bucket === 1 ? 1.15 : 1.0,
+        scale: sc,
       });
+      if (hx >= -475 && hx <= 385 && hz >= -355 && hz <= 365) {
+        const swapped = Math.abs(Math.sin(rotY)) > 0.5;
+        const bw = bucket === 1 ? 4.1 : bucket === 3 ? 6.9 : 5.7;
+        const bd = bucket === 1 ? 4.0 : bucket === 2 ? 6.15 : bucket === 3 ? 5.35 : 5.7;
+        const ax = (swapped ? bd : bw) * sc;
+        const az = (swapped ? bw : bd) * sc;
+        this.aabbs.push({ minX: hx - ax, maxX: hx + ax, minZ: hz - az, maxZ: hz + az });
+      }
       placedOutskirts.push({ x: hx, z: hz, r: 7.5 });
       hCount++;
     };
@@ -5578,6 +5669,11 @@ export class FreeRoamWorld {
 
       grp.add(pL, pR, bar, signBack, signFace);
       this.group.add(grp);
+      const cosG = Math.cos(sp.yaw);
+      const sinG = Math.sin(sp.yaw);
+      for (const lx of [-8.8, 8.8]) {
+        this.propGrid.add({ x: sp.x + lx * cosG, z: sp.z - lx * sinG, r: 0.38 });
+      }
     }
   }
 
@@ -5615,6 +5711,7 @@ export class FreeRoamWorld {
 
       grp.add(rLens, yLens, gLens);
       this.group.add(grp);
+      this.propGrid.add({ x: px, z: pz, r: 0.28 });
       const axis: 'x' | 'z' = Math.abs(Math.sin(rotY)) > 0.5 ? 'x' : 'z';
       const ix = Math.round(px / 280) * 280;
       const iz = pz > 150 ? 260 : 0;
@@ -5628,6 +5725,7 @@ export class FreeRoamWorld {
     const benches: PolyInstanceTransform[] = [];
     const addBench = (x: number, y: number, z: number, rotY: number): void => {
       benches.push({ x, y, z, rotY, scale: 1.15 });
+      this.obbs.push({ x, z, halfW: 0.85, halfL: 0.36, rotY });
     };
 
     // 1. Alun-Alun M. Hasibuan: central fountain plaza ring
@@ -6336,7 +6434,7 @@ export class FreeRoamWorld {
         speed: baseSpeed,
         baseSpeed,
         halfW: isBus ? 1.25 : isTruk ? 1.15 : isMoto ? 0.45 : 1.05,
-        halfL: isBus ? 3.85 : isTruk ? 3.05 : isMoto ? 1.0 : 2.2,
+        halfL: isBus ? 3.85 : isTruk ? 3.62 : rt.variant === 'chopper' ? 1.34 : isMoto ? 1.0 : 2.2,
         dodgeOffset: 0,
         latShift: 0,
         dodgeTimer: 0,
@@ -6533,7 +6631,7 @@ export class FreeRoamWorld {
 
   private updateCityBuses(
     dt: number,
-    excludePos?: { x: number; z: number },
+    excludePos?: { x: number; y: number; z: number },
     onTrafficHorn?: () => void
   ): void {
     if (this.cityBusTotalLen <= 0) return;
@@ -6591,8 +6689,8 @@ export class FreeRoamWorld {
         }
       }
 
-      // Yield to player cyclist directly in front of the bus
-      if (excludePos && desiredSpeed > 0.5) {
+      // Yield to player cyclist directly in front of the bus (ground level only)
+      if (excludePos && excludePos.y < 2.5 && desiredSpeed > 0.5) {
         const dx = excludePos.x - bus.x;
         const dz = excludePos.z - bus.z;
         const fwd = dx * Math.sin(bus.yaw) + dz * Math.cos(bus.yaw);
@@ -6678,6 +6776,17 @@ export class FreeRoamWorld {
       { path: POLY_VEHICLES.chopper, x: 245, z: -80, rotY: Math.PI * 0.5 },
     ];
     for (const pv of parkedVehicles) {
+      const isGt = pv.path === POLY_VEHICLES.gtCar;
+      const isCar = pv.path === POLY_VEHICLES.patrolCar || pv.path === POLY_VEHICLES.companyCar;
+      const isScooter = pv.path === POLY_VEHICLES.courierScooter;
+      const isChopper = pv.path === POLY_VEHICLES.chopper;
+      this.obbs.push({
+        x: pv.x,
+        z: pv.z,
+        halfW: isGt ? 1.02 : isCar ? 1.0 : isChopper ? 0.44 : isScooter ? 0.4 : 0.42,
+        halfL: isGt ? 2.35 : isCar ? 2.3 : isChopper ? 1.32 : isScooter ? 0.98 : 1.08,
+        rotY: pv.rotY,
+      });
       void loadPolyAsset(pv.path)
         .then((tpl) => {
           const inst = instantiatePolyStatic(tpl, 1.0);
@@ -7284,7 +7393,11 @@ export class FreeRoamWorld {
         }
       }
 
-      if (excludePos && desiredSpeed > 0.5 && !onFly) {
+      if (
+        excludePos &&
+        desiredSpeed > 0.5 &&
+        (onFly ? excludePos.y >= 2.0 && Math.abs(excludePos.x - FLYOVER_X) < 7.0 : excludePos.y < 2.5)
+      ) {
         const pxAxis = v.axis === 'x' ? excludePos.x : excludePos.z;
         const pxCross = v.axis === 'x' ? excludePos.z : excludePos.x;
         const distAhead = (pxAxis - v.pos) * v.dir;
@@ -7648,6 +7761,7 @@ export class FreeRoamSimulation {
   private mountStartX = 0;
   private mountStartZ = 0;
   private mountStartYaw = 0;
+  private readonly tmpPropCircles: CircleCollider[] = [];
   private approachTimer = 0;
   bikeX = 0;
   bikeY = 0;
@@ -8161,6 +8275,18 @@ export class FreeRoamSimulation {
     const onBridge = BRIDGE_XS.some((bx) => Math.abs(x - bx) < 6.5);
     if (onBridge && z >= 272 && z <= 338) return getBridgeHeight(z);
     if (isOnForestBridge(x, z)) return getForestBridgeY(x, z);
+    for (const ramp of world.ramps) {
+      const dx = x - ramp.x;
+      const dz = z - ramp.z;
+      const cosR = Math.cos(ramp.rotY);
+      const sinR = Math.sin(ramp.rotY);
+      const lx = dx * cosR - dz * sinR;
+      const lz = dx * sinR + dz * cosR;
+      if (Math.abs(lx) < ramp.halfW && lz >= -ramp.halfL && lz <= ramp.halfL) {
+        const u = THREE.MathUtils.clamp((lz + ramp.halfL) / (2 * ramp.halfL), 0, 1);
+        return (isInForest(x, z) ? getForestTerrainY(x, z) : 0.05) + u * ramp.height;
+      }
+    }
     if (isInForest(x, z)) return getForestTerrainY(x, z);
     return world.isOnSidewalk(x, z) ? 0.22 : 0.05;
   }
@@ -8282,87 +8408,159 @@ export class FreeRoamSimulation {
   private resolveWorldCollisions(
     world: FreeRoamWorld,
     playerR: number
-  ): { hit: boolean; normalX: number; normalZ: number } {
+  ): { hit: boolean; normalX: number; normalZ: number; maxPen: number } {
     const r = this.player;
     let hit = false;
-    let normalX = 0;
-    let normalZ = 0;
-    for (const c of world.circles) {
-      const dx = this.x - c.x;
-      const dz = this.z - c.z;
-      const dist = Math.hypot(dx, dz);
-      const minR = c.r + playerR;
-      if (dist < minR && dist > 1e-4) {
-        const nx = dx / dist;
-        const nz = dz / dist;
-        this.x = c.x + nx * minR;
-        this.z = c.z + nz * minR;
-        r.speed *= 0.92;
-        hit = true;
-        normalX = nx;
-        normalZ = nz;
-      }
-    }
-    for (const hub of world.clubRaceHubs) {
-      if (!hub.group.visible) continue;
-      for (const c of hub.colliders) {
+    let sumNx = 0;
+    let sumNz = 0;
+    let maxPen = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const c of world.circles) {
         const dx = this.x - c.x;
         const dz = this.z - c.z;
         const dist = Math.hypot(dx, dz);
         const minR = c.r + playerR;
         if (dist < minR && dist > 1e-4) {
+          const pen = minR - dist;
           const nx = dx / dist;
           const nz = dz / dist;
           this.x = c.x + nx * minR;
           this.z = c.z + nz * minR;
-          r.speed *= 0.92;
+          if (pass === 0) r.speed *= 0.92;
           hit = true;
-          normalX = nx;
-          normalZ = nz;
+          maxPen = Math.max(maxPen, pen);
+          sumNx += nx;
+          sumNz += nz;
         }
       }
-    }
-    for (const box of world.aabbs) {
-      const cx = THREE.MathUtils.clamp(this.x, box.minX, box.maxX);
-      const cz = THREE.MathUtils.clamp(this.z, box.minZ, box.maxZ);
-      const dx = this.x - cx;
-      const dz = this.z - cz;
-      const dist = Math.hypot(dx, dz);
-      if (dist < playerR) {
-        let nx = 0;
-        let nz = 0;
-        if (dist > 1e-4) {
-          nx = dx / dist;
-          nz = dz / dist;
-          this.x = cx + nx * playerR;
-          this.z = cz + nz * playerR;
-        } else {
-          const left = this.x - box.minX;
-          const right = box.maxX - this.x;
-          const top = this.z - box.minZ;
-          const bottom = box.maxZ - this.z;
-          const minPen = Math.min(left, right, top, bottom);
-          if (minPen === left) {
-            this.x = box.minX - playerR;
-            nx = -1;
-          } else if (minPen === right) {
-            this.x = box.maxX + playerR;
-            nx = 1;
-          } else if (minPen === top) {
-            this.z = box.minZ - playerR;
-            nz = -1;
-          } else {
-            this.z = box.maxZ + playerR;
-            nz = 1;
+      for (const el of world.ellipses) {
+        const rx = el.rx + playerR;
+        const rz = el.rz + playerR;
+        const dx = this.x - el.x;
+        const dz = this.z - el.z;
+        const qx = dx / rx;
+        const qz = dz / rz;
+        const q = Math.hypot(qx, qz);
+        if (q < 1 && q > 1e-4) {
+          const invQ = 1 / q;
+          const tx = el.x + dx * invQ;
+          const tz = el.z + dz * invQ;
+          const pen = Math.hypot(tx - this.x, tz - this.z);
+          const nx = (dx / (rx * rx)) / Math.max(1e-4, Math.hypot(dx / (rx * rx), dz / (rz * rz)));
+          const nz = (dz / (rz * rz)) / Math.max(1e-4, Math.hypot(dx / (rx * rx), dz / (rz * rz)));
+          this.x = tx;
+          this.z = tz;
+          if (pass === 0) r.speed *= 0.92;
+          hit = true;
+          maxPen = Math.max(maxPen, pen);
+          sumNx += nx;
+          sumNz += nz;
+        }
+      }
+      for (const hub of world.clubRaceHubs) {
+        if (!hub.group.visible) continue;
+        for (const c of hub.colliders) {
+          const dx = this.x - c.x;
+          const dz = this.z - c.z;
+          const dist = Math.hypot(dx, dz);
+          const minR = c.r + playerR;
+          if (dist < minR && dist > 1e-4) {
+            const pen = minR - dist;
+            const nx = dx / dist;
+            const nz = dz / dist;
+            this.x = c.x + nx * minR;
+            this.z = c.z + nz * minR;
+            if (pass === 0) r.speed *= 0.92;
+            hit = true;
+            maxPen = Math.max(maxPen, pen);
+            sumNx += nx;
+            sumNz += nz;
           }
         }
-        r.speed *= 0.92;
-        hit = true;
-        normalX = nx;
-        normalZ = nz;
+      }
+      for (const box of world.aabbs) {
+        const cx = THREE.MathUtils.clamp(this.x, box.minX, box.maxX);
+        const cz = THREE.MathUtils.clamp(this.z, box.minZ, box.maxZ);
+        const dx = this.x - cx;
+        const dz = this.z - cz;
+        const dist = Math.hypot(dx, dz);
+        if (dist < playerR) {
+          let nx = 0;
+          let nz = 0;
+          let pen = 0;
+          if (dist > 1e-4) {
+            pen = playerR - dist;
+            nx = dx / dist;
+            nz = dz / dist;
+            this.x = cx + nx * playerR;
+            this.z = cz + nz * playerR;
+          } else {
+            const left = this.x - box.minX;
+            const right = box.maxX - this.x;
+            const top = this.z - box.minZ;
+            const bottom = box.maxZ - this.z;
+            const minPen = Math.min(left, right, top, bottom);
+            pen = minPen + playerR;
+            if (minPen === left) {
+              this.x = box.minX - playerR;
+              nx = -1;
+            } else if (minPen === right) {
+              this.x = box.maxX + playerR;
+              nx = 1;
+            } else if (minPen === top) {
+              this.z = box.minZ - playerR;
+              nz = -1;
+            } else {
+              this.z = box.maxZ + playerR;
+              nz = 1;
+            }
+          }
+          if (pass === 0) r.speed *= 0.92;
+          hit = true;
+          maxPen = Math.max(maxPen, pen);
+          sumNx += nx;
+          sumNz += nz;
+        }
+      }
+      const nearProps = world.propGrid.query(this.x, this.z, playerR + 2.0, this.tmpPropCircles);
+      for (const c of nearProps) {
+        const dx = this.x - c.x;
+        const dz = this.z - c.z;
+        const dist = Math.hypot(dx, dz);
+        const minR = c.r + playerR;
+        if (dist < minR && dist > 1e-4) {
+          const pen = minR - dist;
+          const nx = dx / dist;
+          const nz = dz / dist;
+          this.x = c.x + nx * minR;
+          this.z = c.z + nz * minR;
+          if (pass === 0) r.speed *= 0.92;
+          hit = true;
+          maxPen = Math.max(maxPen, pen);
+          sumNx += nx;
+          sumNz += nz;
+        }
+      }
+      for (const obb of world.obbs) {
+        const res = resolveCircleVsObb(this.x, this.z, playerR, obb);
+        if (res.hit) {
+          this.x = res.x;
+          this.z = res.z;
+          if (pass === 0) r.speed *= 0.92;
+          hit = true;
+          maxPen = Math.max(maxPen, res.pen);
+          sumNx += res.nx;
+          sumNz += res.nz;
+        }
       }
     }
-    return { hit, normalX, normalZ };
+    const nLen = Math.hypot(sumNx, sumNz);
+    return {
+      hit,
+      normalX: nLen > 1e-4 ? sumNx / nLen : 0,
+      normalZ: nLen > 1e-4 ? sumNz / nLen : 0,
+      maxPen,
+    };
   }
 
   getNearestUndiscoveredDist(world: FreeRoamWorld): { dist: number; name: string } | null {
@@ -8434,6 +8632,9 @@ export class FreeRoamSimulation {
       const camT = THREE.MathUtils.smoothstep(this.crashProgress, 0.0, 0.56);
       this.x = THREE.MathUtils.lerp(this.bikeX, recClamped.x, camT);
       this.z = THREE.MathUtils.lerp(this.bikeZ, recClamped.z, camT);
+      if (!this.bikeOnFlyover) {
+        this.resolveWorldCollisions(world, 0.55);
+      }
       if (this.crashProgress >= 1) {
         this.bikeFallAngle = -1.43;
         this.x = recClamped.x;
@@ -8539,6 +8740,9 @@ export class FreeRoamSimulation {
         const step = Math.min(dist, 4.2 * dt);
         this.x += (dx / dist) * step;
         this.z += (dz / dist) * step;
+        if (!this.onFlyover) {
+          this.resolveWorldCollisions(world, 0.55);
+        }
         const targetYaw = Math.atan2(dx, dz);
         let diff = targetYaw - this.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -8693,6 +8897,41 @@ export class FreeRoamSimulation {
       const fwdZ = Math.cos(this.yaw);
       this.x = THREE.MathUtils.clamp(this.x + fwdX * r.speed * dt, -360, 360);
       this.z = THREE.MathUtils.clamp(this.z + fwdZ * r.speed * dt, 288.5, 321.5);
+      // Collide Speed Boat with 12 canal bridge piers, 4 AI watercrafts, and wooden jetty edge
+      const boatR = 1.4;
+      for (const bx of BRIDGE_XS) {
+        for (const pz of [290, 320]) {
+          for (const side of [-1, 1]) {
+            const px = bx + side * 4.2;
+            const dx = this.x - px;
+            const dz = this.z - pz;
+            const dist = Math.hypot(dx, dz);
+            const minR = boatR + 1.6;
+            if (dist < minR && dist > 1e-4) {
+              this.x = px + (dx / dist) * minR;
+              this.z = pz + (dz / dist) * minR;
+              r.speed *= 0.45;
+            }
+          }
+        }
+      }
+      for (const wc of world.watercrafts) {
+        if (!wc.group.visible) continue;
+        const wcZ = wc.group.position.z;
+        const dx = this.x - wc.x;
+        const dz = this.z - wcZ;
+        const dist = Math.hypot(dx, dz);
+        const minR = boatR + 2.4;
+        if (dist < minR && dist > 1e-4) {
+          this.x = wc.x + (dx / dist) * minR;
+          this.z = wcZ + (dz / dist) * minR;
+          r.speed *= 0.55;
+        }
+      }
+      if (Math.abs(this.x - 55) < 5.5 && this.z > 320.6) {
+        this.z = 320.6;
+        r.speed *= 0.5;
+      }
       this.y = -0.14 + Math.sin(this.elapsedTime * 3.2) * 0.05;
       this.pitchSlope = 0;
       this.currentZone = '06 / WISATA AIR KALIMALANG';
@@ -9067,50 +9306,80 @@ export class FreeRoamSimulation {
     const prevZ = this.z;
     const fwdX = Math.sin(this.yaw);
     const fwdZ = Math.cos(this.yaw);
-    this.x += fwdX * r.speed * dt;
-    this.z += fwdZ * r.speed * dt;
+    const moveDist = Math.abs(r.speed) * dt;
+    const substeps = Math.min(6, Math.max(1, Math.ceil(moveDist / 0.45)));
+    const subDx = (fwdX * r.speed * dt) / substeps;
+    const subDz = (fwdZ * r.speed * dt) / substeps;
+    const preSpeed = Math.abs(r.speed);
+    let worldCol = { hit: false, normalX: 0, normalZ: 0, maxPen: 0 };
 
-    if (!this.onFlyover) {
-      if (
-        Math.abs(this.x - FLYOVER_X) < 6.8 &&
-        ((this.z >= FLYOVER_Z_MIN - 2 && this.z <= FLYOVER_Z_MIN + 24) ||
-          (this.z >= FLYOVER_Z_MAX - 24 && this.z <= FLYOVER_Z_MAX + 2))
-      ) {
-        this.onFlyover = true;
+    for (let sStep = 0; sStep < substeps; sStep++) {
+      const stepPrevX = this.x;
+      const stepPrevZ = this.z;
+      this.x += subDx;
+      this.z += subDz;
+
+      if (!this.onFlyover) {
+        if (
+          Math.abs(this.x - FLYOVER_X) < 6.4 &&
+          ((this.z >= FLYOVER_Z_MIN - 2 && this.z <= FLYOVER_Z_MIN + 6) ||
+            (this.z >= FLYOVER_Z_MAX - 6 && this.z <= FLYOVER_Z_MAX + 2))
+        ) {
+          this.onFlyover = true;
+        }
+      } else {
+        this.x = THREE.MathUtils.clamp(this.x, FLYOVER_X - 6.1, FLYOVER_X + 6.1);
+        if (this.z < FLYOVER_Z_MIN - 2 || this.z > FLYOVER_Z_MAX + 2) {
+          this.onFlyover = false;
+        }
       }
-    } else {
-      this.x = THREE.MathUtils.clamp(this.x, FLYOVER_X - 6.1, FLYOVER_X + 6.1);
-      if (this.z < FLYOVER_Z_MIN - 2 || this.z > FLYOVER_Z_MAX + 2) {
-        this.onFlyover = false;
+
+      this.x = THREE.MathUtils.clamp(this.x, -468, 375);
+      this.z = THREE.MathUtils.clamp(this.z, -345, 355);
+
+      const prevBridgeX =
+        !this.onFlyover && stepPrevZ >= 272 && stepPrevZ <= 338
+          ? BRIDGE_XS.find((bx) => Math.abs(stepPrevX - bx) < 6.5)
+          : undefined;
+      if (prevBridgeX !== undefined && this.z >= 272 && this.z <= 338) {
+        this.x = THREE.MathUtils.clamp(this.x, prevBridgeX - 6.1, prevBridgeX + 6.1);
+      }
+      const prevOnPier =
+        !this.onFlyover && Math.abs(stepPrevX - 55) < 4.8 && stepPrevZ >= 322.5 && stepPrevZ <= 338.0;
+      if (prevOnPier && this.z < 328) {
+        this.x = THREE.MathUtils.clamp(this.x, 50.6, 59.4);
+        this.z = Math.max(322.8, this.z);
+      }
+
+      const onBridge = BRIDGE_XS.some((bx) => Math.abs(this.x - bx) < 6.5);
+      const onPier = !this.onFlyover && Math.abs(this.x - 55) < 4.8 && this.z >= 322.5 && this.z <= 338.0;
+      if (!this.onFlyover && !onBridge && !onPier && this.z > 282 && this.z < 328) {
+        if (this.z < 305) this.z = 282;
+        else this.z = 328;
+      }
+
+      if (!this.onFlyover && !isOnForestBridge(stepPrevX, stepPrevZ) && isOnForestBridge(this.x, this.z)) {
+        const bz = this.z < 0 ? -215 : 205;
+        if (Math.abs(stepPrevZ - bz) > 2.85) {
+          this.z = bz + Math.sign(stepPrevZ - bz) * 3.25;
+          r.speed *= 0.6;
+        }
+      }
+
+      if (!this.onFlyover) {
+        const col = this.resolveWorldCollisions(world, this.onFoot ? 0.55 : 0.85);
+        if (col.hit) {
+          worldCol = col;
+        }
+      }
+      if (this.activeClubRace?.kind === 'gravel_loop') {
+        this.x = THREE.MathUtils.clamp(this.x, -467, -297.2);
+        this.z = THREE.MathUtils.clamp(this.z, -260, 240);
       }
     }
 
-    this.x = THREE.MathUtils.clamp(this.x, -468, 375);
-    this.z = THREE.MathUtils.clamp(this.z, -345, 355);
-
-    const prevBridgeX =
-      !this.onFlyover && prevZ > 282 && prevZ < 328
-        ? BRIDGE_XS.find((bx) => Math.abs(prevX - bx) < 6.5)
-        : undefined;
-    if (prevBridgeX !== undefined && this.z > 282 && this.z < 328) {
-      this.x = THREE.MathUtils.clamp(this.x, prevBridgeX - 6.1, prevBridgeX + 6.1);
-    }
     const onBridge = BRIDGE_XS.some((bx) => Math.abs(this.x - bx) < 6.5);
     const onPier = !this.onFlyover && Math.abs(this.x - 55) < 4.8 && this.z >= 322.5 && this.z <= 338.0;
-    if (!this.onFlyover && !onBridge && !onPier && this.z > 282 && this.z < 328) {
-      if (this.z < 305) this.z = 282;
-      else this.z = 328;
-    }
-
-    const preSpeed = Math.abs(r.speed);
-    let worldCol = { hit: false, normalX: 0, normalZ: 0 };
-    if (!this.onFlyover) {
-      worldCol = this.resolveWorldCollisions(world, this.onFoot ? 0.55 : 0.85);
-    }
-    if (this.activeClubRace?.kind === 'gravel_loop') {
-      this.x = THREE.MathUtils.clamp(this.x, -467, -297.2);
-      this.z = THREE.MathUtils.clamp(this.z, -260, 240);
-    }
 
     if (onPier) {
       this.y = 0.24;
@@ -9151,38 +9420,58 @@ export class FreeRoamSimulation {
       !this.onFoot &&
       !this.onFlyover &&
       worldCol.hit &&
+      worldCol.maxPen >= 0.04 &&
       preSpeed >= 11.2 &&
-      -(fwdX * worldCol.normalX + fwdZ * worldCol.normalZ) >= 0.42
+      -(fwdX * worldCol.normalX + fwdZ * worldCol.normalZ) >= 0.58
     ) {
       this.triggerCrash(callbacks, preSpeed);
       return;
     }
 
-    if (!this.onFoot && !this.onFlyover) {
+    if (!this.onFlyover) {
       for (const ramp of world.ramps) {
-        if (
-          ramp.cooldown <= 0 &&
-          Math.abs(this.x - ramp.x) < ramp.halfW &&
-          Math.abs(this.z - ramp.z) < ramp.halfL &&
-          r.speed > 5.0
-        ) {
-          ramp.cooldown = 1.6;
-          r.hopVel = Math.max(r.hopVel, 9.6);
-          r.hopY = Math.max(r.hopY, 0.1);
-          this.stats.bunnyhops++;
-          this.addCombo(t('combo_ramp'), 0.14, 1.2, callbacks);
-          if (this.activeMission && this.activeMission.kind === 'ramps') {
-            this.missionProgress++;
-            if (this.missionProgress >= this.activeMission.targetCount) {
-              const done = this.activeMission;
-              this.activeMission = null;
-              this.stats.missionsDone = (this.stats.missionsDone ?? 0) + 1;
-              r.stamina = 1.0;
-              r.boostTimer = Math.max(r.boostTimer, 2.2);
-              callbacks.onMissionComplete(done);
-            }
+        const cosR = Math.cos(ramp.rotY);
+        const sinR = Math.sin(ramp.rotY);
+        const dx = this.x - ramp.x;
+        const dz = this.z - ramp.z;
+        const lx = dx * cosR - dz * sinR;
+        const lz = dx * sinR + dz * cosR;
+        const pDx = prevX - ramp.x;
+        const pDz = prevZ - ramp.z;
+        const prevLz = pDx * sinR + pDz * cosR;
+
+        if (Math.abs(lx) < ramp.halfW && lz >= -ramp.halfL && lz <= ramp.halfL) {
+          if (prevLz >= ramp.halfL - 0.15 && lz > ramp.halfL - 0.45 && r.hopY < ramp.height * 0.7) {
+            const pushDist = ramp.halfL + 0.55;
+            this.x = ramp.x + lx * cosR + pushDist * sinR;
+            this.z = ramp.z - lx * sinR + pushDist * cosR;
+            r.speed *= 0.45;
+            continue;
           }
-          callbacks.onRampLaunch();
+          const u = THREE.MathUtils.clamp((lz + ramp.halfL) / (2 * ramp.halfL), 0, 1);
+          const rampSurfY = (isInForest(this.x, this.z) ? getForestTerrainY(this.x, this.z) : 0.05) + u * ramp.height;
+          this.y = Math.max(this.y, rampSurfY);
+
+          const align = fwdX * sinR + fwdZ * cosR;
+          if (!this.onFoot && ramp.cooldown <= 0 && lz > ramp.halfL - 1.1 && align > 0.5 && r.speed > 5.0) {
+            ramp.cooldown = 1.6;
+            r.hopVel = Math.max(r.hopVel, 9.6);
+            r.hopY = Math.max(r.hopY, ramp.height * 0.9);
+            this.stats.bunnyhops++;
+            this.addCombo(t('combo_ramp'), 0.14, 1.2, callbacks);
+            if (this.activeMission && this.activeMission.kind === 'ramps') {
+              this.missionProgress++;
+              if (this.missionProgress >= this.activeMission.targetCount) {
+                const done = this.activeMission;
+                this.activeMission = null;
+                this.stats.missionsDone = (this.stats.missionsDone ?? 0) + 1;
+                r.stamina = 1.0;
+                r.boostTimer = Math.max(r.boostTimer, 2.2);
+                callbacks.onMissionComplete(done);
+              }
+            }
+            callbacks.onRampLaunch();
+          }
         }
       }
     }
@@ -9194,19 +9483,30 @@ export class FreeRoamSimulation {
       const vz = v.axis === 'z' ? v.pos : v.fixedCoord + v.latShift;
       const halfX = v.axis === 'x' ? v.halfL : v.halfW;
       const halfZ = v.axis === 'z' ? v.halfL : v.halfW;
+      const playerRad = this.onFoot ? 0.45 : 0.55;
       const adx = Math.abs(this.x - vx);
       const adz = Math.abs(this.z - vz);
-      if (v.hitCooldown <= 0 && adx < halfX + 0.55 && adz < halfZ + 0.55 && r.hopY < 0.7) {
-        v.hitCooldown = 1.2;
-        if (!this.onFoot && preSpeed >= 10.5) {
-          this.triggerCrash(callbacks, preSpeed);
-          return;
+      const vClearH = v.kind === 'car' ? 2.4 : 1.35;
+      if (adx < halfX + playerRad && adz < halfZ + playerRad && r.hopY < vClearH) {
+        const penX = halfX + playerRad - adx;
+        const penZ = halfZ + playerRad - adz;
+        if (penX < penZ) {
+          this.x = vx + (this.x >= vx ? 1 : -1) * (halfX + playerRad + 0.05);
+        } else {
+          this.z = vz + (this.z >= vz ? 1 : -1) * (halfZ + playerRad + 0.05);
         }
-        r.speed *= 0.65;
-        r.wobbleTimer = 0.45;
-        this.comboCount = 0;
-        this.comboTimer = 0;
-        callbacks.onTrafficBump(v.kind);
+        if (v.hitCooldown <= 0) {
+          v.hitCooldown = 1.2;
+          if (!this.onFoot && preSpeed >= 10.5) {
+            this.triggerCrash(callbacks, preSpeed);
+            return;
+          }
+          r.speed *= 0.65;
+          r.wobbleTimer = 0.45;
+          this.comboCount = 0;
+          this.comboTimer = 0;
+          callbacks.onTrafficBump(v.kind);
+        }
       } else if (
         !this.onFoot &&
         r.speed > 9 &&
@@ -9230,21 +9530,37 @@ export class FreeRoamSimulation {
       if (this.onFlyover) continue;
       const dx = this.x - bus.x;
       const dz = this.z - bus.z;
-      const fwd = dx * Math.sin(bus.yaw) + dz * Math.cos(bus.yaw);
-      const side = dx * Math.cos(bus.yaw) - dz * Math.sin(bus.yaw);
+      const sinB = Math.sin(bus.yaw);
+      const cosB = Math.cos(bus.yaw);
+      const fwd = dx * sinB + dz * cosB;
+      const side = dx * cosB - dz * sinB;
       const adSide = Math.abs(side);
       const adFwd = Math.abs(fwd);
-      if (bus.hitCooldown <= 0 && adSide < bus.halfW + 0.55 && adFwd < bus.halfL + 0.55 && r.hopY < 0.7) {
-        bus.hitCooldown = 1.2;
-        if (!this.onFoot && preSpeed >= 10.5) {
-          this.triggerCrash(callbacks, preSpeed);
-          return;
+      const playerRad = this.onFoot ? 0.45 : 0.55;
+      if (adSide < bus.halfW + playerRad && adFwd < bus.halfL + playerRad && r.hopY < 3.2) {
+        const penSide = bus.halfW + playerRad - adSide;
+        const penFwd = bus.halfL + playerRad - adFwd;
+        let newSide = side;
+        let newFwd = fwd;
+        if (penSide < penFwd) {
+          newSide = (side >= 0 ? 1 : -1) * (bus.halfW + playerRad + 0.05);
+        } else {
+          newFwd = (fwd >= 0 ? 1 : -1) * (bus.halfL + playerRad + 0.05);
         }
-        r.speed *= 0.65;
-        r.wobbleTimer = 0.45;
-        this.comboCount = 0;
-        this.comboTimer = 0;
-        callbacks.onTrafficBump('car');
+        this.x = bus.x + newFwd * sinB + newSide * cosB;
+        this.z = bus.z + newFwd * cosB - newSide * sinB;
+        if (bus.hitCooldown <= 0) {
+          bus.hitCooldown = 1.2;
+          if (!this.onFoot && preSpeed >= 10.5) {
+            this.triggerCrash(callbacks, preSpeed);
+            return;
+          }
+          r.speed *= 0.65;
+          r.wobbleTimer = 0.45;
+          this.comboCount = 0;
+          this.comboTimer = 0;
+          callbacks.onTrafficBump('car');
+        }
       } else if (
         !this.onFoot &&
         r.speed > 9 &&
@@ -9300,7 +9616,16 @@ export class FreeRoamSimulation {
     // Forest Fallen Logs
     if (isInForest(this.x, this.z) && !this.onFoot && r.speed > 4) {
       for (const fl of world.forestLogs) {
-        if (fl.cooldown <= 0 && Math.hypot(this.x - fl.x, this.z - fl.z) < 2.1) {
+        if (
+          fl.cooldown <= 0 &&
+          obbIntersectsCircle(this.x, this.z, 0.35, {
+            x: fl.x,
+            z: fl.z,
+            halfW: 2.2,
+            halfL: 0.28,
+            rotY: fl.yaw,
+          })
+        ) {
           fl.cooldown = 1.6;
           if (r.hopY > 0.22) {
             this.addCombo(t('combo_log'), 0.14, 1.0, callbacks);
