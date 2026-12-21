@@ -108,7 +108,7 @@ export interface ProgressionData {
   showHelmet: boolean;
 }
 
-function defaultProgression(): ProgressionData {
+export function defaultProgression(): ProgressionData {
   return {
     coins: 0,
     unlockedBikes: ['seli'],
@@ -127,53 +127,134 @@ function defaultProgression(): ProgressionData {
   };
 }
 
+export function sanitizeProgression(
+  parsed: Partial<ProgressionData> | null | undefined,
+  maxCoins = 10_000_000
+): ProgressionData {
+  const def = defaultProgression();
+  if (!parsed || typeof parsed !== 'object') return def;
+
+  const validBikes = new Set(BIKE_SHOP_CATALOG.map((b) => b.id));
+  const unlockedBikes =
+    Array.isArray(parsed.unlockedBikes) && parsed.unlockedBikes.length > 0
+      ? Array.from(new Set<BikeType>(['seli', ...parsed.unlockedBikes.filter((b) => validBikes.has(b))]))
+      : def.unlockedBikes;
+
+  const validCyclists = new Set(CYCLIST_SHOP_CATALOG.map((c) => c.id));
+  const unlockedCyclists =
+    Array.isArray(parsed.unlockedCyclists) && parsed.unlockedCyclists.length > 0
+      ? Array.from(
+          new Set<CyclistId>([
+            'cyclist-1',
+            'cyclist-female-1',
+            ...parsed.unlockedCyclists.filter((c) => validCyclists.has(c)),
+          ])
+        )
+      : def.unlockedCyclists;
+
+  const validLiveries = new Set(LIVERY_CATALOG.map((l) => l.id));
+  const unlockedLiveries =
+    Array.isArray(parsed.unlockedLiveries) && parsed.unlockedLiveries.length > 0
+      ? Array.from(
+          new Set<BikeLiveryId>(['default', ...parsed.unlockedLiveries.filter((l) => validLiveries.has(l))])
+        )
+      : def.unlockedLiveries;
+
+  const validBells = new Set(BELL_CATALOG.map((b) => b.id));
+  const unlockedBells =
+    Array.isArray(parsed.unlockedBells) && parsed.unlockedBells.length > 0
+      ? Array.from(
+          new Set<BellStyleId>(['classic', ...parsed.unlockedBells.filter((b) => validBells.has(b))])
+        )
+      : def.unlockedBells;
+
+  const validHelmets = new Set(HELMET_CATALOG.map((h) => h.id));
+  const unlockedHelmets =
+    Array.isArray(parsed.unlockedHelmets) && parsed.unlockedHelmets.length > 0
+      ? Array.from(
+          new Set<HelmetId>(['standard', ...parsed.unlockedHelmets.filter((h) => validHelmets.has(h))])
+        )
+      : def.unlockedHelmets;
+
+  const validHelmetColors = new Set(HELMET_COLOR_CATALOG.map((c) => c.id));
+  const unlockedHelmetColors =
+    Array.isArray(parsed.unlockedHelmetColors) && parsed.unlockedHelmetColors.length > 0
+      ? Array.from(
+          new Set<HelmetColorId>([
+            'white',
+            ...parsed.unlockedHelmetColors.filter((c) => validHelmetColors.has(c)),
+          ])
+        )
+      : def.unlockedHelmetColors;
+
+  const rawCoins =
+    typeof parsed.coins === 'number' && Number.isFinite(parsed.coins)
+      ? Math.max(0, Math.floor(parsed.coins))
+      : 0;
+
+  return {
+    coins: Math.min(maxCoins, rawCoins),
+    unlockedBikes,
+    selectedBike: parsed.selectedBike && unlockedBikes.includes(parsed.selectedBike) ? parsed.selectedBike : 'seli',
+    unlockedCyclists,
+    selectedCyclist:
+      parsed.selectedCyclist && unlockedCyclists.includes(parsed.selectedCyclist)
+        ? parsed.selectedCyclist
+        : 'cyclist-1',
+    unlockedLiveries,
+    selectedLivery:
+      parsed.selectedLivery && unlockedLiveries.includes(parsed.selectedLivery)
+        ? parsed.selectedLivery
+        : 'default',
+    unlockedBells,
+    selectedBell:
+      parsed.selectedBell && unlockedBells.includes(parsed.selectedBell) ? parsed.selectedBell : 'classic',
+    unlockedHelmets,
+    selectedHelmet:
+      parsed.selectedHelmet && unlockedHelmets.includes(parsed.selectedHelmet)
+        ? parsed.selectedHelmet
+        : 'standard',
+    unlockedHelmetColors,
+    selectedHelmetColor:
+      parsed.selectedHelmetColor && unlockedHelmetColors.includes(parsed.selectedHelmetColor)
+        ? parsed.selectedHelmetColor
+        : 'white',
+    showHelmet: typeof parsed.showHelmet === 'boolean' ? parsed.showHelmet : true,
+  };
+}
+
 let cached: ProgressionData | null = null;
+let progressionSyncListener: ((immediate: boolean) => void) | null = null;
+
+export function setProgressionSyncListener(listener: ((immediate: boolean) => void) | null): void {
+  progressionSyncListener = listener;
+}
+
+export function hydrateProgression(data: Partial<ProgressionData>): ProgressionData {
+  cached = sanitizeProgression(data);
+  try {
+    localStorage.setItem(PROGRESSION_KEY, JSON.stringify(cached));
+  } catch {
+    // ignore storage errors
+  }
+  return cached;
+}
+
+export function resetLocalProgressionCache(): void {
+  cached = null;
+  try {
+    localStorage.removeItem(PROGRESSION_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function loadProgression(): ProgressionData {
   if (cached) return cached;
   try {
     const raw = localStorage.getItem(PROGRESSION_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<ProgressionData>;
-      const def = defaultProgression();
-      const validBikes = new Set(BIKE_SHOP_CATALOG.map((b) => b.id));
-      const unlockedBikes = Array.isArray(parsed.unlockedBikes) && parsed.unlockedBikes.length > 0
-        ? Array.from(new Set<BikeType>(['seli', ...parsed.unlockedBikes.filter((b) => validBikes.has(b))]))
-        : def.unlockedBikes;
-      const validCyclists = new Set(CYCLIST_SHOP_CATALOG.map((c) => c.id));
-      const unlockedCyclists = Array.isArray(parsed.unlockedCyclists) && parsed.unlockedCyclists.length > 0
-        ? Array.from(new Set<CyclistId>(['cyclist-1', 'cyclist-female-1', ...parsed.unlockedCyclists.filter((c) => validCyclists.has(c))]))
-        : def.unlockedCyclists;
-      const unlockedLiveries = Array.isArray(parsed.unlockedLiveries) && parsed.unlockedLiveries.length > 0
-        ? Array.from(new Set<BikeLiveryId>(['default', ...parsed.unlockedLiveries]))
-        : def.unlockedLiveries;
-      const unlockedBells = Array.isArray(parsed.unlockedBells) && parsed.unlockedBells.length > 0
-        ? Array.from(new Set<BellStyleId>(['classic', ...parsed.unlockedBells]))
-        : def.unlockedBells;
-      const validHelmets = new Set(HELMET_CATALOG.map((h) => h.id));
-      const unlockedHelmets = Array.isArray(parsed.unlockedHelmets) && parsed.unlockedHelmets.length > 0
-        ? Array.from(new Set<HelmetId>(['standard', ...parsed.unlockedHelmets.filter((h) => validHelmets.has(h))]))
-        : def.unlockedHelmets;
-      const validHelmetColors = new Set(HELMET_COLOR_CATALOG.map((c) => c.id));
-      const unlockedHelmetColors = Array.isArray(parsed.unlockedHelmetColors) && parsed.unlockedHelmetColors.length > 0
-        ? Array.from(new Set<HelmetColorId>(['white', ...parsed.unlockedHelmetColors.filter((c) => validHelmetColors.has(c))]))
-        : def.unlockedHelmetColors;
-      cached = {
-        coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : 0,
-        unlockedBikes,
-        selectedBike: parsed.selectedBike && unlockedBikes.includes(parsed.selectedBike) ? parsed.selectedBike : 'seli',
-        unlockedCyclists,
-        selectedCyclist: parsed.selectedCyclist && unlockedCyclists.includes(parsed.selectedCyclist) ? parsed.selectedCyclist : 'cyclist-1',
-        unlockedLiveries,
-        selectedLivery: parsed.selectedLivery && unlockedLiveries.includes(parsed.selectedLivery) ? parsed.selectedLivery : 'default',
-        unlockedBells,
-        selectedBell: parsed.selectedBell && unlockedBells.includes(parsed.selectedBell) ? parsed.selectedBell : 'classic',
-        unlockedHelmets,
-        selectedHelmet: parsed.selectedHelmet && unlockedHelmets.includes(parsed.selectedHelmet) ? parsed.selectedHelmet : 'standard',
-        unlockedHelmetColors,
-        selectedHelmetColor: parsed.selectedHelmetColor && unlockedHelmetColors.includes(parsed.selectedHelmetColor) ? parsed.selectedHelmetColor : 'white',
-        showHelmet: typeof parsed.showHelmet === 'boolean' ? parsed.showHelmet : true,
-      };
+      cached = sanitizeProgression(JSON.parse(raw) as Partial<ProgressionData>);
       return cached;
     }
   } catch {
@@ -183,13 +264,14 @@ export function loadProgression(): ProgressionData {
   return cached;
 }
 
-export function saveProgression(): void {
+export function saveProgression(immediate = false): void {
   const data = loadProgression();
   try {
     localStorage.setItem(PROGRESSION_KEY, JSON.stringify(data));
   } catch {
     // ignore storage errors
   }
+  progressionSyncListener?.(immediate);
 }
 
 export function getGowesCoins(): number {
@@ -199,7 +281,7 @@ export function getGowesCoins(): number {
 export function addGowesCoins(amount: number): number {
   const data = loadProgression();
   data.coins = Math.max(0, Math.round(data.coins + amount));
-  saveProgression();
+  saveProgression(true);
   return data.coins;
 }
 
@@ -237,7 +319,7 @@ export function unlockOrSelectBike(id: BikeType): { ok: boolean; purchased: bool
   data.coins -= spec.cost;
   data.unlockedBikes.push(id);
   data.selectedBike = id;
-  saveProgression();
+  saveProgression(true);
   return { ok: true, purchased: true, cost: spec.cost };
 }
 
@@ -275,7 +357,7 @@ export function unlockOrSelectCyclist(id: CyclistId): { ok: boolean; purchased: 
   data.coins -= spec.cost;
   data.unlockedCyclists.push(id);
   data.selectedCyclist = id;
-  saveProgression();
+  saveProgression(true);
   return { ok: true, purchased: true, cost: spec.cost };
 }
 
@@ -323,7 +405,7 @@ export function unlockOrSelectLivery(id: BikeLiveryId): { ok: boolean; purchased
   data.coins -= spec.cost;
   data.unlockedLiveries.push(id);
   data.selectedLivery = id;
-  saveProgression();
+  saveProgression(true);
   return { ok: true, purchased: true, cost: spec.cost };
 }
 
@@ -345,7 +427,7 @@ export function unlockOrSelectBell(id: BellStyleId): { ok: boolean; purchased: b
   data.coins -= spec.cost;
   data.unlockedBells.push(id);
   data.selectedBell = id;
-  saveProgression();
+  saveProgression(true);
   return { ok: true, purchased: true, cost: spec.cost };
 }
 
@@ -399,7 +481,7 @@ export function unlockOrSelectHelmet(id: HelmetId): { ok: boolean; purchased: bo
   data.coins -= spec.cost;
   data.unlockedHelmets.push(id);
   data.selectedHelmet = id;
-  saveProgression();
+  saveProgression(true);
   return { ok: true, purchased: true, cost: spec.cost };
 }
 
@@ -441,6 +523,6 @@ export function unlockOrSelectHelmetColor(id: HelmetColorId): { ok: boolean; pur
   data.coins -= spec.cost;
   data.unlockedHelmetColors.push(id);
   data.selectedHelmetColor = id;
-  saveProgression();
+  saveProgression(true);
   return { ok: true, purchased: true, cost: spec.cost };
 }

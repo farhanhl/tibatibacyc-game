@@ -29,6 +29,37 @@ import {
 import { CoastalGravelTrack } from './modes/coastal/coastalGravelTrack';
 import { CoastalGravelWorld } from './modes/coastal/coastalGravelWorld';
 import { CourierCallbacks, CourierRushController } from './modes/career/courierSim';
+import {
+  AuthFlowError,
+  changeUserPassword,
+  completeExternalProfileSetup,
+  completePasswordlessEmailLinkSignIn,
+  consumeGoogleRedirectResult,
+  defaultSystemConfig,
+  fetchSystemConfig,
+  fetchUserAccount,
+  isInternalSyntheticEmail,
+  isPendingEmailLinkUrl,
+  loginWithUsername,
+  logoutUser,
+  registerWithUsername,
+  sendPasswordlessEmailLink,
+  signInWithGoogle,
+  subscribeAuthState,
+} from './core/auth';
+import { auth } from './core/firebase';
+import {
+  fetchLeaderboard,
+  getActiveAccount,
+  getActiveCoinMultiplier,
+  getSystemConfig,
+  recordMatchAndLeaderboard,
+  setCloudCurrentMode,
+  startCloudSession,
+  stopCloudSession,
+  syncLanguagePreference,
+  syncStatsToCloud,
+} from './core/cloudSave';
 import { GhostRecorder, GhostReplayer } from './core/ghost';
 import { GarageWorld } from './modes/garage/garageWorld';
 import { KoplingCallbacks, KoplingController } from './modes/career/koplingSim';
@@ -134,11 +165,15 @@ import {
   HelmetColorId,
   HelmetId,
   Language,
+  LeaderboardEntryDoc,
+  LeaderboardMode,
   QualityPreset,
   RacerState,
   SaveData,
+  SystemConfigDoc,
   TimeOfDay,
   TrackSample,
+  UserAccountDoc,
 } from './core/types';
 import { setVehicleNightMode } from './entities/vehicles';
 
@@ -181,24 +216,16 @@ function writeSave(data: SaveData): void {
   }
 }
 
-const MP_NAME_KEY = 'tibatiba_mp_name_v1';
-
-function loadPlayerName(): string {
+function clearLocalSave(): void {
   try {
-    const val = localStorage.getItem(MP_NAME_KEY);
-    if (val && val.trim()) return val.trim().slice(0, 14);
+    localStorage.removeItem(SAVE_KEY);
   } catch {
-    // ignore
+    // ignore storage errors
   }
-  return t('mp_default_name');
 }
 
-function savePlayerName(name: string): void {
-  try {
-    localStorage.setItem(MP_NAME_KEY, name);
-  } catch {
-    // ignore
-  }
+function getActiveRiderNickname(): string {
+  return (getActiveAccount()?.username || t('mp_default_name')).slice(0, 14);
 }
 
 function shortestAngleDiff(from: number, to: number): number {
@@ -400,18 +427,23 @@ function main(): void {
 
   const garageCoinsEl = document.getElementById('garage-coins');
   const shopCoinsEl = document.getElementById('shop-coins');
+  const menuCoinsEl = document.getElementById('menu-coins');
   const syncCoinsUI = (): void => {
     const val = String(getGowesCoins());
     if (garageCoinsEl) garageCoinsEl.textContent = val;
     if (shopCoinsEl) shopCoinsEl.textContent = val;
+    if (menuCoinsEl) menuCoinsEl.textContent = val;
   };
   syncCoinsUI();
 
-  const awardCoins = (coins: number): void => {
-    if (coins <= 0) return;
-    addGowesCoins(coins);
+  const awardCoins = (baseCoins: number): number => {
+    if (baseCoins <= 0) return 0;
+    const mult = getActiveCoinMultiplier();
+    const total = Math.max(1, Math.round(baseCoins * mult));
+    addGowesCoins(total);
     syncCoinsUI();
     audio.playCoinEarned();
+    return total;
   };
   const getGameplayBgmTrack = (): 'freeroam' | 'race' | 'downhill' | 'courier' | 'coastal_gravel' =>
     gameMode === 'freeroam' || gameMode === 'kopling'
@@ -430,12 +462,30 @@ function main(): void {
   window.addEventListener('keydown', unlockMenuAudio, { passive: true });
 
   const MENU_CLICK_SELECTOR =
-    '#title button, #pause-menu button, #garage button, #shop-garage button, #settings-modal button, #about-modal button, #modal button, #exit-screen button, #ticket-modal button';
+    '#auth-gate button, #maintenance-screen button, #change-pw-modal button, #leaderboard-modal button, #title button, #pause-menu button, #garage button, #shop-garage button, #settings-modal button, #about-modal button, #modal button, #exit-screen button, #ticket-modal button';
   document.addEventListener('click', (e) => {
     const target = e.target as Element | null;
     const btn = target?.closest(MENU_CLICK_SELECTOR) as HTMLButtonElement | null;
     if (!btn || btn.disabled) return;
     audio.playMenuClick();
+  });
+
+  let lastHoveredBtn: Element | null = null;
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const target = e.target as Element | null;
+    const btn = target?.closest('button, a.profile-action-btn');
+    if (!btn || btn === lastHoveredBtn) return;
+    if (btn instanceof HTMLButtonElement && btn.disabled) return;
+    lastHoveredBtn = btn;
+    audio.playMenuHover();
+  });
+  document.addEventListener('pointerout', (e) => {
+    if (!lastHoveredBtn) return;
+    const related = e.relatedTarget as Node | null;
+    if (!related || !lastHoveredBtn.contains(related)) {
+      lastHoveredBtn = null;
+    }
   });
   const anomaly = new AnomalyCyclist(raceWorldGroup);
   const anomalyPeloton = new AnomalyPeloton(raceWorldGroup);
@@ -529,7 +579,7 @@ function main(): void {
   const remotePosTmp = new THREE.Vector3();
   const remoteBikePosTmp = new THREE.Vector3();
 
-  const mpPlayerNameInput = document.getElementById('mp-player-name') as HTMLInputElement | null;
+  const mpPlayerNameValueEl = document.getElementById('mp-player-name-value');
   const mpRoomNameInput = document.getElementById('mp-room-name') as HTMLInputElement | null;
   const mpJoinCodeInput = document.getElementById('mp-join-code') as HTMLInputElement | null;
   const mpOnlineBox = document.getElementById('mp-online-box');
@@ -539,13 +589,6 @@ function main(): void {
   const mpRoomListEl = document.getElementById('mp-room-list');
   const mpStatusEl = document.getElementById('mp-status');
   const mpRefreshBtn = document.getElementById('mp-refresh-rooms') as HTMLButtonElement | null;
-
-  if (mpPlayerNameInput) {
-    mpPlayerNameInput.value = loadPlayerName();
-    mpPlayerNameInput.addEventListener('change', () => {
-      savePlayerName(mpPlayerNameInput.value.trim() || 'Goweser');
-    });
-  }
 
   const setMpStatus = (msg: string | null, isError = false): void => {
     if (!mpStatusEl) return;
@@ -927,8 +970,16 @@ function main(): void {
   const settingsModal = document.getElementById('settings-modal');
   const aboutModal = document.getElementById('about-modal');
   const exitScreen = document.getElementById('exit-screen');
+  const authGateEl = document.getElementById('auth-gate');
+  const maintenanceScreenEl = document.getElementById('maintenance-screen');
+  const changePwModalEl = document.getElementById('change-pw-modal');
+  const leaderboardModalEl = document.getElementById('leaderboard-modal');
   const isAnyOverlayOpen = (): boolean =>
     ticketModalOpen ||
+    Boolean(authGateEl && !authGateEl.hidden) ||
+    Boolean(maintenanceScreenEl && !maintenanceScreenEl.hidden) ||
+    Boolean(changePwModalEl && !changePwModalEl.hidden) ||
+    Boolean(leaderboardModalEl && !leaderboardModalEl.hidden) ||
     Boolean(settingsModal && !settingsModal.hidden) ||
     Boolean(aboutModal && !aboutModal.hidden) ||
     Boolean(exitScreen && !exitScreen.hidden);
@@ -1006,8 +1057,588 @@ function main(): void {
       } catch {
         // ignore compile errors on older drivers
       }
+      assetsBootReady = true;
+      void maybeFinishBootGate();
+    });
+  });
+
+  // --- Auth Gate, Cloud Save & Live-Ops Wiring ---
+  const titleSectionEl = document.getElementById('title');
+  const authFormEl = document.getElementById('auth-form') as HTMLFormElement | null;
+  const authTabsEl = document.getElementById('auth-tabs');
+  const authTabLoginBtn = document.getElementById('auth-tab-login');
+  const authTabRegisterBtn = document.getElementById('auth-tab-register');
+  const authTabEmailBtn = document.getElementById('auth-tab-email');
+  const authSetupBannerEl = document.getElementById('auth-setup-banner');
+  const authSetupTextEl = document.getElementById('auth-setup-text');
+  const authEmailWrap = document.getElementById('auth-email-wrap');
+  const authEmailInput = document.getElementById('auth-email-input') as HTMLInputElement | null;
+  const authUsernameWrap = document.getElementById('auth-username-wrap');
+  const authUsernameInput = document.getElementById('auth-username-input') as HTMLInputElement | null;
+  const authUsernameHint = document.getElementById('auth-username-hint');
+  const authPasswordWrap = document.getElementById('auth-password-wrap');
+  const authPasswordInput = document.getElementById('auth-password-input') as HTMLInputElement | null;
+  const authConfirmWrap = document.getElementById('auth-confirm-wrap');
+  const authConfirmInput = document.getElementById('auth-confirm-input') as HTMLInputElement | null;
+  const authInfoEl = document.getElementById('auth-info');
+  const authErrorEl = document.getElementById('auth-error');
+  const authSubmitBtn = document.getElementById('auth-submit-btn') as HTMLButtonElement | null;
+  const authSubmitLabelEl = document.getElementById('auth-submit-label');
+  const authCancelSetupBtn = document.getElementById('auth-cancel-setup-btn');
+  const authGoogleWrapEl = document.getElementById('auth-google-wrap');
+  const authGoogleBtn = document.getElementById('auth-google-btn') as HTMLButtonElement | null;
+  const authLangBtn = document.getElementById('auth-lang-btn');
+  const menuUsernameEl = document.getElementById('menu-username');
+  const menuPwBtnEl = document.getElementById('menu-pw-btn');
+  const menuAdminLinkEl = document.getElementById('menu-admin-link') as HTMLAnchorElement | null;
+  const menuEventMultEl = document.getElementById('menu-event-mult');
+  const menuAnnEl = document.getElementById('menu-announcement');
+  const menuAnnTextEl = document.getElementById('menu-announcement-text');
+  const maintenanceMsgEl = document.getElementById('maintenance-msg');
+
+  let authMode: 'login' | 'register' | 'email_link' | 'email_confirm' | 'setup_username' = 'login';
+  let pendingExternalAuthMethod: 'email_link' | 'google' = 'email_link';
+  let authBusy = false;
+  let assetsBootReady = false;
+  let initialAuthChecked = false;
+  let initialAuthUid: string | null = null;
+  let bootGateResolved = false;
+
+  const formatAuthError = (err: unknown): string => {
+    if (err instanceof AuthFlowError) {
+      if (err.code === 'banned') {
+        return t('auth_err_banned', {
+          reason: err.detail || t('auth_err_banned_default'),
+        });
+      }
+      if (err.code === 'maintenance') {
+        return err.detail || t('maintenance_default_msg');
+      }
+      const map: Record<string, Parameters<typeof t>[0]> = {
+        username_format: 'auth_err_username_format',
+        username_reserved: 'auth_err_username_reserved',
+        username_taken: 'auth_err_username_taken',
+        pw_short: 'auth_err_pw_short',
+        pw_mismatch: 'auth_err_pw_mismatch',
+        wrong_creds: 'auth_err_wrong_creds',
+        old_pw_wrong: 'auth_err_old_pw_wrong',
+        reg_closed: 'auth_err_reg_closed',
+        email_invalid: 'auth_err_email_invalid',
+        email_link_invalid: 'auth_err_email_link_invalid',
+        email_needed: 'auth_link_confirm_email',
+        google_cancelled: 'auth_err_google_cancelled',
+        provider_disabled: 'auth_err_provider_disabled',
+        permission_denied: 'auth_err_permission_denied',
+        network: 'auth_err_network',
+        unknown: 'auth_err_unknown',
+      };
+      return t(map[err.code] ?? 'auth_err_unknown');
+    }
+    return t('auth_err_unknown');
+  };
+
+  const setAuthError = (msg: string | null): void => {
+    if (!authErrorEl) return;
+    if (!msg) {
+      authErrorEl.hidden = true;
+      authErrorEl.textContent = '';
+    } else {
+      authErrorEl.hidden = false;
+      authErrorEl.textContent = msg;
+    }
+  };
+
+  const setAuthInfo = (msg: string | null): void => {
+    if (!authInfoEl) return;
+    if (!msg) {
+      authInfoEl.hidden = true;
+      authInfoEl.textContent = '';
+    } else {
+      authInfoEl.hidden = false;
+      authInfoEl.textContent = msg;
+    }
+  };
+
+  const setAuthMode = (
+    mode: 'login' | 'register' | 'email_link' | 'email_confirm' | 'setup_username'
+  ): void => {
+    authMode = mode;
+    setAuthError(null);
+    setAuthInfo(null);
+
+    const isTabMode = mode === 'login' || mode === 'register' || mode === 'email_link';
+    if (authTabsEl) authTabsEl.hidden = mode === 'email_confirm';
+    authTabLoginBtn?.classList.toggle('active', mode === 'login');
+    authTabRegisterBtn?.classList.toggle('active', mode === 'register' || mode === 'setup_username');
+    authTabEmailBtn?.classList.toggle('active', mode === 'email_link');
+    authTabLoginBtn?.setAttribute('aria-selected', String(mode === 'login'));
+    authTabRegisterBtn?.setAttribute('aria-selected', String(mode === 'register' || mode === 'setup_username'));
+    authTabEmailBtn?.setAttribute('aria-selected', String(mode === 'email_link'));
+
+    const showEmail = mode === 'email_link' || mode === 'email_confirm';
+    const showUsername = mode === 'login' || mode === 'register' || mode === 'setup_username';
+    const showPassword = mode === 'login' || mode === 'register';
+    const showConfirm = mode === 'register';
+
+    if (authEmailWrap) authEmailWrap.hidden = !showEmail;
+    if (authUsernameWrap) authUsernameWrap.hidden = !showUsername;
+    if (authUsernameHint) authUsernameHint.hidden = mode !== 'register' && mode !== 'setup_username';
+    if (authPasswordWrap) authPasswordWrap.hidden = !showPassword;
+    if (authConfirmWrap) authConfirmWrap.hidden = !showConfirm;
+    if (authSetupBannerEl) authSetupBannerEl.hidden = mode !== 'email_confirm' && mode !== 'setup_username';
+    if (authCancelSetupBtn) authCancelSetupBtn.hidden = mode !== 'email_confirm' && mode !== 'setup_username';
+    if (authGoogleWrapEl) authGoogleWrapEl.hidden = !isTabMode;
+
+    if (authSetupTextEl) {
+      const setupKey =
+        mode === 'email_confirm'
+          ? 'auth_link_confirm_email'
+          : pendingExternalAuthMethod === 'google'
+            ? 'auth_google_not_found_register'
+            : 'auth_setup_username_title';
+      authSetupTextEl.setAttribute('data-i18n', setupKey);
+      authSetupTextEl.textContent = t(setupKey);
+    }
+
+    if (authPasswordInput) {
+      authPasswordInput.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+    }
+    if (authSubmitLabelEl) {
+      const keyMap: Record<typeof mode, Parameters<typeof t>[0]> = {
+        login: 'auth_btn_login',
+        register: 'auth_btn_register',
+        email_link: 'auth_btn_send_link',
+        email_confirm: 'auth_btn_confirm_email',
+        setup_username: 'auth_btn_save_username',
+      };
+      const k = keyMap[mode];
+      authSubmitLabelEl.setAttribute('data-i18n', k);
+      authSubmitLabelEl.textContent = t(k);
+    }
+  };
+  setAuthMode('login');
+
+  const applyLiveSystemConfigUI = (cfg: SystemConfigDoc): void => {
+    const lang = getLang();
+    if (menuEventMultEl) {
+      if (cfg.coinMultiplier > 1) {
+        menuEventMultEl.hidden = false;
+        menuEventMultEl.textContent = t('event_mult_badge', { mult: cfg.coinMultiplier });
+      } else {
+        menuEventMultEl.hidden = true;
+      }
+    }
+    if (menuAnnEl && menuAnnTextEl) {
+      const msg = (lang === 'id' ? cfg.announcementId : cfg.announcementEn).trim();
+      if (cfg.announcementActive && msg) {
+        menuAnnEl.hidden = false;
+        menuAnnTextEl.textContent = msg;
+      } else {
+        menuAnnEl.hidden = true;
+      }
+    }
+    if (maintenanceMsgEl) {
+      const mMsg = (lang === 'id' ? cfg.maintenanceMessageId : cfg.maintenanceMessageEn).trim();
+      maintenanceMsgEl.textContent = mMsg || t('maintenance_default_msg');
+    }
+  };
+
+  const applyAccountToGame = (account: UserAccountDoc): void => {
+    save = {
+      ...account.stats,
+    };
+    writeSave(save);
+    selectedBike = getSelectedBike();
+    selectedCyclist = getSelectedCyclist();
+    player.bikeType = selectedBike;
+    player.cyclistId = selectedCyclist;
+    const effLivery = getSelectedLivery();
+    const effHelmet = getEffectiveHelmet();
+    const effHelmetColor = getSelectedHelmetColor();
+    cyclistMeshes.forEach((m, i) => {
+      if (racers[i].isPlayer) {
+        m.setBikeType(selectedBike);
+        m.setCyclistId(selectedCyclist);
+        m.setLivery(effLivery);
+        m.setHelmet(effHelmet, effHelmetColor);
+      }
+    });
+    syncCoinsUI();
+    if (menuUsernameEl) menuUsernameEl.textContent = `@${account.username}`;
+    if (menuPwBtnEl) {
+      menuPwBtnEl.hidden = account.authMethod === 'email_link' || account.authMethod === 'google';
+    }
+    if (menuAdminLinkEl) menuAdminLinkEl.hidden = account.role !== 'super_admin';
+    if (mpPlayerNameValueEl) {
+      mpPlayerNameValueEl.textContent = `@${account.username}`;
+    }
+  };
+
+  const showAuthGateScreen = (errorMsg?: string): void => {
+    if (titleSectionEl) titleSectionEl.hidden = true;
+    if (maintenanceScreenEl) maintenanceScreenEl.hidden = true;
+    if (authGateEl) authGateEl.hidden = false;
+    setAuthError(errorMsg ?? null);
+  };
+
+  const enterAuthenticatedSession = (account: UserAccountDoc, migrated: boolean): void => {
+    startCloudSession(account, {
+      onForceBan: (reason) => {
+        if (phase !== 'title') returnToMainMenu();
+        save = { bestTime: null, bestRank: null, racesWon: 0 };
+        clearLocalSave();
+        if (mpPlayerNameValueEl) mpPlayerNameValueEl.textContent = '@rider';
+        void logoutUser().catch(() => {});
+        showAuthGateScreen(
+          t('auth_err_banned', { reason: reason || t('auth_err_banned_default') })
+        );
+      },
+      onMaintenanceLock: (cfg) => {
+        applyLiveSystemConfigUI(cfg);
+        if (phase !== 'title') returnToMainMenu();
+        if (titleSectionEl) titleSectionEl.hidden = true;
+        if (authGateEl) authGateEl.hidden = true;
+        if (maintenanceScreenEl) maintenanceScreenEl.hidden = false;
+      },
+      onSystemConfigChange: (cfg) => {
+        applyLiveSystemConfigUI(cfg);
+      },
+      onRemoteAccountUpdate: (updated) => {
+        applyAccountToGame(updated);
+      },
+    });
+
+    applyAccountToGame(account);
+    if (authGateEl) authGateEl.hidden = true;
+    if (maintenanceScreenEl) maintenanceScreenEl.hidden = true;
+    if (titleSectionEl) titleSectionEl.hidden = false;
+    setCloudCurrentMode('menu');
+    initIcons(document.body);
+    if (migrated) {
+      hud.showToast(t('auth_migrate_ok'), 3.2);
+    }
+  };
+
+  const maybeFinishBootGate = async (): Promise<void> => {
+    if (bootGateResolved || !assetsBootReady || !initialAuthChecked) return;
+    bootGateResolved = true;
+    try {
+      const sysCfg = await fetchSystemConfig();
+      applyLiveSystemConfigUI(sysCfg);
+
+      if (isPendingEmailLinkUrl()) {
+        try {
+          const linkRes = await completePasswordlessEmailLinkSignIn(undefined, getLang());
+          if (linkRes.status === 'signed_in') {
+            enterAuthenticatedSession(linkRes.account, false);
+          } else {
+            pendingExternalAuthMethod = 'email_link';
+            showAuthGateScreen();
+            setAuthMode('setup_username');
+            if (authUsernameInput && linkRes.suggestedUsername) {
+              authUsernameInput.value = linkRes.suggestedUsername;
+            }
+          }
+          return;
+        } catch (err) {
+          showAuthGateScreen();
+          if (err instanceof AuthFlowError && err.code === 'email_needed') {
+            setAuthMode('email_confirm');
+          } else {
+            setAuthMode('email_link');
+            setAuthError(formatAuthError(err));
+          }
+          return;
+        }
+      }
+
+      const redirectRes = await consumeGoogleRedirectResult(getLang()).catch((err) => {
+        showAuthGateScreen(formatAuthError(err));
+        return 'error' as const;
+      });
+      if (redirectRes === 'error') return;
+      if (redirectRes) {
+        if (redirectRes.status === 'signed_in') {
+          enterAuthenticatedSession(redirectRes.account, false);
+        } else {
+          pendingExternalAuthMethod = 'google';
+          showAuthGateScreen();
+          setAuthMode('setup_username');
+          if (authUsernameInput && redirectRes.suggestedUsername) {
+            authUsernameInput.value = redirectRes.suggestedUsername;
+          }
+        }
+        return;
+      }
+
+      if (initialAuthUid) {
+        const account = await fetchUserAccount(initialAuthUid);
+        if (!account) {
+          if (!isInternalSyntheticEmail(auth.currentUser?.email)) {
+            const isGoogle = auth.currentUser?.providerData.some((p) => p.providerId === 'google.com');
+            pendingExternalAuthMethod = isGoogle ? 'google' : 'email_link';
+            showAuthGateScreen();
+            setAuthMode('setup_username');
+          } else {
+            await logoutUser().catch(() => {});
+            showAuthGateScreen();
+          }
+        } else if (account.status === 'banned') {
+          await logoutUser().catch(() => {});
+          showAuthGateScreen(
+            t('auth_err_banned', { reason: account.banReason || t('auth_err_banned_default') })
+          );
+        } else if (sysCfg.maintenanceMode && account.role !== 'super_admin') {
+          if (titleSectionEl) titleSectionEl.hidden = true;
+          if (maintenanceScreenEl) maintenanceScreenEl.hidden = false;
+        } else {
+          enterAuthenticatedSession(account, false);
+        }
+      } else {
+        showAuthGateScreen();
+      }
+    } catch {
+      showAuthGateScreen();
+    } finally {
       hud.setLoadingProgress(100, t('loading_ready'));
       hud.hideLoading();
+    }
+  };
+
+  subscribeAuthState((user) => {
+    if (!initialAuthChecked) {
+      initialAuthChecked = true;
+      initialAuthUid = user?.uid ?? null;
+      void maybeFinishBootGate();
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.pw-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.pwTarget;
+      const inp = targetId ? (document.getElementById(targetId) as HTMLInputElement | null) : null;
+      if (!inp) return;
+      const nextShow = inp.type === 'password';
+      inp.type = nextShow ? 'text' : 'password';
+      btn.innerHTML = `<i data-lucide="${nextShow ? 'EyeOff' : 'Eye'}"></i>`;
+      initIcons(btn);
+    });
+  });
+
+  const switchAuthTab = (target: 'login' | 'register' | 'email_link'): void => {
+    if (authMode === 'setup_username') {
+      void logoutUser().catch(() => {});
+    }
+    setAuthMode(target);
+  };
+  authTabLoginBtn?.addEventListener('click', () => switchAuthTab('login'));
+  authTabRegisterBtn?.addEventListener('click', () => switchAuthTab('register'));
+  authTabEmailBtn?.addEventListener('click', () => switchAuthTab('email_link'));
+  authCancelSetupBtn?.addEventListener('click', () => {
+    void logoutUser().catch(() => {});
+    setAuthMode('login');
+  });
+  authLangBtn?.addEventListener('click', () => {
+    setLang(getLang() === 'id' ? 'en' : 'id');
+  });
+
+  authFormEl?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (authBusy) return;
+    const emailVal = authEmailInput?.value ?? '';
+    const uname = authUsernameInput?.value ?? '';
+    const pw = authPasswordInput?.value ?? '';
+    const cpw = authConfirmInput?.value ?? '';
+    authBusy = true;
+    setAuthError(null);
+    setAuthInfo(null);
+    if (authSubmitBtn) authSubmitBtn.disabled = true;
+    try {
+      if (authMode === 'email_link') {
+        await sendPasswordlessEmailLink(emailVal, getLang());
+        setAuthInfo(t('auth_link_sent', { email: emailVal.trim() }));
+      } else if (authMode === 'email_confirm') {
+        const res = await completePasswordlessEmailLinkSignIn(emailVal, getLang());
+        if (res.status === 'signed_in') {
+          enterAuthenticatedSession(res.account, false);
+        } else {
+          pendingExternalAuthMethod = 'email_link';
+          setAuthMode('setup_username');
+          if (authUsernameInput && res.suggestedUsername) {
+            authUsernameInput.value = res.suggestedUsername;
+          }
+        }
+      } else if (authMode === 'setup_username') {
+        const res = await completeExternalProfileSetup(uname, pendingExternalAuthMethod, getLang());
+        enterAuthenticatedSession(res.account, res.migrated);
+      } else if (authMode === 'register') {
+        const res = await registerWithUsername(uname, pw, cpw, getLang());
+        enterAuthenticatedSession(res.account, res.migrated);
+      } else {
+        const account = await loginWithUsername(uname, pw, { lang: getLang() });
+        enterAuthenticatedSession(account, false);
+      }
+      if (authPasswordInput) authPasswordInput.value = '';
+      if (authConfirmInput) authConfirmInput.value = '';
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      authBusy = false;
+      if (authSubmitBtn) authSubmitBtn.disabled = false;
+    }
+  });
+
+  authGoogleBtn?.addEventListener('click', async () => {
+    if (authBusy) return;
+    authBusy = true;
+    setAuthError(null);
+    setAuthInfo(null);
+    if (authGoogleBtn) authGoogleBtn.disabled = true;
+    if (authSubmitBtn) authSubmitBtn.disabled = true;
+    try {
+      const res = await signInWithGoogle(getLang());
+      if (res.status === 'signed_in') {
+        enterAuthenticatedSession(res.account, false);
+      } else if (res.status === 'needs_username') {
+        pendingExternalAuthMethod = 'google';
+        setAuthMode('setup_username');
+        if (authUsernameInput && res.suggestedUsername) {
+          authUsernameInput.value = res.suggestedUsername;
+        }
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      authBusy = false;
+      if (authGoogleBtn) authGoogleBtn.disabled = false;
+      if (authSubmitBtn) authSubmitBtn.disabled = false;
+    }
+  });
+
+  document.getElementById('maintenance-retry-btn')?.addEventListener('click', async () => {
+    const cfg = await fetchSystemConfig();
+    applyLiveSystemConfigUI(cfg);
+    if (!cfg.maintenanceMode) {
+      const uid = getActiveAccount()?.uid ?? initialAuthUid;
+      if (uid) {
+        const acc = await fetchUserAccount(uid);
+        if (acc && acc.status === 'active') {
+          enterAuthenticatedSession(acc, false);
+          return;
+        }
+      }
+      showAuthGateScreen();
+    }
+  });
+
+  const handleLogoutClick = async (): Promise<void> => {
+    const uid = getActiveAccount()?.uid;
+    stopCloudSession();
+    save = { bestTime: null, bestRank: null, racesWon: 0 };
+    clearLocalSave();
+    await logoutUser(uid).catch(() => {});
+    if (phase !== 'title') returnToMainMenu();
+    if (mpPlayerNameValueEl) mpPlayerNameValueEl.textContent = '@rider';
+    showAuthGateScreen();
+    hud.showToast(t('auth_logged_out'), 2.0);
+  };
+
+  document.getElementById('maintenance-logout-btn')?.addEventListener('click', () => {
+    void handleLogoutClick();
+  });
+  document.getElementById('menu-logout-btn')?.addEventListener('click', () => {
+    void handleLogoutClick();
+  });
+
+  // Change Password Modal
+  const changePwFormEl = document.getElementById('change-pw-form') as HTMLFormElement | null;
+  const pwOldInput = document.getElementById('pw-old-input') as HTMLInputElement | null;
+  const pwNewInput = document.getElementById('pw-new-input') as HTMLInputElement | null;
+  const pwConfirmInput = document.getElementById('pw-confirm-input') as HTMLInputElement | null;
+  const changePwErrorEl = document.getElementById('change-pw-error');
+
+  document.getElementById('menu-pw-btn')?.addEventListener('click', () => {
+    if (changePwErrorEl) changePwErrorEl.hidden = true;
+    changePwFormEl?.reset();
+    if (changePwModalEl) changePwModalEl.hidden = false;
+  });
+  document.getElementById('change-pw-cancel-btn')?.addEventListener('click', () => {
+    if (changePwModalEl) changePwModalEl.hidden = true;
+  });
+  changePwModalEl?.addEventListener('click', (e) => {
+    if (e.target === changePwModalEl) changePwModalEl.hidden = true;
+  });
+  changePwFormEl?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (changePwErrorEl) changePwErrorEl.hidden = true;
+    try {
+      await changeUserPassword(
+        pwOldInput?.value ?? '',
+        pwNewInput?.value ?? '',
+        pwConfirmInput?.value ?? ''
+      );
+      if (changePwModalEl) changePwModalEl.hidden = true;
+      hud.showToast(t('auth_pw_updated'), 2.4);
+    } catch (err) {
+      if (changePwErrorEl) {
+        changePwErrorEl.hidden = false;
+        changePwErrorEl.textContent = formatAuthError(err);
+      }
+    }
+  });
+
+  // Global Leaderboard Modal
+  const lbBodyEl = document.getElementById('lb-body');
+  let activeLbMode: LeaderboardMode = 'race';
+  const formatLbResult = (mode: LeaderboardMode, row: LeaderboardEntryDoc): string => {
+    if (mode === 'courier') return `${row.bestScore ?? 0} pts`;
+    if (mode === 'kopling') return `${row.bestScore ?? 0} (${row.bestDeliveries ?? 0} cup)`;
+    if (mode === 'bike_to_work') return `${row.bestScore ?? 0} pts`;
+    const sec = row.bestTime ?? 0;
+    const min = Math.floor(sec / 60);
+    const rem = (sec % 60).toFixed(2).padStart(5, '0');
+    return min > 0 ? `${min}:${rem}` : `${rem}s`;
+  };
+  const loadAndRenderLeaderboard = async (mode: LeaderboardMode): Promise<void> => {
+    activeLbMode = mode;
+    document.querySelectorAll<HTMLButtonElement>('#lb-mode-tabs .lb-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.lbMode === mode);
+    });
+    if (lbBodyEl) lbBodyEl.innerHTML = `<div class="lb-empty">${t('lb_loading')}</div>`;
+    try {
+      const rows = await fetchLeaderboard(mode, 25);
+      if (activeLbMode !== mode || !lbBodyEl) return;
+      if (rows.length === 0) {
+        lbBodyEl.innerHTML = `<div class="lb-empty">${t('lb_empty')}</div>`;
+        return;
+      }
+      const myUid = getActiveAccount()?.uid;
+      const bodyRows = rows
+        .map((r, i) => {
+          const isSelf = r.uid === myUid ? ' class="is-self"' : '';
+          const bikeLabel = localizeBikeLabel(r.bike);
+          return `<tr${isSelf}><td>#${i + 1}</td><td>@${r.username}</td><td>${bikeLabel}</td><td>${formatLbResult(mode, r)}</td></tr>`;
+        })
+        .join('');
+      lbBodyEl.innerHTML = `<table class="lb-table"><thead><tr><th>${t('lb_col_rank')}</th><th>${t('lb_col_rider')}</th><th>${t('lb_col_bike')}</th><th>${t('lb_col_result')}</th></tr></thead><tbody>${bodyRows}</tbody></table>`;
+    } catch {
+      if (lbBodyEl) lbBodyEl.innerHTML = `<div class="lb-empty">${t('lb_error')}</div>`;
+    }
+  };
+  document.getElementById('menu-leaderboard-btn')?.addEventListener('click', () => {
+    if (leaderboardModalEl) leaderboardModalEl.hidden = false;
+    void loadAndRenderLeaderboard(activeLbMode);
+  });
+  document.getElementById('lb-close-btn')?.addEventListener('click', () => {
+    if (leaderboardModalEl) leaderboardModalEl.hidden = true;
+  });
+  leaderboardModalEl?.addEventListener('click', (e) => {
+    if (e.target === leaderboardModalEl) leaderboardModalEl.hidden = true;
+  });
+  document.querySelectorAll<HTMLButtonElement>('#lb-mode-tabs .lb-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = btn.dataset.lbMode as LeaderboardMode | undefined;
+      if (m) void loadAndRenderLeaderboard(m);
     });
   });
 
@@ -1309,6 +1940,7 @@ function main(): void {
     }
 
     gameMode = mode;
+    setCloudCurrentMode(mode);
     snapCameraNextFrame = true;
     hud.setMode(mode);
     hud.setKoplingNotice(mode === 'kopling', isBikeUnlocked('kopling'));
@@ -1654,6 +2286,7 @@ function main(): void {
     restoreOutdoorSceneFromShop();
     applyGameMode('race');
     phase = 'title';
+    setCloudCurrentMode('menu');
     input.clearPending();
     input.setTouchWheelie(false);
     if (raceGhostMesh) raceGhostMesh.root.visible = false;
@@ -1810,11 +2443,9 @@ function main(): void {
     if (mpBusy) return;
     mpBusy = true;
     const token = ++mpAttemptToken;
-    const defaultName = t('mp_default_name');
-    const playerName = (mpPlayerNameInput?.value || defaultName).trim().slice(0, 14) || defaultName;
+    const playerName = getActiveRiderNickname();
     const defaultRoom = t('mp_room_default');
     const roomName = (mpRoomNameInput?.value || defaultRoom).trim().slice(0, 20) || defaultRoom;
-    savePlayerName(playerName);
 
     setMpStatus(t('mp_creating'));
     try {
@@ -1849,9 +2480,7 @@ function main(): void {
     }
     mpBusy = true;
     const token = ++mpAttemptToken;
-    const defaultName = t('mp_default_name');
-    const playerName = (mpPlayerNameInput?.value || defaultName).trim().slice(0, 14) || defaultName;
-    savePlayerName(playerName);
+    const playerName = getActiveRiderNickname();
 
     setMpStatus(t('mp_connecting', { code: clean }));
     try {
@@ -2966,7 +3595,7 @@ function main(): void {
     multiplayer.sendEmote(emote, text);
     if (freeRoamSim?.onFoot) {
       freeRoamWalkerMesh?.triggerEmote(emote, 2.7);
-      hud.showToast(`${loadPlayerName()}: ${text}`, 2.0);
+      hud.showToast(`${getActiveRiderNickname()}: ${text}`, 2.0);
     } else {
       freeRoamPlayerMesh?.setChatBubble(text, 3.0);
     }
@@ -3480,6 +4109,7 @@ function main(): void {
 
     shopReturnTo = returnTo;
     phase = 'shop_garage';
+    setCloudCurrentMode('shop_garage');
     snapCameraNextFrame = true;
     setShopTab('bike');
     syncCoinsUI();
@@ -3645,6 +4275,8 @@ function main(): void {
   onLangChange((lang) => {
     document.documentElement.lang = lang;
     applyDomTranslations();
+    syncLanguagePreference(lang);
+    applyLiveSystemConfigUI(getActiveAccount() ? getSystemConfig() : defaultSystemConfig());
     syncBikeCarouselUI(0);
     syncCyclistCarouselUI(0);
     syncCareerModeTabsUI(0);
@@ -3682,13 +4314,6 @@ function main(): void {
         hud.showPauseModal(player, sim.raceTime);
       }
     }
-  });
-
-  document.querySelectorAll<HTMLButtonElement>('#main-menu-home .menu-btn').forEach((btn) => {
-    btn.addEventListener('pointerenter', (e) => {
-      if (e.pointerType !== 'mouse') return;
-      audio.playMenuHover();
-    });
   });
 
   document.getElementById('menu-career-btn')?.addEventListener('click', () => {
@@ -4024,8 +4649,8 @@ function main(): void {
       audio.playFinish(rank <= 3);
       if (rank <= 3) audio.playCheer(0.6);
       raceGhostRec.saveIfBest('tibatiba_ghost_race_v1', finishTime, selectedBike);
-      const podiumCoins = rank === 1 ? 180 : rank === 2 ? 120 : rank === 3 ? 80 : 40;
-      awardCoins(podiumCoins);
+      const basePodiumCoins = rank === 1 ? 180 : rank === 2 ? 120 : rank === 3 ? 80 : 40;
+      const coinsAwarded = awardCoins(basePodiumCoins);
       if (rank <= 3) {
         track.sampleRacerPose(player, sampleTmp);
         const partyPos = sampleTmp.pos
@@ -4046,6 +4671,19 @@ function main(): void {
         };
         writeSave(save);
       }
+      syncStatsToCloud(save, { distanceKm: sim.stats.distanceKm, coinsEarned: coinsAwarded });
+      void recordMatchAndLeaderboard({
+        mode: 'race',
+        bike: selectedBike,
+        rank,
+        laps: sim.totalLaps,
+        finishTime,
+        score: null,
+        deliveries: null,
+        medal: null,
+        coinsEarned: coinsAwarded,
+        distanceKm: sim.stats.distanceKm,
+      });
       const statsCopy = { ...sim.stats };
       const delayMs = rank <= 3 ? 1400 : 350;
       finishModalTimer = window.setTimeout(() => {
@@ -4168,8 +4806,7 @@ function main(): void {
       releaseDesktopPointerLock();
       audio.updateRace(0, false, false, false, false, 0.016);
       audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
-      const coinsEarned = courierSim.getCoinsReward();
-      awardCoins(coinsEarned);
+      const coinsEarned = awardCoins(courierSim.getCoinsReward());
       const isNewPb = !save.courierBestScore || courierSim.score > save.courierBestScore;
       if (isNewPb) save.courierBestScore = courierSim.score;
       if (!save.courierBestDeliveries || courierSim.deliveries > save.courierBestDeliveries) {
@@ -4180,6 +4817,19 @@ function main(): void {
         save.courierMedal = m;
       }
       writeSave(save);
+      syncStatsToCloud(save, { distanceKm: freeRoamSim.stats.distanceKm, coinsEarned });
+      void recordMatchAndLeaderboard({
+        mode: 'courier',
+        bike: freeRoamSim.player.bikeType,
+        rank: null,
+        laps: null,
+        finishTime: null,
+        score: courierSim.score,
+        deliveries: courierSim.deliveries,
+        medal: m,
+        coinsEarned,
+        distanceKm: freeRoamSim.stats.distanceKm,
+      });
       audio.setBgmTrack('none');
       audio.playFinish(m === 'gold' || m === 'silver');
       if (m === 'gold' || m === 'silver') audio.playCheer(0.55);
@@ -4221,7 +4871,7 @@ function main(): void {
       audio.updateRace(0, false, false, false, false, 0.016);
       audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
       const reward = bikeToWorkSim.getCoinsReward();
-      awardCoins(reward.total);
+      const btwCoins = awardCoins(reward.total);
       const isNewPb =
         bikeToWorkSim.arrived &&
         (!save.btwBestTime || bikeToWorkSim.clockMinutes < save.btwBestTime);
@@ -4232,11 +4882,24 @@ function main(): void {
         save.btwMedal = m;
       }
       writeSave(save);
+      syncStatsToCloud(save, { distanceKm: freeRoamSim.stats.distanceKm, coinsEarned: btwCoins });
+      void recordMatchAndLeaderboard({
+        mode: 'bike_to_work',
+        bike: freeRoamSim.player.bikeType,
+        rank: null,
+        laps: null,
+        finishTime: null,
+        score: btwCoins,
+        deliveries: null,
+        medal: m,
+        coinsEarned: btwCoins,
+        distanceKm: freeRoamSim.stats.distanceKm,
+      });
       audio.setBgmTrack('none');
       audio.playFinish(arrivedOnTime);
       if (m === 'gold' || m === 'silver') audio.playCheer(0.5);
       phase = 'finished';
-      hud.showBikeToWorkFinishModal(bikeToWorkSim, freeRoamSim.stats, reward.total, isNewPb);
+      hud.showBikeToWorkFinishModal(bikeToWorkSim, freeRoamSim.stats, btwCoins, isNewPb);
     },
   };
 
@@ -4268,7 +4931,7 @@ function main(): void {
       audio.updateFreeRoamAmbience(false, false, false, false, 0, 0.016, false);
       const ownsKopling = isBikeUnlocked('kopling');
       const reward = koplingSim.getCoinsReward(ownsKopling);
-      awardCoins(reward.total);
+      const koplingCoins = awardCoins(reward.total);
       const isNewPb = !save.koplingBestRevenue || koplingSim.revenue > save.koplingBestRevenue;
       if (isNewPb) save.koplingBestRevenue = koplingSim.revenue;
       if (!save.koplingBestCups || koplingSim.cupsSold > save.koplingBestCups) {
@@ -4279,6 +4942,19 @@ function main(): void {
         save.koplingMedal = m;
       }
       writeSave(save);
+      syncStatsToCloud(save, { distanceKm: freeRoamSim.stats.distanceKm, coinsEarned: koplingCoins });
+      void recordMatchAndLeaderboard({
+        mode: 'kopling',
+        bike: 'kopling',
+        rank: null,
+        laps: null,
+        finishTime: null,
+        score: koplingSim.revenue,
+        deliveries: koplingSim.cupsSold,
+        medal: m,
+        coinsEarned: koplingCoins,
+        distanceKm: freeRoamSim.stats.distanceKm,
+      });
       audio.setBgmTrack('none');
       audio.playFinish(m === 'gold' || m === 'silver');
       if (m === 'gold' || m === 'silver') audio.playCheer(0.55);
@@ -4286,7 +4962,7 @@ function main(): void {
       hud.showKoplingFinishModal(
         koplingSim,
         freeRoamSim.stats,
-        reward.total,
+        koplingCoins,
         reward.ownerBonus,
         isNewPb
       );
@@ -4629,7 +5305,20 @@ function main(): void {
       const baseCoins = kind === 'gravel_loop'
         ? (rank === 1 ? 250 : rank === 2 ? 150 : rank === 3 ? 90 : 45)
         : (rank === 1 ? 200 : rank === 2 ? 120 : rank === 3 ? 75 : 35);
-      awardCoins(baseCoins);
+      const clubCoins = awardCoins(baseCoins);
+      syncStatsToCloud(save, { distanceKm: freeRoamSim?.stats.distanceKm ?? 0, coinsEarned: clubCoins });
+      void recordMatchAndLeaderboard({
+        mode: 'freeroam',
+        bike: freeRoamSim?.player.bikeType ?? selectedBike,
+        rank,
+        laps: kind === 'gravel_loop' ? 2 : 1,
+        finishTime: timeSec,
+        score: null,
+        deliveries: null,
+        medal: null,
+        coinsEarned: clubCoins,
+        distanceKm: freeRoamSim?.stats.distanceKm ?? 0,
+      });
       hud.showToast(
         t('toast_club_finish', {
           club: t(kind === 'bekasi_loop' ? 'club_bekasi_short' : 'club_gravel_short'),
@@ -4699,12 +5388,24 @@ function main(): void {
       releaseDesktopPointerLock();
       const baseCoins = playerRank === 1 ? 150 : playerRank === 2 ? 110 : playerRank === 3 ? 85 : 50;
       const isNewPb = save.gravelBestTime == null || finishTime < save.gravelBestTime;
-      const coinsEarned = baseCoins + (isNewPb ? 20 : 0);
+      const coinsEarned = awardCoins(baseCoins + (isNewPb ? 20 : 0));
       if (isNewPb) save.gravelBestTime = finishTime;
       if (save.gravelBestRank == null || playerRank < save.gravelBestRank) save.gravelBestRank = playerRank;
       if (playerRank === 1) save.gravelWins = (save.gravelWins ?? 0) + 1;
       writeSave(save);
-      awardCoins(coinsEarned);
+      syncStatsToCloud(save, { distanceKm: coastalSim.stats.distanceKm, coinsEarned });
+      void recordMatchAndLeaderboard({
+        mode: 'coastal_gravel',
+        bike: selectedBike,
+        rank: playerRank,
+        laps: 2,
+        finishTime,
+        score: null,
+        deliveries: null,
+        medal: null,
+        coinsEarned,
+        distanceKm: coastalSim.stats.distanceKm,
+      });
       audio.setBgmTrack('none');
       audio.playFinish(playerRank <= 3);
       if (playerRank <= 3) audio.playCheer(0.6);
@@ -4818,8 +5519,7 @@ function main(): void {
       audio.playFinish(playerRank <= 3);
       if (playerRank <= 3) audio.playCheer(0.6);
       dhGhostRec.saveIfBest('tibatiba_ghost_downhill_v1', finishTime, selectedBike);
-      const dhCoins = medal === 'gold' ? 220 : medal === 'silver' ? 140 : medal === 'bronze' ? 90 : 50;
-      awardCoins(dhCoins);
+      const dhCoins = awardCoins(medal === 'gold' ? 220 : medal === 'silver' ? 140 : medal === 'bronze' ? 90 : 50);
       const isNewPb = !save.downhillBestTime || finishTime < save.downhillBestTime;
       if (isNewPb) {
         save.downhillBestTime = finishTime;
@@ -4827,6 +5527,19 @@ function main(): void {
         if (medal) save.downhillMedal = medal;
         writeSave(save);
       }
+      syncStatsToCloud(save, { distanceKm: downhillSim?.stats.distanceKm ?? 0, coinsEarned: dhCoins });
+      void recordMatchAndLeaderboard({
+        mode: 'downhill',
+        bike: selectedBike,
+        rank: playerRank,
+        laps: 1,
+        finishTime,
+        score: null,
+        deliveries: null,
+        medal,
+        coinsEarned: dhCoins,
+        distanceKm: downhillSim?.stats.distanceKm ?? 0,
+      });
       releaseDesktopPointerLock();
       phase = 'finished';
       finishModalTimer = window.setTimeout(() => {
@@ -5170,7 +5883,7 @@ function main(): void {
             multiplayer.sendDuelFinish(winSec);
             awardCoins(100);
             audio.playFinish(true);
-            hud.showToast(t('toast_duel_win', { name: loadPlayerName(), sec: winSec.toFixed(1) }), 3.0);
+            hud.showToast(t('toast_duel_win', { name: getActiveRiderNickname(), sec: winSec.toFixed(1) }), 3.0);
             onlineDuel = null;
           }
         }

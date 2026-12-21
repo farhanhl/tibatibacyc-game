@@ -1,0 +1,157 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc(request.auth.uid).data.status == 'active';
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc(request.auth.uid).data.role == 'super_admin'
+        && userDoc(request.auth.uid).data.status == 'active';
+    }
+
+    function isValidUsernameLower(u) {
+      return u is string
+        && u.matches('^[a-z0-9_]{3,16}$')
+        && !(u in [
+          'admin',
+          'superadmin',
+          'super_admin',
+          'root',
+          'moderator',
+          'mod',
+          'system',
+          'support',
+          'staff',
+          'tibatiba',
+          'tibatibacyc',
+          'official',
+          'owner',
+          'developer'
+        ]);
+    }
+
+    function isValidProgression(p) {
+      return p is map
+        && p.coins is number
+        && p.coins >= 0
+        && p.coins <= 10000000
+        && p.unlockedBikes is list
+        && p.unlockedCyclists is list
+        && p.unlockedLiveries is list
+        && p.unlockedBells is list
+        && p.unlockedHelmets is list
+        && p.unlockedHelmetColors is list
+        && p.showHelmet is bool;
+    }
+
+    match /usernames/{usernameLower} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && !exists(/databases/$(database)/documents/usernames/$(usernameLower))
+        && isValidUsernameLower(usernameLower)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username is string
+        && request.resource.data.username.lower() == usernameLower;
+      allow update, delete: if isSuperAdmin();
+    }
+
+    match /users/{uid} {
+      allow get: if (isSignedIn() && request.auth.uid == uid) || isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'player'
+        && request.resource.data.status == 'active'
+        && isValidUsernameLower(request.resource.data.usernameLower)
+        && request.resource.data.username is string
+        && request.resource.data.username.lower() == request.resource.data.usernameLower
+        && isValidProgression(request.resource.data.progression)
+        && request.resource.data.progression.coins <= 25000
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == uid;
+      allow update: if (
+        isSuperAdmin()
+        && !(request.auth.uid == uid && (request.resource.data.role != 'super_admin' || request.resource.data.status != 'active'))
+      ) || (
+        isSignedIn()
+        && request.auth.uid == uid
+        && resource.data.status == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastLoginAt',
+          'lastSeenAt',
+          'isOnline',
+          'currentMode',
+          'totalPlaySeconds',
+          'totalMatches',
+          'sessionCount',
+          'deviceType',
+          'preferredLang',
+          'progression',
+          'stats'
+        ])
+        && (
+          !('progression' in request.resource.data.diff(resource.data).affectedKeys())
+          || (
+            isValidProgression(request.resource.data.progression)
+            && (request.resource.data.progression.coins - resource.data.progression.coins) <= 1500
+          )
+        )
+      );
+      allow delete: if isSuperAdmin() && request.auth.uid != uid;
+    }
+
+    match /match_logs/{matchId} {
+      allow create: if isActiveUser()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.coinsEarned is number
+        && request.resource.data.coinsEarned >= 0
+        && request.resource.data.coinsEarned <= 1500;
+      allow read: if (isSignedIn() && resource.data.uid == request.auth.uid) || isSuperAdmin();
+      allow update, delete: if isSuperAdmin();
+    }
+
+    match /leaderboards/{mode}/entries/{uid} {
+      allow read: if isSignedIn();
+      allow create, update: if isActiveUser()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /daily_metrics/{date} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isActiveUser() || isSuperAdmin();
+      allow delete: if false;
+    }
+
+    match /system_config/{docId} {
+      allow get: if true;
+      allow list: if isSuperAdmin();
+      allow write: if isSuperAdmin();
+    }
+
+    match /admin_audit_logs/{logId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && request.resource.data.adminUid == request.auth.uid
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0;
+      allow update, delete: if false;
+    }
+  }
+}

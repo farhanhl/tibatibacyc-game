@@ -64,10 +64,153 @@
     </div>
   </div>
 
+  <!-- Auth Gate Overlay (Wajib Login / Register sebelum Main Menu) -->
+  <section id="auth-gate" role="dialog" aria-labelledby="auth-heading" hidden>
+    <img class="menu-wallpaper" src="./assets/images/wallpaper.webp" alt="" aria-hidden="true" />
+    <div class="menu-scrim menu-scrim-center" aria-hidden="true"></div>
+    <div class="auth-card">
+      <div class="auth-card-head">
+        <div class="auth-brand">
+          <img class="auth-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling" />
+          <div>
+            <h2 id="auth-heading">TIBA-TIBA CYCLING</h2>
+            <p class="auth-subtitle" data-i18n="auth_subtitle">Masuk dengan akun goweser kamu untuk menyimpan progres
+              &amp; ikut papan peringkat global.</p>
+          </div>
+        </div>
+        <button id="auth-lang-btn" type="button" class="btn-secondary auth-lang-btn">ID / EN</button>
+      </div>
+      <div id="auth-tabs" class="auth-tabs" role="tablist">
+        <button id="auth-tab-login" type="button" class="auth-tab active" role="tab" aria-selected="true"
+          data-i18n="auth_tab_login">MASUK</button>
+        <button id="auth-tab-register" type="button" class="auth-tab" role="tab" aria-selected="false"
+          data-i18n="auth_tab_register">DAFTAR</button>
+        <button id="auth-tab-email" type="button" class="auth-tab" role="tab" aria-selected="false"
+          data-i18n="auth_tab_email_link">LINK EMAIL</button>
+      </div>
+      <div id="auth-setup-banner" class="auth-info" hidden>
+        <span id="auth-setup-text" data-i18n="auth_setup_username_title">Pilih username goweser kamu untuk menyelesaikan
+          pendaftaran.</span>
+      </div>
+      <form id="auth-form" class="auth-form" novalidate>
+        <label id="auth-email-wrap" class="auth-field" hidden>
+          <span data-i18n="auth_email">Alamat Email</span>
+          <input id="auth-email-input" type="email" autocomplete="email" />
+        </label>
+        <label id="auth-username-wrap" class="auth-field">
+          <span data-i18n="auth_username">Username</span>
+          <input id="auth-username-input" type="text" autocomplete="username" maxlength="16" required />
+          <small id="auth-username-hint" class="auth-hint" data-i18n="auth_username_hint" hidden>3 sampai 16 karakter:
+            huruf, angka, garis bawah (_).</small>
+        </label>
+        <label id="auth-password-wrap" class="auth-field">
+          <span data-i18n="auth_password">Password</span>
+          <div class="pw-wrap">
+            <input id="auth-password-input" type="password" autocomplete="current-password" minlength="6" required />
+            <button type="button" class="pw-toggle" data-pw-target="auth-password-input" aria-label="Toggle password">
+              <i data-lucide="Eye"></i>
+            </button>
+          </div>
+        </label>
+        <label id="auth-confirm-wrap" class="auth-field" hidden>
+          <span data-i18n="auth_confirm_password">Konfirmasi Password</span>
+          <div class="pw-wrap">
+            <input id="auth-confirm-input" type="password" autocomplete="new-password" minlength="6" />
+            <button type="button" class="pw-toggle" data-pw-target="auth-confirm-input"
+              aria-label="Toggle confirm password">
+              <i data-lucide="Eye"></i>
+            </button>
+          </div>
+        </label>
+        <div id="auth-info" class="auth-info" role="status" hidden></div>
+        <div id="auth-error" class="auth-error" role="alert" hidden></div>
+        <button id="auth-submit-btn" type="submit" class="btn-primary auth-submit">
+          <span id="auth-submit-label" data-i18n="auth_btn_login">MASUK</span>
+        </button>
+        <button id="auth-cancel-setup-btn" type="button" class="auth-link-btn" data-i18n="auth_cancel_setup"
+          hidden>Ganti akun lain</button>
+      </form>
+      <div id="auth-google-wrap" class="auth-google-wrap">
+        <div class="auth-divider"><span data-i18n="auth_or">atau</span></div>
+        <button id="auth-google-btn" type="button" class="btn-google">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#EA4335"
+              d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z" />
+            <path fill="#34A853"
+              d="M3.6 7.3l3.2 2.3C7.7 7.6 9.7 6.3 12 6.3c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 8.3 2.5 5.1 4.6 3.6 7.3z" />
+            <path fill="#FBBC05"
+              d="M12 21.5c2.5 0 4.6-.8 6.1-2.3l-2.8-2.3c-.8.5-1.8.9-3.3.9-2.5 0-4.7-1.7-5.5-4l-3.2 2.5c1.5 3 4.7 5.2 8.7 5.2z" />
+            <path fill="#4285F4"
+              d="M21.1 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1 2.4-2.1 3.1l2.8 2.3c1.7-1.5 3-3.8 3-7.7z" />
+          </svg>
+          <span data-i18n="auth_btn_google">Masuk dengan Google</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Maintenance Mode Screen -->
+  <section id="maintenance-screen" role="alertdialog" aria-labelledby="maintenance-heading" hidden>
+    <img class="menu-wallpaper" src="./assets/images/wallpaper.webp" alt="" aria-hidden="true" />
+    <div class="menu-scrim menu-scrim-center" aria-hidden="true"></div>
+    <div class="modal-card exit-card">
+      <div class="maint-icon"><i data-lucide="ShieldAlert"></i></div>
+      <h2 id="maintenance-heading" data-i18n="maintenance_title">MODE PEMELIHARAAN</h2>
+      <p id="maintenance-msg" class="exit-desc" data-i18n="maintenance_default_msg">Tiba-Tiba Cycling sedang dalam
+        pemeliharaan. Silakan coba beberapa saat lagi.</p>
+      <div class="modal-actions">
+        <button id="maintenance-retry-btn" type="button" class="btn-primary" data-i18n="maintenance_retry">CEK
+          ULANG</button>
+        <button id="maintenance-logout-btn" type="button" class="btn-secondary" data-i18n="auth_logout">Keluar</button>
+      </div>
+    </div>
+  </section>
+
   <!-- Main Menu Overlay -->
-  <section id="title" aria-labelledby="title-heading">
+  <section id="title" aria-labelledby="title-heading" hidden>
     <img class="menu-wallpaper" src="./assets/images/wallpaper.webp" alt="" aria-hidden="true" />
     <div class="menu-scrim" aria-hidden="true"></div>
+    <div id="menu-profile-bar" class="menu-profile-bar">
+      <div class="cockpit-unit">
+        <div class="cockpit-hub" aria-hidden="true">
+          <svg class="cockpit-sprocket" viewBox="0 0 36 36">
+            <path fill="currentColor"
+              d="M18 1.5l1.9 3.1 3.5-1.1.4 3.6 3.6.4-1.1 3.5 3.1 1.9-2.4 2.7 2.4 2.7-3.1 1.9 1.1 3.5-3.6.4-.4 3.6-3.5-1.1-1.9 3.1-1.9-3.1-3.5 1.1-.4-3.6-3.6-.4 1.1-3.5-3.1-1.9 2.4-2.7-2.4-2.7 3.1-1.9-1.1-3.5 3.6-.4.4-3.6 3.5 1.1L18 1.5zm0 7a9.5 9.5 0 100 19 9.5 9.5 0 000-19zm0 3.2a6.3 6.3 0 110 12.6 6.3 6.3 0 010-12.6z" />
+          </svg>
+          <i data-lucide="Bike"></i>
+        </div>
+        <div class="cockpit-readout">
+          <span id="menu-username" class="cockpit-user">@rider</span>
+          <div class="cockpit-stats">
+            <span class="cockpit-coins"><i data-lucide="Coins"></i><span id="menu-coins">0</span></span>
+            <span id="menu-event-mult" class="event-mult-pill" hidden>KOIN 2x</span>
+          </div>
+        </div>
+        <span class="cockpit-sep" aria-hidden="true"></span>
+        <button id="menu-leaderboard-btn" type="button" class="cockpit-lb-btn" data-i18n-title="auth_leaderboard_btn">
+          <i data-lucide="Trophy"></i>
+          <span data-i18n="auth_leaderboard_btn">Peringkat</span>
+        </button>
+        <div class="cockpit-aux">
+          <button id="menu-pw-btn" type="button" class="cockpit-icon-btn" data-i18n-title="auth_change_pw"
+            data-i18n-aria="auth_change_pw" title="Password" aria-label="Password">
+            <i data-lucide="KeyRound"></i>
+          </button>
+          <a id="menu-admin-link" class="cockpit-icon-btn cockpit-admin-btn" href="/admin"
+            data-i18n-title="auth_admin_btn" data-i18n-aria="auth_admin_btn" title="Admin" aria-label="Admin" hidden>
+            <i data-lucide="ShieldAlert"></i>
+          </a>
+          <button id="menu-logout-btn" type="button" class="cockpit-icon-btn cockpit-logout-btn"
+            data-i18n-title="auth_logout" data-i18n-aria="auth_logout" title="Keluar" aria-label="Keluar">
+            <i data-lucide="LogOut"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div id="menu-announcement" class="menu-announcement" hidden>
+      <span class="ann-badge"><i data-lucide="Megaphone"></i><span data-i18n="announcement_badge">INFO</span></span>
+      <span id="menu-announcement-text"></span>
+    </div>
     <div class="title-hero">
       <div class="title-brand">
         <div class="title-brand-text">
@@ -125,31 +268,42 @@
           </button>
         </div>
         <div id="mp-online-box" hidden>
-          <input id="mp-player-name" class="mp-input" type="text" maxlength="14" placeholder="Rider Name"
-            data-i18n-placeholder="mp_name_placeholder" autocomplete="off" />
+          <label class="mp-field-label" data-i18n="mp_name_placeholder">Nickname Goweser</label>
+          <div id="mp-player-name" class="mp-nickname-locked" aria-readonly="true">
+            <i data-lucide="Lock"></i>
+            <span id="mp-player-name-value">@rider</span>
+          </div>
           <div id="mp-role-picker" role="tablist" aria-label="Online Role" data-i18n-aria="mp_role_aria">
-            <button type="button" class="mp-tab active" data-role="host" data-i18n="mp_role_host">CREATE ROOM (HOST)</button>
+            <button type="button" class="mp-tab active" data-role="host" data-i18n="mp_role_host">CREATE ROOM
+              (HOST)</button>
             <button type="button" class="mp-tab" data-role="join" data-i18n="mp_role_join">JOIN ROOM</button>
           </div>
           <div id="mp-host-panel">
-            <input id="mp-room-name" class="mp-input" type="text" maxlength="20"
-              placeholder="Room Name (e.g. Bekasi Ride)" data-i18n-placeholder="mp_room_placeholder" value="Bekasi Ride" autocomplete="off" />
-            <div id="mp-vis-picker" class="mp-vis-row" role="radiogroup" aria-label="Room Visibility" data-i18n-aria="mp_vis_aria">
-              <button type="button" class="mp-tab active" data-vis="public" data-i18n="mp_vis_public">PUBLIC (Listed)</button>
-              <button type="button" class="mp-tab" data-vis="private" data-i18n="mp_vis_private">PRIVATE (Code Only)</button>
+            <label class="mp-field-label" for="mp-room-name" data-i18n="mp_room_placeholder">Nama Room</label>
+            <input id="mp-room-name" class="mp-input" type="text" maxlength="20" value="Bekasi Ride"
+              autocomplete="off" />
+            <div id="mp-vis-picker" class="mp-vis-row" role="radiogroup" aria-label="Room Visibility"
+              data-i18n-aria="mp_vis_aria">
+              <button type="button" class="mp-tab active" data-vis="public" data-i18n="mp_vis_public">PUBLIC
+                (Listed)</button>
+              <button type="button" class="mp-tab" data-vis="private" data-i18n="mp_vis_private">PRIVATE (Code
+                Only)</button>
             </div>
-            <p id="mp-host-hint" class="mp-hint" data-i18n="mp_hint_public">Auto-generates a room code and lists it in public rooms.</p>
+            <p id="mp-host-hint" class="mp-hint" data-i18n="mp_hint_public">Auto-generates a room code and lists it in
+              public rooms.</p>
           </div>
           <div id="mp-join-panel" hidden>
             <div class="mp-list-head">
               <span data-i18n="mp_rooms_avail">AVAILABLE ROOMS</span>
-              <button type="button" id="mp-refresh-rooms" class="mp-mini-btn"><i data-lucide="RefreshCw"></i><span data-i18n="mp_refresh">Refresh</span></button>
+              <button type="button" id="mp-refresh-rooms" class="mp-mini-btn"><i data-lucide="RefreshCw"></i><span
+                  data-i18n="mp_refresh">Refresh</span></button>
             </div>
             <div id="mp-room-list" class="mp-room-list"></div>
+            <label class="mp-field-label" for="mp-join-code" data-i18n="mp_join_code_placeholder">Kode Room</label>
             <div class="mp-code-row">
-              <input id="mp-join-code" class="mp-input" type="text" maxlength="12"
-                placeholder="Or enter room code..." data-i18n-placeholder="mp_join_code_placeholder" autocomplete="off" />
-              <button type="button" id="mp-join-code-btn" class="mp-mini-btn accent" data-i18n="mp_join_btn">JOIN</button>
+              <input id="mp-join-code" class="mp-input" type="text" maxlength="12" autocomplete="off" />
+              <button type="button" id="mp-join-code-btn" class="mp-mini-btn accent"
+                data-i18n="mp_join_btn">JOIN</button>
             </div>
           </div>
           <div id="mp-status" class="mp-status" hidden></div>
@@ -160,13 +314,16 @@
           <span data-i18n="garage_mode_heading">MODE</span>
           <span id="career-mode-counter" class="picker-counter">1 / 6</span>
         </div>
-        <div id="career-mode-carousel" class="carousel-picker" role="group" aria-label="Select Mode" data-i18n-aria="garage_mode_aria">
-          <button id="career-mode-prev-btn" type="button" class="carousel-arrow" aria-label="Previous mode" data-i18n-aria="garage_mode_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+        <div id="career-mode-carousel" class="carousel-picker" role="group" aria-label="Select Mode"
+          data-i18n-aria="garage_mode_aria">
+          <button id="career-mode-prev-btn" type="button" class="carousel-arrow" aria-label="Previous mode"
+            data-i18n-aria="garage_mode_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
           <div id="career-mode-slide" class="carousel-stage" tabindex="0">
             <strong id="career-mode-name">ROAD RACE</strong>
             <div id="career-mode-dots" class="carousel-dots" aria-hidden="true"></div>
           </div>
-          <button id="career-mode-next-btn" type="button" class="carousel-arrow" aria-label="Next mode" data-i18n-aria="garage_mode_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+          <button id="career-mode-next-btn" type="button" class="carousel-arrow" aria-label="Next mode"
+            data-i18n-aria="garage_mode_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
         <div id="kopling-bike-notice" class="kopling-notice" hidden></div>
       </div>
@@ -200,10 +357,14 @@
         <p class="shop-sub" data-i18n="shop_sub">Pick and buy bikes, riders, helmets, and colors</p>
       </div>
       <div id="shop-tabs" class="shop-tabs" role="tablist">
-        <button type="button" class="shop-tab active" data-shop-tab="bike"><i data-lucide="Bike"></i><span data-i18n="shop_tab_bike">BIKE</span></button>
-        <button type="button" class="shop-tab" data-shop-tab="char"><i data-lucide="User"></i><span data-i18n="shop_tab_char">CHARACTER</span></button>
-        <button type="button" class="shop-tab" data-shop-tab="helmet"><i data-lucide="HardHat"></i><span data-i18n="shop_tab_helmet">HELMET</span></button>
-        <button type="button" class="shop-tab" data-shop-tab="livery"><i data-lucide="Palette"></i><span data-i18n="shop_tab_livery">COLOR</span></button>
+        <button type="button" class="shop-tab active" data-shop-tab="bike"><i data-lucide="Bike"></i><span
+            data-i18n="shop_tab_bike">BIKE</span></button>
+        <button type="button" class="shop-tab" data-shop-tab="char"><i data-lucide="User"></i><span
+            data-i18n="shop_tab_char">CHARACTER</span></button>
+        <button type="button" class="shop-tab" data-shop-tab="helmet"><i data-lucide="HardHat"></i><span
+            data-i18n="shop_tab_helmet">HELMET</span></button>
+        <button type="button" class="shop-tab" data-shop-tab="livery"><i data-lucide="Palette"></i><span
+            data-i18n="shop_tab_livery">COLOR</span></button>
       </div>
       <div id="shop-tab-bike" class="shop-panel">
         <div class="garage-subhead">
@@ -211,25 +372,35 @@
           <span id="shop-bike-counter" class="picker-counter">1 / 7</span>
         </div>
         <div id="shop-bike-picker" class="carousel-picker">
-          <button id="shop-bike-prev" type="button" class="carousel-arrow" aria-label="Previous bike" data-i18n-aria="garage_bike_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <button id="shop-bike-prev" type="button" class="carousel-arrow" aria-label="Previous bike"
+            data-i18n-aria="garage_bike_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
           <div id="shop-bike-slide" class="carousel-stage" tabindex="0">
             <strong id="shop-bike-name">FOLDING BIKE</strong>
             <div id="shop-bike-dots" class="carousel-dots" aria-hidden="true"></div>
           </div>
-          <button id="shop-bike-next" type="button" class="carousel-arrow" aria-label="Next bike" data-i18n-aria="garage_bike_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+          <button id="shop-bike-next" type="button" class="carousel-arrow" aria-label="Next bike"
+            data-i18n-aria="garage_bike_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
         <div class="stat-bars">
           <div class="stat-row"><span data-i18n="stat_speed">TOP SPEED</span>
-            <div class="stat-track"><div id="shop-stat-speed" class="stat-fill"></div></div>
+            <div class="stat-track">
+              <div id="shop-stat-speed" class="stat-fill"></div>
+            </div>
           </div>
           <div class="stat-row"><span data-i18n="stat_accel">ACCELERATION</span>
-            <div class="stat-track"><div id="shop-stat-accel" class="stat-fill"></div></div>
+            <div class="stat-track">
+              <div id="shop-stat-accel" class="stat-fill"></div>
+            </div>
           </div>
           <div class="stat-row"><span data-i18n="stat_hop">BUNNYHOP</span>
-            <div class="stat-track"><div id="shop-stat-hop" class="stat-fill"></div></div>
+            <div class="stat-track">
+              <div id="shop-stat-hop" class="stat-fill"></div>
+            </div>
           </div>
           <div class="stat-row"><span data-i18n="stat_agile">AGILITY</span>
-            <div class="stat-track"><div id="shop-stat-agile" class="stat-fill"></div></div>
+            <div class="stat-track">
+              <div id="shop-stat-agile" class="stat-fill"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -239,12 +410,14 @@
           <span id="shop-char-counter" class="picker-counter">1 / 8</span>
         </div>
         <div id="shop-char-picker" class="carousel-picker">
-          <button id="shop-char-prev" type="button" class="carousel-arrow" aria-label="Previous character" data-i18n-aria="garage_char_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <button id="shop-char-prev" type="button" class="carousel-arrow" aria-label="Previous character"
+            data-i18n-aria="garage_char_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
           <div id="shop-char-slide" class="carousel-stage" tabindex="0">
             <strong id="shop-char-name">RAKA</strong>
             <div id="shop-char-dots" class="carousel-dots" aria-hidden="true"></div>
           </div>
-          <button id="shop-char-next" type="button" class="carousel-arrow" aria-label="Next character" data-i18n-aria="garage_char_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+          <button id="shop-char-next" type="button" class="carousel-arrow" aria-label="Next character"
+            data-i18n-aria="garage_char_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
       </div>
       <div id="shop-tab-helmet" class="shop-panel" hidden>
@@ -253,12 +426,14 @@
           <span id="shop-helmet-counter" class="picker-counter">1 / 4</span>
         </div>
         <div id="shop-helmet-picker" class="carousel-picker">
-          <button id="shop-helmet-prev" type="button" class="carousel-arrow" aria-label="Previous helmet" data-i18n-aria="garage_helmet_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <button id="shop-helmet-prev" type="button" class="carousel-arrow" aria-label="Previous helmet"
+            data-i18n-aria="garage_helmet_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
           <div id="shop-helmet-slide" class="carousel-stage" tabindex="0">
             <strong id="shop-helmet-name">CLASSIC</strong>
             <div id="shop-helmet-dots" class="carousel-dots" aria-hidden="true"></div>
           </div>
-          <button id="shop-helmet-next" type="button" class="carousel-arrow" aria-label="Next helmet" data-i18n-aria="garage_helmet_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+          <button id="shop-helmet-next" type="button" class="carousel-arrow" aria-label="Next helmet"
+            data-i18n-aria="garage_helmet_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
         <div id="shop-helmet-color-block">
           <div class="garage-subhead">
@@ -266,7 +441,8 @@
             <span id="shop-helmet-color-counter" class="picker-counter">1 / 8</span>
           </div>
           <div id="shop-helmet-color-picker" class="carousel-picker">
-            <button id="shop-helmet-color-prev" type="button" class="carousel-arrow" aria-label="Previous helmet color" data-i18n-aria="shop_helmet_color_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+            <button id="shop-helmet-color-prev" type="button" class="carousel-arrow" aria-label="Previous helmet color"
+              data-i18n-aria="shop_helmet_color_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
             <div id="shop-helmet-color-slide" class="carousel-stage livery-stage" tabindex="0">
               <div class="livery-title-row">
                 <span id="shop-helmet-color-swatch" class="livery-swatch"></span>
@@ -274,12 +450,14 @@
               </div>
               <div id="shop-helmet-color-dots" class="carousel-dots" aria-hidden="true"></div>
             </div>
-            <button id="shop-helmet-color-next" type="button" class="carousel-arrow" aria-label="Next helmet color" data-i18n-aria="shop_helmet_color_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+            <button id="shop-helmet-color-next" type="button" class="carousel-arrow" aria-label="Next helmet color"
+              data-i18n-aria="shop_helmet_color_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
           </div>
         </div>
         <div class="shop-toggle-row">
           <span data-i18n="shop_show_helmet">SHOW HELMET</span>
-          <button id="shop-helmet-toggle" type="button" class="shop-toggle-btn active" role="switch" aria-checked="true" data-i18n="toggle_on">ON</button>
+          <button id="shop-helmet-toggle" type="button" class="shop-toggle-btn active" role="switch" aria-checked="true"
+            data-i18n="toggle_on">ON</button>
         </div>
       </div>
       <div id="shop-tab-livery" class="shop-panel" hidden>
@@ -288,7 +466,8 @@
           <span id="shop-livery-counter" class="picker-counter">1 / 6</span>
         </div>
         <div id="shop-livery-picker" class="carousel-picker">
-          <button id="shop-livery-prev" type="button" class="carousel-arrow" aria-label="Previous livery" data-i18n-aria="garage_livery_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+          <button id="shop-livery-prev" type="button" class="carousel-arrow" aria-label="Previous livery"
+            data-i18n-aria="garage_livery_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
           <div id="shop-livery-slide" class="carousel-stage livery-stage" tabindex="0">
             <div class="livery-title-row">
               <span id="shop-livery-swatch" class="livery-swatch"></span>
@@ -296,10 +475,12 @@
             </div>
             <div id="shop-livery-dots" class="carousel-dots" aria-hidden="true"></div>
           </div>
-          <button id="shop-livery-next" type="button" class="carousel-arrow" aria-label="Next livery" data-i18n-aria="garage_livery_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+          <button id="shop-livery-next" type="button" class="carousel-arrow" aria-label="Next livery"
+            data-i18n-aria="garage_livery_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
       </div>
-      <div class="shop-drag-hint"><i data-lucide="RotateCcw"></i><span data-i18n="shop_drag_hint">DRAG TO ROTATE</span></div>
+      <div class="shop-drag-hint"><i data-lucide="RotateCcw"></i><span data-i18n="shop_drag_hint">DRAG TO ROTATE</span>
+      </div>
       <div class="garage-actions">
         <button id="shop-action-btn" type="button" class="btn-primary">EQUIPPED</button>
         <button id="shop-back-btn" type="button" class="btn-secondary" data-i18n="garage_back">BACK</button>
@@ -313,7 +494,8 @@
   <!-- In-Race HUD -->
   <div id="hud" hidden>
     <div class="hud-top-left">
-      <header id="hud-brand-btn" class="hud-brand" role="button" tabindex="0" title="Pause Menu (Esc)" data-i18n-title="hud_pause_title">
+      <header id="hud-brand-btn" class="hud-brand" role="button" tabindex="0" title="Pause Menu (Esc)"
+        data-i18n-title="hud_pause_title">
         <img class="hud-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling" />
         <div>
           <strong>TIBA-TIBA CYCLING</strong>
@@ -325,12 +507,16 @@
         <span class="room-dot" aria-hidden="true"></span>
         <span id="hud-room-code">ROOM · BEKASI-1</span>
         <span id="hud-room-count">1 ONLINE</span>
-        <button id="btn-copy-room" type="button" title="Copy room code" data-i18n-title="hud_copy_title" data-i18n="hud_copy">COPY</button>
+        <button id="btn-copy-room" type="button" title="Copy room code" data-i18n-title="hud_copy_title"
+          data-i18n="hud_copy">COPY</button>
       </div>
       <div id="mp-social-bar" hidden>
-        <button id="mp-btn-wave" type="button" class="mp-social-btn"><i data-lucide="Hand"></i><span data-i18n="mp_emote_wave">Hi!</span></button>
-        <button id="mp-btn-go" type="button" class="mp-social-btn"><i data-lucide="Navigation"></i><span data-i18n="mp_emote_go">Let's go!</span></button>
-        <button id="mp-btn-wait" type="button" class="mp-social-btn"><i data-lucide="Clock"></i><span data-i18n="mp_emote_wait">Wait!</span></button>
+        <button id="mp-btn-wave" type="button" class="mp-social-btn"><i data-lucide="Hand"></i><span
+            data-i18n="mp_emote_wave">Hi!</span></button>
+        <button id="mp-btn-go" type="button" class="mp-social-btn"><i data-lucide="Navigation"></i><span
+            data-i18n="mp_emote_go">Let's go!</span></button>
+        <button id="mp-btn-wait" type="button" class="mp-social-btn"><i data-lucide="Clock"></i><span
+            data-i18n="mp_emote_wait">Wait!</span></button>
       </div>
     </div>
 
@@ -390,10 +576,12 @@
           <g id="minimap-coastal" hidden></g>
         </svg>
       </div>
-      <button id="btn-mobile-pause" type="button" aria-label="Pause" title="Pause" data-i18n-aria="hud_pause_aria" data-i18n-title="hud_pause_aria">
+      <button id="btn-mobile-pause" type="button" aria-label="Pause" title="Pause" data-i18n-aria="hud_pause_aria"
+        data-i18n-title="hud_pause_aria">
         <i data-lucide="Pause"></i>
       </button>
-      <div id="downhill-wind" hidden><span id="wind-icon-wrap" aria-hidden="true"><i data-lucide="Wind"></i></span><span id="wind-text">WIND 0 KM/H</span></div>
+      <div id="downhill-wind" hidden><span id="wind-icon-wrap" aria-hidden="true"><i data-lucide="Wind"></i></span><span
+          id="wind-text">WIND 0 KM/H</span></div>
       <div class="hud-dash">
         <div class="telemetry-row">
           <span class="metric"><strong id="speed">00</strong> <small>KM/H</small></span>
@@ -447,7 +635,8 @@
     <!-- Mobile Touch Controls -->
     <div id="touch">
       <div class="touch-left">
-        <div id="touch-joystick" role="application" aria-label="Steering and pedaling joystick" data-i18n-aria="hud_touch_joy_aria">
+        <div id="touch-joystick" role="application" aria-label="Steering and pedaling joystick"
+          data-i18n-aria="hud_touch_joy_aria">
           <div class="joy-ring">
             <span class="joy-dir joy-up" aria-hidden="true"><i data-lucide="ChevronUp"></i></span>
             <span class="joy-dir joy-down" aria-hidden="true"><i data-lucide="ChevronDown"></i></span>
@@ -515,7 +704,8 @@
       <div id="leaderboard" hidden></div>
       <div class="modal-actions">
         <button id="btn-resume" type="button" class="btn-primary" data-i18n="modal_resume">Resume</button>
-        <button id="btn-finish-roam" type="button" class="btn-primary" data-i18n="modal_finish_roam" hidden>Finish Ride</button>
+        <button id="btn-finish-roam" type="button" class="btn-primary" data-i18n="modal_finish_roam" hidden>Finish
+          Ride</button>
         <button id="btn-pause-controls" type="button" class="btn-secondary" data-i18n="modal_settings">Settings</button>
         <button id="btn-restart" type="button" class="btn-secondary" data-i18n="modal_restart">Restart Race</button>
         <button id="btn-mode" type="button" class="btn-secondary" data-i18n="modal_mode">Change Mode</button>
@@ -533,14 +723,17 @@
           <h3 data-i18n="settings_lang_heading">LANGUAGE</h3>
           <span id="lang-counter" class="picker-counter">1 / 2</span>
         </div>
-        <div id="lang-picker" class="carousel-picker" role="group" aria-label="Language" data-i18n-aria="settings_lang_aria">
-          <button id="lang-prev-btn" type="button" class="carousel-arrow" aria-label="Previous language" data-i18n-aria="settings_lang_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+        <div id="lang-picker" class="carousel-picker" role="group" aria-label="Language"
+          data-i18n-aria="settings_lang_aria">
+          <button id="lang-prev-btn" type="button" class="carousel-arrow" aria-label="Previous language"
+            data-i18n-aria="settings_lang_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
           <div id="lang-slide" class="carousel-stage" tabindex="0">
             <strong id="lang-name">BAHASA INDONESIA</strong>
             <span id="lang-tag">Bawaan</span>
             <div id="lang-dots" class="carousel-dots" aria-hidden="true"></div>
           </div>
-          <button id="lang-next-btn" type="button" class="carousel-arrow" aria-label="Next language" data-i18n-aria="settings_lang_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+          <button id="lang-next-btn" type="button" class="carousel-arrow" aria-label="Next language"
+            data-i18n-aria="settings_lang_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
       </div>
       <div class="settings-section">
@@ -548,17 +741,22 @@
           <h3 data-i18n="settings_quality_heading">GRAPHICS QUALITY</h3>
           <span id="quality-counter" class="picker-counter">2 / 3</span>
         </div>
-        <div id="quality-picker" class="carousel-picker" role="group" aria-label="Graphics Quality" data-i18n-aria="settings_quality_aria">
-          <button id="quality-prev-btn" type="button" class="carousel-arrow" aria-label="Previous graphics preset" data-i18n-aria="settings_quality_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
+        <div id="quality-picker" class="carousel-picker" role="group" aria-label="Graphics Quality"
+          data-i18n-aria="settings_quality_aria">
+          <button id="quality-prev-btn" type="button" class="carousel-arrow" aria-label="Previous graphics preset"
+            data-i18n-aria="settings_quality_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
           <div id="quality-slide" class="carousel-stage" tabindex="0">
             <strong id="quality-name">STANDARD</strong>
             <span id="quality-tag">Balanced</span>
             <div id="quality-dots" class="carousel-dots" aria-hidden="true"></div>
           </div>
-          <button id="quality-next-btn" type="button" class="carousel-arrow" aria-label="Next graphics preset" data-i18n-aria="settings_quality_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
+          <button id="quality-next-btn" type="button" class="carousel-arrow" aria-label="Next graphics preset"
+            data-i18n-aria="settings_quality_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
         <div class="settings-util-row">
-          <button id="setting-mute-btn" type="button" class="btn-secondary settings-mini-btn"><span id="setting-mute-icon" aria-hidden="true"><i data-lucide="Volume2"></i></span><span id="setting-mute-label" data-i18n="sound_on">SOUND: ON</span></button>
+          <button id="setting-mute-btn" type="button" class="btn-secondary settings-mini-btn"><span
+              id="setting-mute-icon" aria-hidden="true"><i data-lucide="Volume2"></i></span><span
+              id="setting-mute-label" data-i18n="sound_on">SOUND: ON</span></button>
         </div>
       </div>
       <div class="settings-section">
@@ -567,11 +765,14 @@
           <div class="info-block">
             <h3 data-i18n="controls_desktop_title">Desktop</h3>
             <ul data-i18n-html="controls_desktop_html">
-              <li><kbd>W</kbd> / <kbd>↑</kbd> Pedal · <kbd>S</kbd> / <kbd>↓</kbd> Brake · <kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</li>
+              <li><kbd>W</kbd> / <kbd>↑</kbd> Pedal · <kbd>S</kbd> / <kbd>↓</kbd> Brake · <kbd>A</kbd><kbd>D</kbd> /
+                <kbd>←</kbd><kbd>→</kbd> Steer</li>
               <li><kbd>SHIFT</kbd> Sprint · <kbd>SPACE</kbd> Bunnyhop · <kbd>E</kbd> Wheelie / Action</li>
               <li><kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>F</kbd> Exit/Ride · <kbd>B</kbd>/<kbd>H</kbd> Bell</li>
-              <li><kbd>C</kbd> Camera · <kbd>T</kbd> Weather · <kbd>N</kbd> Time · <kbd>M</kbd> Sound · <kbd>R</kbd> Restart</li>
-              <li><strong>Mouse Look:</strong> Move mouse to orbit camera (click screen to lock cursor · <kbd>ESC</kbd>/<kbd>P</kbd> to Pause).</li>
+              <li><kbd>C</kbd> Camera · <kbd>T</kbd> Weather · <kbd>N</kbd> Time · <kbd>M</kbd> Sound · <kbd>R</kbd>
+                Restart</li>
+              <li><strong>Mouse Look:</strong> Move mouse to orbit camera (click screen to lock cursor ·
+                <kbd>ESC</kbd>/<kbd>P</kbd> to Pause).</li>
             </ul>
           </div>
           <div class="info-block">
@@ -579,7 +780,8 @@
             <ul data-i18n-html="controls_mobile_html">
               <li><strong>Left Joystick:</strong> Steer, pedal forward &amp; brake.</li>
               <li><strong>Right Screen:</strong> Drag to orbit camera.</li>
-              <li><strong>Action Buttons:</strong> Hold <strong>SPRINT</strong> to boost · <strong>HOP</strong>, <strong>WLI</strong>, <strong>BELL</strong>, <strong>EXIT</strong>, <strong>ACT</strong>.</li>
+              <li><strong>Action Buttons:</strong> Hold <strong>SPRINT</strong> to boost · <strong>HOP</strong>,
+                <strong>WLI</strong>, <strong>BELL</strong>, <strong>EXIT</strong>, <strong>ACT</strong>.</li>
               <li><strong>Pause:</strong> Tap the Pause button below the minimap or tap the top-left logo.</li>
             </ul>
           </div>
@@ -602,16 +804,14 @@
         </div>
       </div>
       <div class="about-desc" data-i18n-html="about_desc">
-        <p>Tiba-Tiba Cycling is a cycling community based in Bekasi, West Java, Indonesia. What started as a shared love for cycling and hanging out has grown into a place where riders from different backgrounds come together, riding everything from road bikes and folding bikes to gravel bikes, MTBs, fixies, and everyday bicycles.</p>
-        <p>Through casual weekend rides, exploring different parts of the city, and coffee stops along the way, Tiba-Tiba Cycling welcomes everyone to ride together, regardless of their bike type or riding pace.</p>
+        <p>Tiba-Tiba Cycling is a cycling community based in Bekasi, West Java, Indonesia. What started as a shared love
+          for cycling and hanging out has grown into a place where riders from different backgrounds come together,
+          riding everything from road bikes and folding bikes to gravel bikes, MTBs, fixies, and everyday bicycles.</p>
+        <p>Through casual weekend rides, exploring different parts of the city, and coffee stops along the way,
+          Tiba-Tiba Cycling welcomes everyone to ride together, regardless of their bike type or riding pace.</p>
         <p class="about-tagline"><strong>Ride Out of the Blue, Coffee Along the Way.</strong></p>
       </div>
-      <a
-        class="about-website-link"
-        href="https://www.tibatibacyc.my.id/"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
+      <a class="about-website-link" href="https://www.tibatibacyc.my.id/" target="_blank" rel="noopener noreferrer">
         <div class="about-website-text">
           <span class="about-website-label" data-i18n="about_website_label">OFFICIAL WEBSITE</span>
           <strong>www.tibatibacyc.my.id</strong>
@@ -631,7 +831,8 @@
     <div class="modal-card exit-card">
       <img class="title-logo exit-logo" src="./assets/logo.webp" alt="Tiba-Tiba Cycling Logo" />
       <h2 id="exit-heading" data-i18n="exit_heading">SEE YOU NEXT RIDE</h2>
-      <p class="exit-desc" data-i18n="exit_desc">Thanks for riding in TIBA-TIBA CYCLING. You can close this browser tab to exit the game.</p>
+      <p class="exit-desc" data-i18n="exit_desc">Thanks for riding in TIBA-TIBA CYCLING. You can close this browser tab
+        to exit the game.</p>
       <div class="modal-actions">
         <button id="exit-back-btn" type="button" class="btn-primary" data-i18n="exit_back">BACK TO MENU</button>
       </div>
@@ -669,6 +870,69 @@
       <div class="modal-actions">
         <button id="ticket-close-btn" type="button" class="btn-secondary" data-i18n="ticket_close">CLOSE</button>
       </div>
+    </div>
+  </section>
+
+  <!-- Change Password Modal -->
+  <section id="change-pw-modal" role="dialog" aria-labelledby="change-pw-heading" hidden>
+    <div class="modal-card">
+      <h2 id="change-pw-heading" data-i18n="auth_pw_title">GANTI PASSWORD</h2>
+      <form id="change-pw-form" class="auth-form" novalidate>
+        <label class="auth-field">
+          <span data-i18n="auth_old_pw">Password Saat Ini</span>
+          <div class="pw-wrap">
+            <input id="pw-old-input" type="password" autocomplete="current-password" minlength="6" required />
+            <button type="button" class="pw-toggle" data-pw-target="pw-old-input" aria-label="Toggle password"><i
+                data-lucide="Eye"></i></button>
+          </div>
+        </label>
+        <label class="auth-field">
+          <span data-i18n="auth_new_pw">Password Baru</span>
+          <div class="pw-wrap">
+            <input id="pw-new-input" type="password" autocomplete="new-password" minlength="6" required />
+            <button type="button" class="pw-toggle" data-pw-target="pw-new-input" aria-label="Toggle password"><i
+                data-lucide="Eye"></i></button>
+          </div>
+        </label>
+        <label class="auth-field">
+          <span data-i18n="auth_new_pw_confirm">Konfirmasi Password Baru</span>
+          <div class="pw-wrap">
+            <input id="pw-confirm-input" type="password" autocomplete="new-password" minlength="6" required />
+            <button type="button" class="pw-toggle" data-pw-target="pw-confirm-input" aria-label="Toggle password"><i
+                data-lucide="Eye"></i></button>
+          </div>
+        </label>
+        <div id="change-pw-error" class="auth-error" role="alert" hidden></div>
+        <div class="modal-actions">
+          <button id="change-pw-cancel-btn" type="button" class="btn-secondary"
+            data-i18n="settings_close">CLOSE</button>
+          <button id="change-pw-submit-btn" type="submit" class="btn-primary" data-i18n="auth_pw_save">SIMPAN
+            PASSWORD</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Global Leaderboard Modal -->
+  <section id="leaderboard-modal" role="dialog" aria-labelledby="lb-heading" hidden>
+    <div class="modal-card lb-card">
+      <div class="lb-head">
+        <h2 id="lb-heading"><i data-lucide="Trophy"></i><span data-i18n="lb_title">PAPAN PERINGKAT GLOBAL</span></h2>
+        <button id="lb-close-btn" type="button" class="btn-secondary lb-close-x" aria-label="Close"><i
+            data-lucide="X"></i></button>
+      </div>
+      <div id="lb-mode-tabs" class="lb-mode-tabs" role="tablist">
+        <button type="button" class="lb-tab active" data-lb-mode="race" data-i18n="garage_mode_roadrace">ROAD
+          RACE</button>
+        <button type="button" class="lb-tab" data-lb-mode="downhill" data-i18n="garage_mode_downhill">DOWNHILL</button>
+        <button type="button" class="lb-tab" data-lb-mode="courier" data-i18n="garage_mode_courier">COURIER</button>
+        <button type="button" class="lb-tab" data-lb-mode="coastal_gravel"
+          data-i18n="garage_mode_gravel">GRAVEL</button>
+        <button type="button" class="lb-tab" data-lb-mode="bike_to_work" data-i18n="garage_mode_btw">BIKE TO
+          WORK</button>
+        <button type="button" class="lb-tab" data-lb-mode="kopling" data-i18n="lb_tab_kopling">KOPLING</button>
+      </div>
+      <div id="lb-body" class="lb-body"></div>
     </div>
   </section>
 

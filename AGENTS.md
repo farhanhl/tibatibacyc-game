@@ -78,7 +78,7 @@ Never dump new `.ts` files flat into `src/`. Only `main.ts` (entry point) and `s
 
 | Folder | Contents |
 | :--- | :--- |
-| `src/core/` | Shared foundations with no mode logic: `types.ts`, `i18n.ts`, `input.ts`, `progression.ts` (save/unlock), `ghost.ts`, `icons.ts` |
+| `src/core/` | Shared foundations with no mode logic: `types.ts`, `i18n.ts`, `input.ts`, `progression.ts` (save/unlock), `ghost.ts`, `icons.ts`, `firebase.ts`, `auth.ts`, `cloudSave.ts` |
 | `src/audio/` | `audio.ts` and any new audio/BGM/SFX code |
 | `src/ui/` | `hud.ts` and any new HUD/menu/modal UI modules |
 | `src/assets/` | GLB/asset pipeline & rendering helpers: `assetCache.ts`, `polyMollyAssets.ts`, `bikeModels.ts`, `shaders.ts`, `shadows.ts` |
@@ -90,6 +90,7 @@ Never dump new `.ts` files flat into `src/`. Only `main.ts` (entry point) and `s
 | `src/modes/coastal/` | Coastal Gravel: `coastalGravelSim.ts`, `coastalGravelTrack.ts`, `coastalGravelWorld.ts` |
 | `src/modes/career/` | City careers: `courierSim.ts`, `bikeToWorkSim.ts`, `koplingSim.ts` |
 | `src/modes/garage/` | Shop Garage: `garageWorld.ts` |
+| `src/admin/` | Super Admin Dashboard (`/admin` multi-page entry): `main.ts`, `data.ts`, `admin.css` |
 
 - **New game mode** → create `src/modes/<mode>/` (sim, track, world files together); never add it to `core/`.
 - **Dependency direction**: `core` and `assets` should not import from `modes/*`, `ui`, `audio`, `entities`, or `systems`; `entities`/`systems`/`audio`/`ui` may import `core` + `assets`; `modes/*` may import everything above. Do NOT add new cross-mode imports (`modes/a` → `modes/b`); put shared code in `core`/`systems`/`entities` instead.

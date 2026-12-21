@@ -229,3 +229,140 @@ export interface SaveData {
   koplingBestRevenue?: number;
   koplingMedal?: DownhillMedal;
 }
+
+export type UserRole = 'player' | 'super_admin';
+export type AccountStatus = 'active' | 'banned';
+export type ActivityMode = GameMode | 'menu' | 'shop_garage';
+export type LeaderboardMode =
+  | 'race'
+  | 'downhill'
+  | 'courier'
+  | 'coastal_gravel'
+  | 'bike_to_work'
+  | 'kopling';
+
+export interface UserStatsDoc extends SaveData {
+  totalDistanceKm: number;
+  totalCoinsEarned: number;
+}
+
+export interface UserProgressionDoc {
+  coins: number;
+  unlockedBikes: BikeType[];
+  selectedBike: BikeType;
+  unlockedCyclists: CyclistId[];
+  selectedCyclist: CyclistId;
+  unlockedLiveries: BikeLiveryId[];
+  selectedLivery: BikeLiveryId;
+  unlockedBells: BellStyleId[];
+  selectedBell: BellStyleId;
+  unlockedHelmets: HelmetId[];
+  selectedHelmet: HelmetId;
+  unlockedHelmetColors: HelmetColorId[];
+  selectedHelmetColor: HelmetColorId;
+  showHelmet: boolean;
+}
+
+export interface UserAccountDoc {
+  uid: string;
+  username: string;
+  usernameLower: string;
+  role: UserRole;
+  status: AccountStatus;
+  authMethod?: 'password' | 'email_link' | 'google';
+  banReason: string | null;
+  bannedAt: unknown | null;
+  bannedBy: string | null;
+  createdAt: unknown;
+  lastLoginAt: unknown;
+  lastSeenAt: unknown;
+  isOnline: boolean;
+  currentMode: ActivityMode;
+  totalPlaySeconds: number;
+  totalMatches: number;
+  sessionCount: number;
+  deviceType: 'desktop' | 'mobile';
+  preferredLang: Language;
+  suspiciousFlagsCount: number;
+  migratedFromLocal?: boolean;
+  progression: UserProgressionDoc;
+  stats: UserStatsDoc;
+}
+
+export interface MatchLogDoc {
+  id?: string;
+  uid: string;
+  username: string;
+  mode: GameMode;
+  bike: BikeType;
+  rank: number | null;
+  laps: number | null;
+  finishTime: number | null;
+  score: number | null;
+  deliveries: number | null;
+  medal: DownhillMedal | null;
+  coinsEarned: number;
+  distanceKm: number;
+  deviceType: 'desktop' | 'mobile';
+  suspiciousFlag: string | null;
+  createdAt: unknown;
+}
+
+export interface LeaderboardEntryDoc {
+  uid: string;
+  username: string;
+  bike: BikeType;
+  bestTime: number | null;
+  bestScore: number | null;
+  bestDeliveries: number | null;
+  medal: DownhillMedal | null;
+  updatedAt: unknown;
+}
+
+export interface DailyMetricsDoc {
+  date: string;
+  newUsers: number;
+  matchesPlayed: number;
+  matchesByMode: Record<GameMode, number>;
+  coinsEarned: number;
+  coinsSpent: number;
+  updatedAt: unknown;
+}
+
+export interface SystemConfigDoc {
+  maintenanceMode: boolean;
+  maintenanceMessageEn: string;
+  maintenanceMessageId: string;
+  announcementActive: boolean;
+  announcementEn: string;
+  announcementId: string;
+  coinMultiplier: 1 | 1.5 | 2;
+  registrationOpen: boolean;
+  updatedAt?: unknown;
+  updatedBy?: string;
+}
+
+export type AdminAuditAction =
+  | 'adjust_coins'
+  | 'update_unlocks'
+  | 'ban_user'
+  | 'unban_user'
+  | 'reset_progression'
+  | 'reset_stats'
+  | 'change_role'
+  | 'delete_leaderboard_entry'
+  | 'delete_match_log'
+  | 'update_system_config';
+
+export interface AdminAuditLogDoc {
+  id?: string;
+  adminUid: string;
+  adminUsername: string;
+  action: AdminAuditAction;
+  targetUid: string | null;
+  targetUsername: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  reason: string;
+  createdAt: unknown;
+}

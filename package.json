@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "lucide": "^1.94.0",
     "peerjs": "^1.5.5",
     "three": "^0.172.0"

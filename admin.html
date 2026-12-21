@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Super Admin Dashboard - TIBA-TIBA CYCLING</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Oswald:wght@500;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap"
+    rel="stylesheet"
+  />
+</head>
+
+<body>
+  <!-- Admin Login Gate -->
+  <section id="admin-login-gate" class="admin-gate">
+    <div class="admin-gate-card">
+      <div class="gate-brand">
+        <img src="/assets/logo.webp" alt="Tiba-Tiba Cycling" />
+        <div>
+          <h1>TIBA-TIBA CYCLING</h1>
+          <span>SUPER ADMIN CONSOLE</span>
+        </div>
+      </div>
+      <form id="admin-login-form" class="gate-form" novalidate>
+        <label>
+          <span>Username Super Admin</span>
+          <input id="admin-username" type="text" autocomplete="username" maxlength="16" required />
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="admin-password" type="password" autocomplete="current-password" minlength="6" required />
+        </label>
+        <div id="admin-login-error" class="alert-error" hidden></div>
+        <button id="admin-login-btn" type="submit" class="btn-primary">MASUK KE DASHBOARD</button>
+      </form>
+      <a class="gate-back-link" href="/">Kembali ke Game</a>
+    </div>
+  </section>
+
+  <!-- Main Admin Shell -->
+  <div id="admin-app" class="admin-shell" hidden>
+    <aside class="admin-sidebar">
+      <div class="sidebar-brand">
+        <img src="/assets/logo.webp" alt="" />
+        <div>
+          <strong>TIBA-TIBA</strong>
+          <span>SUPER ADMIN</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav" id="admin-nav">
+        <button type="button" class="nav-item active" data-view="overview">Overview &amp; Live</button>
+        <button type="button" class="nav-item" data-view="users">Manajemen User</button>
+        <button type="button" class="nav-item" data-view="matches">Match &amp; Leaderboard</button>
+        <button type="button" class="nav-item" data-view="liveops">Live-Ops &amp; Kontrol</button>
+        <button type="button" class="nav-item" data-view="audit">Audit Log</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="admin-badge">
+          <span id="admin-me-name">@admin</span>
+          <small>super_admin</small>
+        </div>
+        <a class="btn-ghost" href="/">Buka Game</a>
+        <button id="admin-logout-btn" type="button" class="btn-danger-outline">Logout</button>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <header class="admin-topbar">
+        <h2 id="view-title">Overview &amp; Monitoring Live</h2>
+        <div class="topbar-actions">
+          <span id="live-indicator" class="live-pill">LIVE</span>
+          <button id="refresh-view-btn" type="button" class="btn-secondary">Refresh</button>
+        </div>
+      </header>
+
+      <!-- View 1: Overview -->
+      <section id="view-overview" class="admin-view">
+        <div id="kpi-grid" class="kpi-grid"></div>
+        <div class="chart-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Tren Pendaftar &amp; Match</h3>
+              <div class="seg-group" id="trend-range-tabs">
+                <button type="button" class="seg-btn active" data-days="7">7 Hari</button>
+                <button type="button" class="seg-btn" data-days="30">30 Hari</button>
+              </div>
+            </div>
+            <div id="trend-chart-box" class="chart-box"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Distribusi Mode &amp; Perangkat</h3>
+            </div>
+            <div id="dist-chart-box" class="dist-box"></div>
+          </div>
+        </div>
+        <div class="live-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Pemain Online Saat Ini</h3>
+            </div>
+            <div id="live-players-list" class="scroll-list"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Stream 25 Match Terbaru</h3>
+            </div>
+            <div id="live-matches-list" class="scroll-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 2: Users -->
+      <section id="view-users" class="admin-view" hidden>
+        <div class="toolbar">
+          <label class="inline-label">
+            <span>Cari Username (prefix)</span>
+            <input id="user-search-input" type="search" />
+          </label>
+          <select id="user-status-filter">
+            <option value="all">Semua Status</option>
+            <option value="active">Active</option>
+            <option value="banned">Banned</option>
+          </select>
+          <select id="user-role-filter">
+            <option value="all">Semua Role</option>
+            <option value="player">Player</option>
+            <option value="super_admin">Super Admin</option>
+          </select>
+          <select id="user-online-filter">
+            <option value="all">Online &amp; Offline</option>
+            <option value="online">Online Saja</option>
+          </select>
+          <select id="user-sort-select">
+            <option value="lastSeenAt">Urut: Terakhir Aktif</option>
+            <option value="createdAt">Urut: Terbaru Daftar</option>
+            <option value="coins">Urut: Koin Terbanyak</option>
+            <option value="totalMatches">Urut: Match Terbanyak</option>
+          </select>
+          <button id="user-search-btn" type="button" class="btn-primary">Cari</button>
+        </div>
+        <div class="panel table-panel">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Mode</th>
+                <th>Koin</th>
+                <th>Match</th>
+                <th>Terakhir Aktif</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="users-tbody"></tbody>
+          </table>
+        </div>
+        <div class="pagination-row">
+          <button id="users-prev-btn" type="button" class="btn-secondary" disabled>Sebelumnya</button>
+          <span id="users-page-info">Halaman 1</span>
+          <button id="users-next-btn" type="button" class="btn-secondary" disabled>Berikutnya</button>
+        </div>
+      </section>
+
+      <!-- View 3: Match Logs & Leaderboard -->
+      <section id="view-matches" class="admin-view" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Match Logs</h3>
+            <div class="toolbar compact">
+              <select id="match-mode-filter">
+                <option value="all">Semua Mode</option>
+                <option value="race">Road Race</option>
+                <option value="downhill">Downhill</option>
+                <option value="courier">Courier Rush</option>
+                <option value="coastal_gravel">Coastal Gravel</option>
+                <option value="bike_to_work">Bike to Work</option>
+                <option value="kopling">KOPLING</option>
+                <option value="freeroam">Free Roam</option>
+              </select>
+              <label class="inline-label">
+                <span>Filter Username</span>
+                <input id="match-user-filter" type="search" />
+              </label>
+              <label class="check-pill">
+                <input id="match-suspicious-only" type="checkbox" />
+                <span>Mencurigakan saja</span>
+              </label>
+              <button id="match-filter-btn" type="button" class="btn-primary">Filter</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Waktu</th>
+                  <th>Player</th>
+                  <th>Mode</th>
+                  <th>Sepeda</th>
+                  <th>Hasil</th>
+                  <th>Koin</th>
+                  <th>Flag</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="matches-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Moderasi Leaderboard Global</h3>
+            <div class="seg-group" id="admin-lb-tabs">
+              <button type="button" class="seg-btn active" data-mode="race">Road Race</button>
+              <button type="button" class="seg-btn" data-mode="downhill">Downhill</button>
+              <button type="button" class="seg-btn" data-mode="courier">Courier</button>
+              <button type="button" class="seg-btn" data-mode="coastal_gravel">Gravel</button>
+              <button type="button" class="seg-btn" data-mode="bike_to_work">BTW</button>
+              <button type="button" class="seg-btn" data-mode="kopling">KOPLING</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Username</th>
+                  <th>Sepeda</th>
+                  <th>Skor / Waktu</th>
+                  <th>Medali</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="admin-lb-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 4: Live-Ops -->
+      <section id="view-liveops" class="admin-view" hidden>
+        <form id="liveops-form" class="panel liveops-form">
+          <div class="liveops-grid">
+            <div class="liveops-card">
+              <h3>Maintenance Mode</h3>
+              <label class="switch-row">
+                <input id="cfg-maint-toggle" type="checkbox" />
+                <span>Aktifkan Maintenance Mode (hanya Super Admin bisa masuk)</span>
+              </label>
+              <label>
+                <span>Pesan Maintenance (ID)</span>
+                <textarea id="cfg-maint-id" rows="2"></textarea>
+              </label>
+              <label>
+                <span>Maintenance Message (EN)</span>
+                <textarea id="cfg-maint-en" rows="2"></textarea>
+              </label>
+            </div>
+
+            <div class="liveops-card">
+              <h3>Pengumuman Global (Main Menu)</h3>
+              <label class="switch-row">
+                <input id="cfg-ann-toggle" type="checkbox" />
+                <span>Tampilkan Banner Pengumuman di Main Menu</span>
+              </label>
+              <label>
+                <span>Teks Pengumuman (ID)</span>
+                <textarea id="cfg-ann-id" rows="2"></textarea>
+              </label>
+              <label>
+                <span>Announcement Text (EN)</span>
+                <textarea id="cfg-ann-en" rows="2"></textarea>
+              </label>
+            </div>
+
+            <div class="liveops-card">
+              <h3>Registrasi &amp; Event Koin</h3>
+              <label class="switch-row">
+                <input id="cfg-reg-toggle" type="checkbox" checked />
+                <span>Pendaftaran Akun Baru Dibuka</span>
+              </label>
+              <label>
+                <span>Pengali Koin Event (Coin Multiplier)</span>
+                <select id="cfg-coin-mult">
+                  <option value="1">1x (Normal)</option>
+                  <option value="1.5">1.5x (Event Akhir Pekan)</option>
+                  <option value="2">2x (Double Coins)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="liveops-save-bar">
+            <label class="inline-label">
+              <span>Alasan perubahan Live-Ops</span>
+              <input id="cfg-reason-input" type="text" required />
+            </label>
+            <button type="submit" class="btn-primary">Simpan Pengaturan Live-Ops</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- View 5: Audit Log -->
+      <section id="view-audit" class="admin-view" hidden>
+        <div class="toolbar">
+          <select id="audit-action-filter">
+            <option value="all">Semua Aksi</option>
+            <option value="adjust_coins">adjust_coins</option>
+            <option value="update_unlocks">update_unlocks</option>
+            <option value="ban_user">ban_user</option>
+            <option value="unban_user">unban_user</option>
+            <option value="reset_progression">reset_progression</option>
+            <option value="reset_stats">reset_stats</option>
+            <option value="change_role">change_role</option>
+            <option value="delete_leaderboard_entry">delete_leaderboard_entry</option>
+            <option value="delete_match_log">delete_match_log</option>
+            <option value="update_system_config">update_system_config</option>
+          </select>
+          <button id="audit-refresh-btn" type="button" class="btn-secondary">Muat Ulang</button>
+        </div>
+        <div class="panel table-panel">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Waktu</th>
+                <th>Admin</th>
+                <th>Aksi</th>
+                <th>Target</th>
+                <th>Ringkasan</th>
+                <th>Alasan</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- User Detail Slide-Over Drawer -->
+  <aside id="user-drawer" class="drawer" hidden>
+    <div class="drawer-backdrop" id="drawer-close-bg"></div>
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <div>
+          <h3 id="drawer-username">@user</h3>
+          <small id="drawer-uid"></small>
+        </div>
+        <button id="drawer-close-btn" type="button" class="btn-secondary">Tutup</button>
+      </div>
+      <div id="drawer-content" class="drawer-content"></div>
+    </div>
+  </aside>
+
+  <div id="admin-toast" class="admin-toast" hidden></div>
+
+  <script type="module" src="/src/admin/main.ts"></script>
+</body>
+
+</html>
