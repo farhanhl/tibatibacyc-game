@@ -88,14 +88,12 @@ import { CityTrack } from './track';
 import { CityLife } from './traffic';
 import {
   addGowesCoins,
-  BELL_CATALOG,
   BIKE_SHOP_CATALOG,
   CYCLIST_SHOP_CATALOG,
   getBikeCost,
   getCyclistCost,
   getEffectiveHelmet,
   getGowesCoins,
-  getSelectedBell,
   getSelectedBike,
   getSelectedCyclist,
   getSelectedHelmet,
@@ -110,7 +108,6 @@ import {
   getUnlockedLiveries,
   HELMET_CATALOG,
   HELMET_COLOR_CATALOG,
-  isBellUnlocked,
   isBikeUnlocked,
   isCyclistUnlocked,
   isHelmetColorUnlocked,
@@ -119,7 +116,6 @@ import {
   LIVERY_CATALOG,
   loadProgression,
   setShowHelmet,
-  unlockOrSelectBell,
   unlockOrSelectBike,
   unlockOrSelectCyclist,
   unlockOrSelectHelmet,
@@ -127,7 +123,6 @@ import {
   unlockOrSelectLivery,
 } from './progression';
 import {
-  BellStyleId,
   BikeLiveryId,
   BikeType,
   CameraMode,
@@ -381,7 +376,7 @@ function main(): void {
   const sim = new RaceSimulation();
   const audio = new ProceduralAudio();
   audio.setBgmTrack('menu');
-  audio.setBellStyle(getSelectedBell());
+  audio.setBellStyle('classic');
   let selectedRaceLaps = 2;
   let dhCheerPulse = 0;
 
@@ -2942,51 +2937,6 @@ function main(): void {
     });
   });
 
-  let viewedBellIdx = Math.max(0, BELL_CATALOG.findIndex((b) => b.id === getSelectedBell()));
-  const bellNameEl = document.getElementById('bell-name');
-  const bellTagEl = document.getElementById('bell-tag');
-  const bellCounterEl = document.getElementById('bell-counter');
-  const syncBellUI = (): void => {
-    const spec = BELL_CATALOG[viewedBellIdx];
-    const unlocked = isBellUnlocked(spec.id);
-    const equipped = getSelectedBell() === spec.id;
-    if (bellNameEl) bellNameEl.textContent = t(`bell_${spec.id}` as Parameters<typeof t>[0]);
-    if (bellTagEl) {
-      bellTagEl.textContent = equipped
-        ? t('livery_equipped')
-        : unlocked
-          ? t('livery_select')
-          : t('livery_buy', { cost: spec.cost });
-    }
-    if (bellCounterEl) bellCounterEl.textContent = `${viewedBellIdx + 1} / ${BELL_CATALOG.length}`;
-  };
-  syncBellUI();
-
-  document.getElementById('bell-prev-btn')?.addEventListener('click', () => {
-    viewedBellIdx = (viewedBellIdx - 1 + BELL_CATALOG.length) % BELL_CATALOG.length;
-    syncBellUI();
-  });
-  document.getElementById('bell-next-btn')?.addEventListener('click', () => {
-    viewedBellIdx = (viewedBellIdx + 1) % BELL_CATALOG.length;
-    syncBellUI();
-  });
-  document.getElementById('bell-slide')?.addEventListener('click', () => {
-    const spec = BELL_CATALOG[viewedBellIdx];
-    const res = unlockOrSelectBell(spec.id as BellStyleId);
-    if (res.ok) {
-      audio.setBellStyle(spec.id);
-      audio.playBicycleBell(1.0, spec.id);
-      if (res.purchased) {
-        syncCoinsUI();
-        hud.showToast(t('toast_unlocked', { name: t(`bell_${spec.id}` as Parameters<typeof t>[0]) }), 1.8);
-      }
-      syncBellUI();
-    } else {
-      audio.playNotEnoughCoin();
-      hud.showToast(t('toast_need_coins', { cost: res.cost }), 1.8);
-    }
-  });
-
   // Mobile Downhill Whip via #touch-interact
   const touchInteractBtn = document.getElementById('touch-interact');
   touchInteractBtn?.addEventListener('pointerdown', (e) => {
@@ -3171,8 +3121,8 @@ function main(): void {
     nameKey: 'lang_en_name' | 'lang_id_name';
     tagKey: 'lang_en_tag' | 'lang_id_tag';
   }> = [
-    { id: 'en', nameKey: 'lang_en_name', tagKey: 'lang_en_tag' },
     { id: 'id', nameKey: 'lang_id_name', tagKey: 'lang_id_tag' },
+    { id: 'en', nameKey: 'lang_en_name', tagKey: 'lang_en_tag' },
   ];
   const langSlideEl = document.getElementById('lang-slide');
   const langNameEl = document.getElementById('lang-name');
@@ -3702,7 +3652,6 @@ function main(): void {
     syncLangCarouselUI(0);
     syncLiveryUI();
     syncHelmetUI();
-    syncBellUI();
     syncShopGarageUI();
     hud.refreshLanguage();
     hud.setRaceLapsSubtitle(selectedRaceLaps);
@@ -3733,6 +3682,12 @@ function main(): void {
         hud.showPauseModal(player, sim.raceTime);
       }
     }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('#main-menu-home .menu-btn').forEach((btn) => {
+    btn.addEventListener('pointerenter', () => {
+      audio.playMenuHover();
+    });
   });
 
   document.getElementById('menu-career-btn')?.addEventListener('click', () => {

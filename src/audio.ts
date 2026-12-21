@@ -10,6 +10,7 @@ export const BGM_GARAGE_AUDIO_URL = './assets/sound/bgm-garage.mp3';
 export const BGM_COURIER_AUDIO_URL = './assets/sound/bgm-courir-rush.mp3';
 export const BGM_COASTAL_GRAVEL_AUDIO_URL = './assets/sound/bgm-coastal-gravel.mp3';
 export const CLICK_AUDIO_URL = './assets/sound/click.mp3';
+export const HOVER_AUDIO_URL = './assets/sound/hover.mp3';
 export const COUNTDOWN_AUDIO_URL = './assets/sound/countdown.mp3';
 export const FINISH_AUDIO_URL = './assets/sound/finish.mp3';
 export const ALLIGATOR_AUDIO_URL = './assets/sound/alligator.mp3';
@@ -138,6 +139,8 @@ export class ProceduralAudio {
   private cameraFallback: HTMLAudioElement | null = null;
   private clickBuffer: AudioBuffer | null = null;
   private clickFallback: HTMLAudioElement | null = null;
+  private hoverBuffer: AudioBuffer | null = null;
+  private hoverFallback: HTMLAudioElement | null = null;
   private countdownBuffer: AudioBuffer | null = null;
   private countdownFallback: HTMLAudioElement | null = null;
   private countdownSource: AudioBufferSourceNode | null = null;
@@ -200,6 +203,9 @@ export class ProceduralAudio {
     }
     if (this.clickFallback) {
       this.clickFallback.muted = this.muted;
+    }
+    if (this.hoverFallback) {
+      this.hoverFallback.muted = this.muted;
     }
     if (this.countdownFallback) {
       this.countdownFallback.muted = this.muted;
@@ -391,6 +397,12 @@ export class ProceduralAudio {
       clk.preload = 'auto';
       clk.muted = this.muted;
       this.clickFallback = clk;
+    }
+    if (!this.hoverFallback) {
+      const hov = new Audio(HOVER_AUDIO_URL);
+      hov.preload = 'auto';
+      hov.muted = this.muted;
+      this.hoverFallback = hov;
     }
     if (!this.countdownFallback) {
       const cd = new Audio(COUNTDOWN_AUDIO_URL);
@@ -646,6 +658,14 @@ export class ProceduralAudio {
       .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
       .then((decoded) => {
         if (decoded) this.clickBuffer = decoded;
+      })
+      .catch(() => {});
+
+    fetch(HOVER_AUDIO_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+      .then((decoded) => {
+        if (decoded) this.hoverBuffer = decoded;
       })
       .catch(() => {});
 
@@ -1133,6 +1153,26 @@ export class ProceduralAudio {
       this.clickFallback.currentTime = 0;
       this.clickFallback.volume = 0.65;
       void this.clickFallback.play().catch(() => {});
+    }
+  }
+
+  playMenuHover(): void {
+    if (this.muted) return;
+    if (this.ctx && this.ctx.state === 'running' && this.masterGain && this.hoverBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.hoverBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.55;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+      return;
+    }
+    this.ensureSfxFallbacks();
+    if (this.hoverFallback) {
+      this.hoverFallback.currentTime = 0;
+      this.hoverFallback.volume = 0.5;
+      void this.hoverFallback.play().catch(() => {});
     }
   }
 

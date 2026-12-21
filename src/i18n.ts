@@ -9,7 +9,7 @@ function loadInitialLang(): Language {
   } catch {
     // ignore storage errors
   }
-  return 'en';
+  return 'id';
 }
 
 let currentLang: Language = loadInitialLang();
@@ -305,9 +305,9 @@ const EN = {
   settings_lang_prev: 'Previous language',
   settings_lang_next: 'Next language',
   lang_en_name: 'ENGLISH',
-  lang_en_tag: 'Default',
+  lang_en_tag: 'English',
   lang_id_name: 'BAHASA INDONESIA',
-  lang_id_tag: 'Indonesia',
+  lang_id_tag: 'Default',
   settings_quality_heading: 'GRAPHICS QUALITY',
   settings_quality_aria: 'Graphics Quality',
   settings_quality_prev: 'Previous graphics preset',
@@ -1032,9 +1032,9 @@ const ID: Record<TranslationKey, string> = {
   settings_lang_prev: 'Bahasa sebelumnya',
   settings_lang_next: 'Bahasa berikutnya',
   lang_en_name: 'ENGLISH',
-  lang_en_tag: 'Bawaan',
+  lang_en_tag: 'Inggris',
   lang_id_name: 'BAHASA INDONESIA',
-  lang_id_tag: 'Indonesia',
+  lang_id_tag: 'Bawaan',
   settings_quality_heading: 'KUALITAS GRAFIK',
   settings_quality_aria: 'Kualitas Grafis',
   settings_quality_prev: 'Grafis sebelumnya',
