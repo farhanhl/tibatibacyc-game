@@ -51,6 +51,7 @@ const SURFACE_MULT: Record<BikeType, Record<CoastalSurface, number>> = {
   fixie: { asphalt: 0.98, wood_pier: 0.98, gravel: 0.86, sand: 0.76, mud_water: 0.74 },
   roadbike: { asphalt: 1.05, wood_pier: 1.02, gravel: 0.84, sand: 0.72, mud_water: 0.68 },
   commuter: { asphalt: 0.96, wood_pier: 1.0, gravel: 0.94, sand: 0.86, mud_water: 0.82 },
+  kopling: { asphalt: 0.90, wood_pier: 0.94, gravel: 0.88, sand: 0.78, mud_water: 0.74 },
 };
 
 export function createCoastalRacers(
@@ -82,7 +83,7 @@ export function createCoastalRacers(
   slots.forEach((slot, idx) => {
     const row = Math.floor(idx / 2);
     const col = idx % 2 === 0 ? -1.8 : 1.8;
-    const startS = 14 - row * 3.2;
+    const startS = -4 - row * 3.2;
 
     if (slot.isPlayer) {
       racers.push({
@@ -243,6 +244,7 @@ export class CoastalGravelSimulation {
   }
 
   public reset(racers: RacerState[], playerBike: BikeType): void {
+    this.secretTurbo = false;
     this.raceTime = 0;
     this.currentLap = 1;
     this.currentSurface = 'wood_pier';
@@ -271,17 +273,29 @@ export class CoastalGravelSimulation {
     racers.forEach((r, idx) => {
       const row = Math.floor(idx / 2);
       const col = idx % 2 === 0 ? -1.8 : 1.8;
-      r.totalS = 14 - row * 3.2;
+      r.totalS = -4 - row * 3.2;
       r.lat = col;
+      r.latVel = 0;
       r.targetLat = col;
       r.speed = 0;
+      r.lean = 0;
+      r.steerAngle = 0;
+      r.wheelieAngle = 0;
       r.stamina = 1.0;
       r.hopY = 0;
       r.hopVel = 0;
+      r.hopCooldown = 0;
+      r.bellCooldown = 0;
+      r.sprinting = false;
+      r.coasting = false;
+      r.drafting = false;
+      r.skidding = false;
+      r.skidAngle = 0;
       r.boostTimer = 0;
       r.wobbleTimer = 0;
       r.finished = false;
       r.finishTime = 0;
+      r.celebrating = false;
       r.draftMeter = 0;
       r.rank = idx + 1;
     });
@@ -653,7 +667,7 @@ export class CoastalGravelSimulation {
       }
       this.lastPlayerRank = player.rank;
 
-      const curLap = Math.min(this.totalLaps, Math.floor(player.totalS / track.length) + 1);
+      const curLap = Math.min(this.totalLaps, Math.floor(Math.max(0, player.totalS) / track.length) + 1);
       this.currentLap = curLap;
       if (curLap > this.lastPlayerLap) {
         this.lastPlayerLap = curLap;

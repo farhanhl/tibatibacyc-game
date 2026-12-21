@@ -74,6 +74,7 @@ export const BIKE_SHOP_CATALOG: readonly BikeShopSpec[] = [
   { id: 'seli', cost: 0 },
   { id: 'commuter', cost: 200 },
   { id: 'fixie', cost: 250 },
+  { id: 'kopling', cost: 300 },
   { id: 'roadbike', cost: 350 },
   { id: 'gravel', cost: 450 },
   { id: 'mtb', cost: 600 },

@@ -446,49 +446,34 @@ export class RaceSimulation {
 
         const curbLat = ROAD_HALF_WIDTH - 0.55;
         const onSidewalk = r.shortcutId < 0 && Math.abs(r.lat) > curbLat;
-        const baseTopSpeed =
-          r.bikeType === 'roadbike'
-            ? 29.6
-            : r.bikeType === 'gravel'
-              ? 28.6
-              : r.bikeType === 'mtb'
-                ? 28.3
-                : r.bikeType === 'fixie'
-                  ? 28.2
-                  : 27.6;
+        const RACE_PROFILES: Record<
+          BikeType,
+          {
+            top: number;
+            powerMult: number;
+            cdaMult: number;
+            steerMult: number;
+            rollShortcut: number;
+            rollSidewalk: number;
+            climbMult: number;
+          }
+        > = {
+          roadbike: { top: 29.6, powerMult: 1.0, cdaMult: 0.94, steerMult: 1.0, rollShortcut: 0.56, rollSidewalk: 0.64, climbMult: 3.1 },
+          fixie: { top: 28.2, powerMult: 1.13, cdaMult: 1.0, steerMult: 1.08, rollShortcut: 0.44, rollSidewalk: 0.5, climbMult: 4.0 },
+          seli: { top: 27.6, powerMult: 1.07, cdaMult: 1.03, steerMult: 1.24, rollShortcut: 0.44, rollSidewalk: 0.5, climbMult: 3.5 },
+          gravel: { top: 28.6, powerMult: 1.09, cdaMult: 0.99, steerMult: 1.12, rollShortcut: 0.34, rollSidewalk: 0.35, climbMult: 3.3 },
+          mtb: { top: 28.3, powerMult: 1.11, cdaMult: 1.04, steerMult: 1.18, rollShortcut: 0.31, rollSidewalk: 0.31, climbMult: 3.2 },
+          commuter: { top: 27.8, powerMult: 1.06, cdaMult: 1.02, steerMult: 1.10, rollShortcut: 0.39, rollSidewalk: 0.42, climbMult: 3.15 },
+          kopling: { top: 25.4, powerMult: 1.02, cdaMult: 1.08, steerMult: 1.08, rollShortcut: 0.44, rollSidewalk: 0.48, climbMult: 3.6 },
+        };
+        const prof = RACE_PROFILES[r.bikeType];
+        const baseTopSpeed = prof.top;
         const downhillExtra =
           this.tmpSample.slope < -0.01 ? Math.min(3.5, -this.tmpSample.slope * 55) : 0;
         const topSpeed = this.secretTurbo ? 45.0 : baseTopSpeed + downhillExtra;
-        const powerMult =
-          r.bikeType === 'fixie'
-            ? 1.13
-            : r.bikeType === 'mtb'
-              ? 1.11
-              : r.bikeType === 'gravel'
-                ? 1.09
-                : r.bikeType === 'seli'
-                  ? 1.07
-                  : 1.0;
-        const cdaMult =
-          r.bikeType === 'roadbike'
-            ? 0.94
-            : r.bikeType === 'gravel'
-              ? 0.99
-              : r.bikeType === 'mtb'
-                ? 1.04
-                : r.bikeType === 'seli'
-                  ? 1.03
-                  : 1.0;
-        const steerMult =
-          r.bikeType === 'seli'
-            ? 1.24
-            : r.bikeType === 'mtb'
-              ? 1.18
-              : r.bikeType === 'gravel'
-                ? 1.12
-                : r.bikeType === 'fixie'
-                  ? 1.08
-                  : 1.0;
+        const powerMult = prof.powerMult;
+        const cdaMult = prof.cdaMult;
+        const steerMult = prof.steerMult;
 
         const fatigueMult = !this.secretTurbo && !wantsSprint && r.stamina < 0.14 ? 0.91 : 1.0;
         const basePower = wantsSprint ? 156 : input.pedal ? 84 * fatigueMult : 0;
@@ -505,33 +490,12 @@ export class RaceSimulation {
         const dragForce = cda * r.speed * r.speed;
         const baseRoll =
           r.shortcutId >= 0
-            ? r.bikeType === 'mtb'
-              ? 0.31
-              : r.bikeType === 'gravel'
-                ? 0.34
-                : r.bikeType === 'roadbike'
-                  ? 0.56
-                  : 0.44
+            ? prof.rollShortcut
             : onSidewalk
-              ? r.bikeType === 'mtb'
-                ? 0.31
-                : r.bikeType === 'gravel'
-                  ? 0.35
-                  : r.bikeType === 'roadbike'
-                    ? 0.64
-                    : 0.5
+              ? prof.rollSidewalk
               : 0.34;
         const rollingRes = r.speed > 0.2 ? baseRoll + (isWet ? 0.08 : 0) : 0;
-        const climbMult =
-          r.bikeType === 'roadbike'
-            ? 3.1
-            : r.bikeType === 'mtb'
-              ? 3.2
-              : r.bikeType === 'gravel'
-                ? 3.3
-                : r.bikeType === 'seli'
-                  ? 3.5
-                  : 4.0;
+        const climbMult = prof.climbMult;
         const gradeForce =
           -9.81 * this.tmpSample.slope * (this.tmpSample.slope > 0 ? climbMult : 3.1);
         const boostForce = r.boostTimer > 0 ? 4.8 : 0;

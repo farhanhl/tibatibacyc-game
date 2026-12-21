@@ -167,6 +167,7 @@ export class ProceduralAudio {
   private boatEngineVol = 0.2;
   private oceanWavesEl: HTMLAudioElement | null = null;
   private oceanWavesActive = false;
+  private ambiencePaused = false;
   private bgmElements: Partial<Record<Exclude<BgmTrack, 'none'>, HTMLAudioElement>> = {};
   private activeBgmTrack: BgmTrack = 'none';
   private muted = false;
@@ -291,7 +292,7 @@ export class ProceduralAudio {
   }
 
   private syncLoopingAmbience(): void {
-    const canPlay = !this.muted && !document.hidden;
+    const canPlay = !this.muted && !document.hidden && !this.ambiencePaused;
     if (this.boatEngineEl) {
       if (this.boatEngineActive && canPlay) {
         this.boatEngineEl.muted = false;
@@ -355,9 +356,15 @@ export class ProceduralAudio {
     }
   }
 
+  setLoopingAmbiencePaused(paused: boolean): void {
+    this.ambiencePaused = paused;
+    this.syncLoopingAmbience();
+  }
+
   stopLoopingAmbience(): void {
     this.boatEngineActive = false;
     this.oceanWavesActive = false;
+    this.ambiencePaused = false;
     this.stopExclusiveSources();
     for (const [key, timer] of this.sfxStopTimers.entries()) {
       window.clearTimeout(timer);

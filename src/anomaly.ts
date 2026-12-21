@@ -100,8 +100,9 @@ export class AnomalyCyclist {
         this.state.hopVel = 0;
         this.mesh.root.visible = true;
         onSpawned?.();
+      } else {
+        return;
       }
-      return;
     }
 
     const r = this.state;
@@ -301,8 +302,9 @@ export class AnomalyPeloton {
           r.hopVel = 0;
           this.meshes[i].root.visible = true;
         }
+      } else {
+        return;
       }
-      return;
     }
 
     let minS = Infinity;
@@ -595,8 +597,9 @@ class SpecialAnomalyBase {
         this.hopY = 0;
         this.hopVel = 0;
         this.rig.root.visible = true;
+      } else {
+        return;
       }
-      return;
     }
 
     const wrappedS = ((this.totalS % track.length) + track.length) % track.length;

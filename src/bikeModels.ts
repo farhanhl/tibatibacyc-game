@@ -284,6 +284,17 @@ interface Palette {
   commuterSilver: THREE.Material;
   commuterTan: THREE.Material;
   commuterWood: THREE.Material;
+  koplingBlue: THREE.Material;
+  koplingWood: THREE.Material;
+  koplingGallon: THREE.Material;
+  koplingThermosMint: THREE.Material;
+  koplingThermosNavy: THREE.Material;
+  koplingBagRed: THREE.Material;
+  koplingSachetGreen: THREE.Material;
+  koplingSachetYellow: THREE.Material;
+  koplingSachetRed: THREE.Material;
+  koplingSachetBlue: THREE.Material;
+  koplingPlastic: THREE.Material;
 }
 
 function createPalette(): Palette {
@@ -318,6 +329,29 @@ function createPalette(): Palette {
     commuterSilver: new THREE.MeshStandardMaterial({ color: 0xd8dce2, metalness: 0.58, roughness: 0.28 }),
     commuterTan: new THREE.MeshStandardMaterial({ color: 0xb87344, metalness: 0.06, roughness: 0.72 }),
     commuterWood: new THREE.MeshStandardMaterial({ color: 0xc69358, metalness: 0.05, roughness: 0.76 }),
+    koplingBlue: new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.42, roughness: 0.34 }),
+    koplingWood: new THREE.MeshStandardMaterial({ color: 0x8b5a2b, metalness: 0.04, roughness: 0.84 }),
+    koplingGallon: new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      metalness: 0.12,
+      roughness: 0.18,
+      transparent: true,
+      opacity: 0.78,
+    }),
+    koplingThermosMint: new THREE.MeshStandardMaterial({ color: 0x2dd4bf, metalness: 0.15, roughness: 0.38 }),
+    koplingThermosNavy: new THREE.MeshStandardMaterial({ color: 0x1e3a8a, metalness: 0.15, roughness: 0.40 }),
+    koplingBagRed: new THREE.MeshStandardMaterial({ color: 0xe11d48, metalness: 0.04, roughness: 0.62 }),
+    koplingSachetGreen: new THREE.MeshStandardMaterial({ color: 0x16a34a, metalness: 0.05, roughness: 0.45 }),
+    koplingSachetYellow: new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.05, roughness: 0.45 }),
+    koplingSachetRed: new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.05, roughness: 0.45 }),
+    koplingSachetBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, metalness: 0.05, roughness: 0.45 }),
+    koplingPlastic: new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.05,
+      roughness: 0.25,
+      transparent: true,
+      opacity: 0.65,
+    }),
   };
 }
 
@@ -350,6 +384,7 @@ function buildAllBikeTemplates(scene: THREE.Object3D): AllBikeTemplates {
     gravel: buildGravel(rawMeshes, rawMainFrame, rawFork, pal),
     mtb: buildMtb(rawMeshes, rawMainFrame, pal),
     commuter: buildCommuter(rawMeshes, rawMainFrame, rawFork, pal),
+    kopling: buildKopling(rawMeshes, rawMainFrame, rawFork, pal),
   };
 
   for (const g of rawMeshes.values()) g.dispose();
@@ -2127,6 +2162,582 @@ function buildCommuter(
   };
 }
 
+// ============================================================================
+// 7. KOPLING (Indonesian Street-Coffee Vendor Step-Through + Basket + Crate)
+// ============================================================================
+function buildKopling(
+  rawMeshes: Map<string, THREE.BufferGeometry>,
+  _rawMainFrame: THREE.BufferGeometry,
+  _rawFork: THREE.BufferGeometry,
+  pal: Palette
+): BikeModelTemplate {
+  const glbToBike = makeGlbToBikeMatrix(0.455, 0.38, -0.04, -0.01);
+  const rearWheelPos = new THREE.Vector3(0, 0.365, -0.659);
+  const frontWheelLocalPos = new THREE.Vector3(0, 0.365, 0.245);
+  const frontWheelWorld = new THREE.Vector3(0, 0.365, 0.685);
+  const crankPos = new THREE.Vector3(0, 0.369, -0.057);
+  const pedalROffset = new THREE.Vector3(-0.198, 0.163, 0);
+  const pedalLOffset = new THREE.Vector3(0.186, -0.1618, 0);
+  const pedalRWorld = crankPos.clone().add(pedalROffset);
+  const pedalLWorld = crankPos.clone().add(pedalLOffset);
+
+  const spec: BikeRigSpec = {
+    rearWheelPos,
+    frontWheelLocalPos,
+    crankPos,
+    crankR: 0.162,
+    pedalROffset,
+    pedalLOffset,
+    hipX: 0.16,
+    hipY: 1.07,
+    hipZ: -0.21,
+    pelvisOffsetY: 0.02,
+    torsoExtraTuck: 0.05,
+    grips: [new THREE.Vector3(-0.265, 1.109, 0.007), new THREE.Vector3(0.265, 1.109, 0.007)],
+    blurRadius: 0.34,
+  };
+
+  const frameParts: BakedPart[] = [];
+  const forkParts: BakedPart[] = [];
+  const frontWheelParts: BakedPart[] = [];
+  const rearWheelParts: BakedPart[] = [];
+  const crankParts: BakedPart[] = [];
+  const pedalRParts: BakedPart[] = [];
+  const pedalLParts: BakedPart[] = [];
+
+  const skip = new Set([
+    'Frame',
+    'BrakeF',
+    'BrakeB',
+    'BrakePadsF',
+    'BrakePadsB',
+    'BrakeDetailF',
+    'BrakeDetailB',
+    'BrakeCableF',
+    'BrakeCableB',
+    'Cassette',
+    'Chain1',
+    'Chain2',
+    'CockpitStem',
+    'CockpitHandlebar',
+  ]);
+
+  const widenKoplingTire = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    g.translate(0, 0, -0.005);
+    g.scale(1, 1, 1.12);
+    g.translate(0, 0, 0.005);
+    return g;
+  };
+
+  for (const [name, raw] of rawMeshes) {
+    if (skip.has(name)) continue;
+    const g = raw.clone();
+    if (name === 'TireF' || name === 'RimF' || name === 'RimInnerF') {
+      const mat = name === 'TireF' ? pal.rubber : pal.metalSilver;
+      frontWheelParts.push({ geometry: bakeGlbToPivot(widenKoplingTire(g), frontWheelWorld, glbToBike), material: mat });
+    } else if (name === 'TireB' || name === 'RimB' || name === 'RimInnerB') {
+      const mat = name === 'TireB' ? pal.rubber : pal.metalSilver;
+      rearWheelParts.push({ geometry: bakeGlbToPivot(widenKoplingTire(g), rearWheelPos, glbToBike), material: mat });
+    } else if (name === 'SpokesF' || name === 'HubF') {
+      frontWheelParts.push({
+        geometry: bakeGlbToPivot(g, frontWheelWorld, glbToBike),
+        material: name === 'SpokesF' ? pal.metalSilver : pal.darkMetal,
+        isSpoke: name === 'SpokesF',
+      });
+    } else if (name === 'SpokesB' || name === 'HubB') {
+      rearWheelParts.push({
+        geometry: bakeGlbToPivot(g, rearWheelPos, glbToBike),
+        material: name === 'SpokesB' ? pal.metalSilver : pal.darkMetal,
+        isSpoke: name === 'SpokesB',
+      });
+    } else if (name === 'FasteningF') {
+      forkParts.push({ geometry: bakeGlbToPivot(g, FORK_PIVOT_WORLD, glbToBike), material: pal.darkMetal });
+    } else if (name === 'CrankArm' || name === 'ChainringsCover') {
+      crankParts.push({
+        geometry: bakeGlbToPivot(g, crankPos, glbToBike),
+        material: pal.gsDark,
+      });
+    } else if (name === 'PedalR' || name === 'PedalGripR') {
+      pedalRParts.push({ geometry: bakeGlbToPivot(g, pedalRWorld, glbToBike), material: pal.rubber });
+    } else if (name === 'PedalL' || name === 'PedalGripL') {
+      pedalLParts.push({ geometry: bakeGlbToPivot(g, pedalLWorld, glbToBike), material: pal.rubber });
+    } else {
+      const mat = name === 'Seat' ? pal.rubber : pal.darkMetal;
+      frameParts.push({ geometry: bakeGlbToPivot(g, ZERO_PIVOT, glbToBike), material: mat });
+    }
+  }
+
+  const bakeLocal = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    g.computeBoundingSphere();
+    return g;
+  };
+
+  // 1. Collinear Head Tube, Seat Tube, Seatpost & Double Curved Step-Through Frame
+  const headBot: [number, number, number] = [0, 0.775, 0.505];
+  const headTop: [number, number, number] = [0, 0.975, 0.440];
+  const headTilt = Math.atan2(0.065, 0.200);
+  const bbPos: [number, number, number] = [0, 0.369, -0.057];
+  const seatTop: [number, number, number] = [0, 0.875, -0.165];
+  const saddleClamp: [number, number, number] = [0, 1.020, -0.196];
+
+  const cupTop = new THREE.CylinderGeometry(0.026, 0.026, 0.020, 12);
+  cupTop.rotateX(headTilt);
+  cupTop.translate(headTop[0], headTop[1], headTop[2]);
+  const cupBot = new THREE.CylinderGeometry(0.026, 0.026, 0.020, 12);
+  cupBot.rotateX(headTilt);
+  cupBot.translate(headBot[0], headBot[1], headBot[2]);
+
+  const seatCollar = new THREE.CylinderGeometry(0.022, 0.022, 0.024, 12);
+  seatCollar.rotateX(-0.21);
+  seatCollar.translate(seatTop[0], seatTop[1], seatTop[2]);
+
+  const bbShell = new THREE.CylinderGeometry(0.026, 0.026, 0.078, 12);
+  bbShell.rotateZ(Math.PI / 2);
+  bbShell.translate(bbPos[0], bbPos[1], bbPos[2]);
+
+  frameParts.push(
+    { geometry: bakeLocal(createCylBetween(headBot, headTop, 0.022, 0.022, 12)), material: pal.koplingBlue },
+    { geometry: bakeLocal(cupTop), material: pal.metalSilver },
+    { geometry: bakeLocal(cupBot), material: pal.metalSilver },
+    { geometry: bakeLocal(createCylBetween(bbPos, seatTop, 0.017, 0.017, 10)), material: pal.koplingBlue },
+    { geometry: bakeLocal(seatCollar), material: pal.darkMetal },
+    { geometry: bakeLocal(createCylBetween(seatTop, saddleClamp, 0.0125, 0.0125, 10)), material: pal.metalSilver },
+    { geometry: bakeLocal(bbShell), material: pal.koplingBlue },
+    {
+      geometry: bakeLocal(
+        createTubePart(
+          [
+            [0, 0.935, 0.453],
+            [0, 0.740, 0.310],
+            [0, 0.550, 0.130],
+            [0, 0.470, -0.079],
+          ],
+          0.0155,
+          20,
+          8
+        )
+      ),
+      material: pal.koplingBlue,
+    },
+    {
+      geometry: bakeLocal(
+        createTubePart(
+          [
+            [0, 0.812, 0.493],
+            [0, 0.620, 0.340],
+            [0, 0.445, 0.155],
+            bbPos,
+          ],
+          0.0165,
+          20,
+          8
+        )
+      ),
+      material: pal.koplingBlue,
+    },
+    {
+      geometry: bakeLocal(createCylBetween([0, 0.505, 0.215], [0, 0.635, 0.200], 0.010, 0.010, 8)),
+      material: pal.koplingBlue,
+    }
+  );
+
+  for (const side of [-1, 1]) {
+    const spring = new THREE.CylinderGeometry(0.016, 0.018, 0.042, 8);
+    spring.translate(side * 0.038, 1.005, -0.255);
+    frameParts.push(
+      { geometry: bakeLocal(spring), material: pal.metalSilver },
+      {
+        geometry: bakeLocal(createCylBetween([side * 0.028, 0.369, -0.057], [side * 0.062, 0.365, -0.659], 0.011, 0.010, 8)),
+        material: pal.koplingBlue,
+      },
+      {
+        geometry: bakeLocal(createCylBetween([side * 0.016, 0.804, -0.150], [side * 0.062, 0.365, -0.659], 0.010, 0.009, 8)),
+        material: pal.koplingBlue,
+      }
+    );
+  }
+
+  // 2. Enclosed Curved Chaincase (Ketengkas) + Folded Double Kickstand + Rear Fender
+  const ccShape = new THREE.Shape();
+  const frontR = 0.108;
+  const rearR = 0.056;
+  const fz = -0.057;
+  const fy = 0.369;
+  const rz = -0.659;
+  const ry = 0.365;
+  ccShape.absarc(fz, fy, frontR, -Math.PI * 0.5, Math.PI * 0.5, false);
+  ccShape.lineTo(rz, ry + rearR);
+  ccShape.absarc(rz, ry, rearR, Math.PI * 0.5, Math.PI * 1.5, false);
+  ccShape.lineTo(fz, fy - frontR);
+  const ccGeo = new THREE.ExtrudeGeometry(ccShape, { depth: 0.034, bevelEnabled: false, curveSegments: 14 });
+  ccGeo.translate(0, 0, -0.017);
+  ccGeo.rotateY(-Math.PI / 2);
+  ccGeo.translate(-0.056, 0, 0);
+  frameParts.push({ geometry: bakeLocal(ccGeo), material: pal.koplingBlue });
+
+  // Folded rear double kickstand
+  for (const side of [-1, 1]) {
+    frameParts.push({
+      geometry: bakeLocal(createCylBetween([side * 0.072, 0.365, -0.659], [side * 0.095, 0.220, -0.920], 0.0075, 0.0075, 6)),
+      material: pal.metalSilver,
+    });
+  }
+  frameParts.push({
+    geometry: bakeLocal(createCylBetween([-0.095, 0.220, -0.920], [0.095, 0.220, -0.920], 0.007, 0.007, 6)),
+    material: pal.metalSilver,
+  });
+
+  // Curved rear fender + slender silver stays
+  const rearFender = new THREE.TorusGeometry(0.382, 0.016, 6, 24, Math.PI * 0.86);
+  rearFender.rotateY(Math.PI / 2);
+  rearFender.rotateX(-0.12);
+  rearFender.scale(1.65, 1, 1);
+  rearFender.translate(0, 0.365, -0.659);
+  frameParts.push({ geometry: bakeLocal(rearFender), material: pal.koplingBlue });
+  for (const side of [-1, 1]) {
+    frameParts.push({
+      geometry: bakeLocal(createCylBetween([side * 0.025, 0.415, -1.035], [side * 0.060, 0.365, -0.659], 0.004, 0.004, 5)),
+      material: pal.metalSilver,
+    });
+  }
+
+  // Single-speed crank cog & bashguard
+  const bbX = -0.104;
+  const bbY = 0.89;
+  const bashguard = createToothedDiscGeometry(0.24, 0.18, 34, 0.012);
+  bashguard.translate(bbX, bbY, 0.175);
+  crankParts.push({ geometry: bakeGlbToPivot(bashguard, crankPos, glbToBike), material: pal.gsDark });
+
+  // 3. Seamless Custom Steel Fork + Collinear Quill Stem + Swept-Back Handlebar (fork-local space)
+  forkParts.push(
+    { geometry: bakeLocal(createCylBetween([0, 0.760, 0.070], [0, 0.975, 0.000], 0.014, 0.014, 10)), material: pal.metalSilver },
+    { geometry: bakeLocal(createCylBetween([-0.054, 0.760, 0.070], [0.054, 0.760, 0.070], 0.018, 0.018, 10)), material: pal.koplingBlue },
+    { geometry: bakeLocal(createCylBetween([0, 0.760, 0.070], [0, 0.785, 0.062], 0.020, 0.020, 10)), material: pal.koplingBlue }
+  );
+
+  for (const s of [-1, 1]) {
+    const blade = createTubePart(
+      [
+        [s * 0.052, 0.760, 0.070],
+        [s * 0.054, 0.610, 0.118],
+        [s * 0.056, 0.470, 0.175],
+        [s * 0.056, 0.365, 0.245],
+      ],
+      0.013,
+      14,
+      8
+    );
+    const axleNut = new THREE.CylinderGeometry(0.014, 0.014, 0.014, 6);
+    axleNut.rotateZ(Math.PI / 2);
+    axleNut.translate(s * 0.062, 0.365, 0.245);
+    forkParts.push(
+      { geometry: bakeLocal(blade), material: pal.koplingBlue },
+      { geometry: bakeLocal(axleNut), material: pal.metalSilver }
+    );
+  }
+
+  // Front fender + stays
+  const frontFender = new THREE.TorusGeometry(0.380, 0.016, 6, 22, Math.PI * 0.74);
+  frontFender.rotateY(Math.PI / 2);
+  frontFender.rotateX(-0.22);
+  frontFender.scale(1.65, 1, 1);
+  frontFender.translate(0, 0.365, 0.245);
+  forkParts.push({ geometry: bakeLocal(frontFender), material: pal.koplingBlue });
+  for (const side of [-1, 1]) {
+    forkParts.push({
+      geometry: bakeLocal(createCylBetween([side * 0.025, 0.440, 0.615], [side * 0.058, 0.365, 0.245], 0.004, 0.004, 5)),
+      material: pal.metalSilver,
+    });
+  }
+
+  // Collinear quill stem + swept-back handlebar + grips + brake levers
+  const stemClamp = new THREE.CylinderGeometry(0.021, 0.021, 0.046, 10);
+  stemClamp.rotateZ(Math.PI / 2);
+  stemClamp.translate(0, 1.105, 0.025);
+  forkParts.push(
+    { geometry: bakeLocal(createCylBetween([0, 0.970, 0.002], [0, 1.095, -0.039], 0.015, 0.015, 10)), material: pal.metalSilver },
+    { geometry: bakeLocal(createCylBetween([0, 1.095, -0.039], [0, 1.105, 0.025], 0.0155, 0.0155, 10)), material: pal.metalSilver },
+    { geometry: bakeLocal(stemClamp), material: pal.metalSilver }
+  );
+
+  for (const s of [-1, 1]) {
+    const sweepBar = createTubePart(
+      [
+        [0, 1.105, 0.025],
+        [s * 0.11, 1.120, 0.055],
+        [s * 0.22, 1.115, 0.045],
+        [s * 0.30, 1.105, -0.025],
+      ],
+      0.0115,
+      16,
+      8
+    );
+    const grip = createCylBetween([s * 0.225, 1.114, 0.042], [s * 0.305, 1.104, -0.028], 0.0175, 0.0175, 10);
+    const lever = new THREE.BoxGeometry(0.055, 0.014, 0.024);
+    lever.rotateY(s * -0.55);
+    lever.translate(s * 0.22, 1.092, 0.068);
+    const cable = createTubePart(
+      [
+        [s * 0.21, 1.088, 0.072],
+        [s * 0.11, 1.020, 0.060],
+        [s * 0.03, 0.900, 0.025],
+      ],
+      0.0045,
+      10,
+      6
+    );
+    forkParts.push(
+      { geometry: bakeLocal(sweepBar), material: pal.metalSilver },
+      { geometry: bakeLocal(grip), material: pal.rubber },
+      { geometry: bakeLocal(lever), material: pal.gsDark },
+      { geometry: bakeLocal(cable), material: pal.gsCable }
+    );
+  }
+
+  // 4. Firmly Mounted Front Wire-Mesh Basket (steers with front fork)
+  const bY0 = 0.785;
+  const bY1 = 1.035;
+  const bZ0Bot = 0.105;
+  const bZ1Bot = 0.305;
+  const bWBot = 0.125;
+  const bZ0Top = 0.075;
+  const bZ1Top = 0.345;
+  const bWTop = 0.165;
+  const wireR = 0.006;
+
+  const addWireLoop = (y: number, w: number, z0: number, z1: number): void => {
+    const pts: Array<[[number, number, number], [number, number, number]]> = [
+      [[-w, y, z0], [w, y, z0]],
+      [[w, y, z0], [w, y, z1]],
+      [[w, y, z1], [-w, y, z1]],
+      [[-w, y, z1], [-w, y, z0]],
+    ];
+    for (const [a, b] of pts) {
+      forkParts.push({ geometry: bakeLocal(createCylBetween(a, b, wireR, wireR, 6)), material: pal.darkMetal });
+    }
+  };
+  for (const frac of [0, 0.33, 0.66, 1]) {
+    addWireLoop(
+      THREE.MathUtils.lerp(bY0, bY1, frac),
+      THREE.MathUtils.lerp(bWBot, bWTop, frac),
+      THREE.MathUtils.lerp(bZ0Bot, bZ0Top, frac),
+      THREE.MathUtils.lerp(bZ1Bot, bZ1Top, frac)
+    );
+  }
+  for (const sx of [-1, 1]) {
+    for (const sz of [0, 1]) {
+      const zBot = sz === 0 ? bZ0Bot : bZ1Bot;
+      const zTop = sz === 0 ? bZ0Top : bZ1Top;
+      forkParts.push({
+        geometry: bakeLocal(createCylBetween([sx * bWBot, bY0, zBot], [sx * bWTop, bY1, zTop], wireR, wireR, 6)),
+        material: pal.darkMetal,
+      });
+    }
+    for (const frac of [0.33, 0.67]) {
+      const zB = THREE.MathUtils.lerp(bZ0Bot, bZ1Bot, frac);
+      const zT = THREE.MathUtils.lerp(bZ0Top, bZ1Top, frac);
+      forkParts.push({
+        geometry: bakeLocal(createCylBetween([sx * bWBot, bY0, zB], [sx * bWTop, bY1, zT], 0.0045, 0.0045, 5)),
+        material: pal.darkMetal,
+      });
+    }
+  }
+  for (const frac of [-0.5, 0, 0.5]) {
+    forkParts.push(
+      {
+        geometry: bakeLocal(createCylBetween([frac * bWBot, bY0, bZ1Bot], [frac * bWTop, bY1, bZ1Top], 0.0045, 0.0045, 5)),
+        material: pal.darkMetal,
+      },
+      {
+        geometry: bakeLocal(createCylBetween([frac * bWBot, bY0, bZ0Bot], [frac * bWTop, bY1, bZ0Top], 0.0045, 0.0045, 5)),
+        material: pal.darkMetal,
+      }
+    );
+  }
+
+  // 3 real mounting attachments (head-tube clamp, fork-crown bracket, twin axle struts)
+  for (const sx of [-1, 1]) {
+    forkParts.push(
+      {
+        geometry: bakeLocal(createCylBetween([sx * 0.035, 0.990, 0.082], [0, 0.990, -0.005], 0.006, 0.006, 6)),
+        material: pal.darkMetal,
+      },
+      {
+        geometry: bakeLocal(createCylBetween([sx * 0.095, bY0, 0.210], [sx * 0.060, 0.365, 0.245], 0.0065, 0.0065, 6)),
+        material: pal.darkMetal,
+      }
+    );
+  }
+  forkParts.push({
+    geometry: bakeLocal(createCylBetween([0, bY0, 0.125], [0, 0.760, 0.070], 0.008, 0.008, 6)),
+    material: pal.darkMetal,
+  });
+
+  const basketBase = new THREE.BoxGeometry(bWBot * 1.9, 0.012, bZ1Bot - bZ0Bot);
+  basketBase.translate(0, bY0, (bZ0Bot + bZ1Bot) * 0.5);
+  forkParts.push({ geometry: bakeLocal(basketBase), material: pal.darkMetal });
+
+  // Plastic bag, stacked cups, and small red pack inside basket
+  const frontBag = new THREE.BoxGeometry(0.17, 0.16, 0.14);
+  frontBag.translate(-0.02, bY0 + 0.10, (bZ0Bot + bZ1Bot) * 0.5);
+  const cupStack = new THREE.CylinderGeometry(0.040, 0.030, 0.17, 8);
+  cupStack.rotateZ(-0.20);
+  cupStack.translate(0.06, bY0 + 0.14, (bZ0Bot + bZ1Bot) * 0.5 + 0.02);
+  const basketPack = new THREE.BoxGeometry(0.09, 0.11, 0.07);
+  basketPack.rotateY(0.25);
+  basketPack.translate(-0.04, bY0 + 0.09, bZ1Bot - 0.05);
+  forkParts.push(
+    { geometry: bakeLocal(frontBag), material: pal.koplingPlastic },
+    { geometry: bakeLocal(cupStack), material: pal.gsChrome },
+    { geometry: bakeLocal(basketPack), material: pal.koplingBagRed }
+  );
+
+  // 5. Sturdy Rear Steel Rack + Wooden Coffee Crate + Cargo + Thin Hanging Sachets + Red Bag
+  const cX = 0.205;
+  const cZ0 = -0.37;
+  const cZ1 = -0.96;
+  const cY0 = 0.765;
+  const cY1 = 0.985;
+
+  for (const side of [-1, 1]) {
+    frameParts.push(
+      {
+        geometry: bakeLocal(createCylBetween([side * 0.09, cY0 - 0.015, -0.39], [side * 0.018, 0.804, -0.150], 0.0085, 0.0085, 6)),
+        material: pal.darkMetal,
+      },
+      {
+        geometry: bakeLocal(createCylBetween([side * 0.12, cY0 - 0.018, -0.52], [side * 0.064, 0.365, -0.659], 0.009, 0.009, 6)),
+        material: pal.darkMetal,
+      },
+      {
+        geometry: bakeLocal(createCylBetween([side * 0.12, cY0 - 0.018, -0.84], [side * 0.064, 0.365, -0.659], 0.009, 0.009, 6)),
+        material: pal.darkMetal,
+      },
+      {
+        geometry: bakeLocal(createCylBetween([side * 0.11, cY0 - 0.018, cZ0], [side * 0.11, cY0 - 0.018, cZ1], 0.009, 0.009, 6)),
+        material: pal.darkMetal,
+      }
+    );
+  }
+
+  for (const sx of [-0.15, -0.05, 0.05, 0.15]) {
+    const floorSlat = new THREE.BoxGeometry(0.075, 0.018, cZ0 - cZ1);
+    floorSlat.translate(sx, cY0, (cZ0 + cZ1) * 0.5);
+    frameParts.push({ geometry: bakeLocal(floorSlat), material: pal.koplingWood });
+  }
+
+  for (const sy of [cY0 + 0.06, cY0 + 0.135, cY1]) {
+    for (const side of [-1, 1]) {
+      const sideSlat = new THREE.BoxGeometry(0.016, 0.036, cZ0 - cZ1);
+      sideSlat.translate(side * cX, sy, (cZ0 + cZ1) * 0.5);
+      frameParts.push({ geometry: bakeLocal(sideSlat), material: pal.koplingWood });
+    }
+    const backSlat = new THREE.BoxGeometry(cX * 2 + 0.016, 0.036, 0.016);
+    backSlat.translate(0, sy, cZ1);
+    frameParts.push({ geometry: bakeLocal(backSlat), material: pal.koplingWood });
+  }
+  const frontSlat = new THREE.BoxGeometry(cX * 2 + 0.016, 0.042, 0.016);
+  frontSlat.translate(0, cY0 + 0.08, cZ0);
+  frameParts.push({ geometry: bakeLocal(frontSlat), material: pal.koplingWood });
+
+  for (const side of [-1, 1]) {
+    for (const sz of [cZ0, cZ1]) {
+      const cornerPost = new THREE.BoxGeometry(0.022, cY1 - cY0 + 0.025, 0.022);
+      cornerPost.translate(side * cX, (cY0 + cY1) * 0.5, sz);
+      frameParts.push({ geometry: bakeLocal(cornerPost), material: pal.koplingWood });
+    }
+  }
+
+  // Blue Water Gallon + Manual Pump seated in front half of crate
+  const gallonBody = new THREE.CylinderGeometry(0.105, 0.105, 0.22, 12);
+  gallonBody.translate(0, cY0 + 0.12, -0.52);
+  const gallonShoulder = new THREE.CylinderGeometry(0.035, 0.105, 0.075, 12);
+  gallonShoulder.translate(0, cY0 + 0.265, -0.52);
+  const pumpHead = new THREE.CylinderGeometry(0.032, 0.035, 0.10, 8);
+  pumpHead.translate(0, cY0 + 0.345, -0.52);
+  const pumpSpout = new THREE.BoxGeometry(0.018, 0.018, 0.085);
+  pumpSpout.translate(0, cY0 + 0.365, -0.57);
+  frameParts.push(
+    { geometry: bakeLocal(gallonBody), material: pal.koplingGallon },
+    { geometry: bakeLocal(gallonShoulder), material: pal.koplingGallon },
+    { geometry: bakeLocal(pumpHead), material: pal.darkMetal },
+    { geometry: bakeLocal(pumpSpout), material: pal.gsChrome }
+  );
+
+  // Two Thermos Flasks (Mint Green & Navy Blue) + Ice Jug in rear of crate
+  const mintBody = new THREE.CylinderGeometry(0.068, 0.074, 0.31, 10);
+  mintBody.translate(-0.095, cY0 + 0.165, -0.74);
+  const mintCap = new THREE.CylinderGeometry(0.052, 0.068, 0.065, 10);
+  mintCap.translate(-0.095, cY0 + 0.35, -0.74);
+  const navyBody = new THREE.CylinderGeometry(0.065, 0.070, 0.28, 10);
+  navyBody.translate(0.095, cY0 + 0.15, -0.71);
+  const navyCap = new THREE.CylinderGeometry(0.048, 0.065, 0.055, 10);
+  navyCap.translate(0.095, cY0 + 0.315, -0.71);
+  const iceJug = new THREE.CylinderGeometry(0.068, 0.064, 0.19, 10);
+  iceJug.translate(0, cY0 + 0.105, -0.86);
+  frameParts.push(
+    { geometry: bakeLocal(mintBody), material: pal.koplingThermosMint },
+    { geometry: bakeLocal(mintCap), material: pal.koplingThermosMint },
+    { geometry: bakeLocal(navyBody), material: pal.koplingThermosNavy },
+    { geometry: bakeLocal(navyCap), material: pal.darkMetal },
+    { geometry: bakeLocal(iceJug), material: pal.koplingGallon }
+  );
+
+  // Thin Hanging Coffee Sachet Strips (Rentengan Kopi Saset) outside crate rails
+  const sachetMats = [
+    pal.koplingSachetGreen,
+    pal.koplingSachetYellow,
+    pal.koplingSachetRed,
+    pal.koplingSachetBlue,
+  ];
+  for (let row = 0; row < 2; row++) {
+    const py = cY1 - 0.03 - row * 0.095;
+    for (let i = 0; i < 6; i++) {
+      const pz = -0.43 - i * 0.095;
+      for (const side of [-1, 1]) {
+        const pkt = new THREE.BoxGeometry(0.008, 0.085, 0.056);
+        pkt.rotateZ(side * 0.06);
+        pkt.translate(side * (cX + 0.016), py, pz);
+        frameParts.push({ geometry: bakeLocal(pkt), material: sachetMats[(i + row) % sachetMats.length] });
+      }
+    }
+    for (let j = 0; j < 4; j++) {
+      const px = -0.125 + j * 0.083;
+      const backPkt = new THREE.BoxGeometry(0.056, 0.085, 0.008);
+      backPkt.rotateX(-0.06);
+      backPkt.translate(px, py, cZ1 - 0.016);
+      frameParts.push({ geometry: bakeLocal(backPkt), material: sachetMats[(j + row + 1) % sachetMats.length] });
+    }
+  }
+
+  // Hanging Red Plastic Bag (Kresek Merah) attached to outer-right rear rail
+  const redBag = new THREE.BoxGeometry(0.07, 0.21, 0.14);
+  redBag.rotateZ(0.10);
+  redBag.translate(-(cX + 0.032), 0.65, -0.80);
+  frameParts.push(
+    { geometry: bakeLocal(redBag), material: pal.koplingBagRed },
+    {
+      geometry: bakeLocal(createCylBetween([-(cX + 0.02), 0.74, -0.76], [-cX, cY0 + 0.03, -0.76], 0.006, 0.006, 5)),
+      material: pal.koplingBagRed,
+    },
+    {
+      geometry: bakeLocal(createCylBetween([-(cX + 0.02), 0.74, -0.84], [-cX, cY0 + 0.03, -0.84], 0.006, 0.006, 5)),
+      material: pal.koplingBagRed,
+    }
+  );
+
+  return {
+    spec,
+    frameParts,
+    forkParts,
+    frontWheelParts,
+    rearWheelParts,
+    crankParts,
+    pedalRParts,
+    pedalLParts,
+  };
+}
+
 function buildGroupFromParts(
   parts: BakedPart[],
   isPlayer: boolean,
@@ -2186,7 +2797,31 @@ export function instantiateBikeModel(
   };
 }
 
-const SKIP_LIVERY_HEX = new Set([0x181b22, 0x151820, 0x262a33, 0x383e4a, 0x3b2a20, 0x1f2630, 0xb87344, 0xc69358]);
+const SKIP_LIVERY_HEX = new Set([
+  0x181b22,
+  0x151820,
+  0x262a33,
+  0x383e4a,
+  0x3b2a20,
+  0x1f2630,
+  0xb87344,
+  0xc69358,
+  0x8b5a2b,
+  0x38bdf8,
+  0x2dd4bf,
+  0x1e3a8a,
+  0xe11d48,
+  0x16a34a,
+  0xfacc15,
+  0xef4444,
+  0x2563eb,
+  0xe2e8f0,
+  0x22262e, // pal.darkMetal (baskets, racks, calipers, hardware)
+  0x1e232c, // pal.gsDark (stems, hoods, derailleurs, MTB bar)
+  0xdbe2ea, // pal.metalSilver (handlebars, seatposts, kickstands, stays)
+  0xdbe4ee, // pal.gsChrome (cups, pump spout, chrome derailleur plates)
+  0xd4a029, // pal.mtbKashima (gold Kashima stanchions & dropper)
+]);
 
 export function applyBikeLivery(
   inst: BikeModelInstance | null,
@@ -2200,13 +2835,16 @@ export function applyBikeLivery(
         obj.userData.__origMat = obj.material;
       }
       const origMat = obj.userData.__origMat as THREE.Material;
+      const prevMat = obj.material;
       if (!livery) {
+        if (prevMat !== origMat && prevMat instanceof THREE.Material) prevMat.dispose();
         obj.material = origMat;
         return;
       }
       if (origMat instanceof THREE.MeshStandardMaterial) {
         const hex = origMat.color.getHex();
         if (SKIP_LIVERY_HEX.has(hex)) {
+          if (prevMat !== origMat && prevMat instanceof THREE.Material) prevMat.dispose();
           obj.material = origMat;
           return;
         }
@@ -2216,6 +2854,7 @@ export function applyBikeLivery(
             ? livery.accentHex
             : livery.frameHex
         );
+        if (prevMat !== origMat && prevMat instanceof THREE.Material) prevMat.dispose();
         obj.material = tinted;
       }
     });

@@ -454,6 +454,7 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
 
     const beam = new THREE.Mesh(a.beamConeGeo, a.headlightBeamMat);
     beam.position.set(0, 0.85, 0.52);
+    beam.userData.__isHeadlightBeam = true;
 
     const shadow = new THREE.Mesh(a.motoShadowGeo, a.shadowMat);
     shadow.position.y = 0.04;
@@ -559,6 +560,7 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
 
     const beam = new THREE.Mesh(a.beamConeGeo, a.headlightBeamMat);
     beam.position.set(0, 0.98, 0.55);
+    beam.userData.__isHeadlightBeam = true;
 
     const shadow = new THREE.Mesh(a.motoShadowGeo, a.shadowMat);
     shadow.position.y = 0.04;
@@ -608,6 +610,7 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
       mirror.position.set(sx * 1.44, 2.05, 3.85);
       const beam = new THREE.Mesh(a.beamConeGeo, a.headlightBeamMat);
       beam.position.set(sx, 0.78, 3.85);
+      beam.userData.__isHeadlightBeam = true;
       grp.add(hl, tl, mirror, beam);
     }
 
@@ -659,6 +662,7 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
       new THREE.PlaneGeometry(1.75, 0.44),
       new THREE.MeshBasicMaterial({ map: sloganTex })
     );
+    tailgate.userData.__disposeOwned = true;
     tailgate.position.set(0, 0.92, -2.9);
     tailgate.rotation.y = Math.PI;
 
@@ -669,6 +673,7 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
       tl.position.set(sx, 0.72, -2.9);
       const beam = new THREE.Mesh(a.beamConeGeo, a.headlightBeamMat);
       beam.position.set(sx, 0.78, 2.62);
+      beam.userData.__isHeadlightBeam = true;
       grp.add(hl, tl, beam);
     }
 
@@ -731,6 +736,7 @@ export function buildVehicleMesh(variant: VehicleVariant, color: string): Vehicl
       mirror.position.set(sx * (wHalf + 0.07), isAngkot ? 1.15 : 1.05, isAngkot ? 1.38 : 0.6);
       const beam = new THREE.Mesh(a.beamConeGeo, a.headlightBeamMat);
       beam.position.set(sx * 0.64, isAngkot ? 0.72 : 0.68, zFront + 0.04);
+      beam.userData.__isHeadlightBeam = true;
       grp.add(hl, tl, mirror, beam);
     }
 
@@ -1092,7 +1098,16 @@ export function attachPolyVehicleUpgrade(
   void loadPolyAsset(relPath)
     .then((tpl) => {
       for (const ch of placeholderChildren) {
+        if (ch.userData.__isHeadlightBeam) continue;
         grp.remove(ch);
+        if (ch.userData.__disposeOwned && ch instanceof THREE.Mesh) {
+          ch.geometry.dispose();
+          const m = ch.material;
+          if (m instanceof THREE.MeshBasicMaterial || m instanceof THREE.MeshStandardMaterial) {
+            m.map?.dispose();
+            m.dispose();
+          }
+        }
       }
       const modelScale = relPath === POLY_VEHICLES.truck ? 0.85 : 1.0;
       const inst = instantiatePolyStatic(tpl, modelScale);
@@ -1110,6 +1125,7 @@ export function attachPolyVehicleUpgrade(
       attachPolyVehicleDriver(grp, relPath);
     })
     .catch(() => {
-      // Keep procedural placeholder if GLB fails to load
+      // Keep procedural placeholder & still attach a seated driver on GLB failure
+      attachPolyVehicleDriver(grp, variant);
     });
 }

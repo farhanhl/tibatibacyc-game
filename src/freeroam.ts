@@ -895,6 +895,7 @@ export class FreeRoamWorld {
   private readonly anglers: AnglerAnim[] = [];
   private readonly watercrafts: WatercraftAnim[] = [];
   private gravelRaceBarriersGroup: THREE.Group | null = null;
+  private courierModeActive = false;
 
   private readonly dummy = new THREE.Object3D();
 
@@ -1218,6 +1219,7 @@ export class FreeRoamWorld {
   }
 
   setCourierMode(active: boolean): void {
+    this.courierModeActive = active;
     for (const sp of this.spots) {
       sp.ringMesh.visible = !active && !sp.discovered;
       sp.beamMesh.visible = !active && !sp.discovered;
@@ -3448,7 +3450,7 @@ export class FreeRoamWorld {
       [14.5, 98, -Math.PI * 0.5],
       [-85, 274, Math.PI],
       [85, -295, 0],
-      [294.5, 45, -Math.PI * 0.5],
+      [294.5, -55, -Math.PI * 0.5],
       [-294.5, 45, Math.PI * 0.5],
     ];
     const busShelters: PolyInstanceTransform[] = busShelterSpecs.map(([bx, bz, rotY]) => {
@@ -5314,7 +5316,8 @@ export class FreeRoamWorld {
       const fInst = new THREE.InstancedMesh(fGeo, fMat, fenceSegs.length);
       fInst.frustumCulled = false;
       fenceSegs.forEach((fs, idx) => {
-        this.dummy.position.set(fs.x, 0.37, fs.z);
+        const fy = isInForest(fs.x, fs.z) ? getForestTerrainY(fs.x, fs.z) : 0;
+        this.dummy.position.set(fs.x, fy + 0.37, fs.z);
         this.dummy.rotation.set(0, fs.yaw, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();
@@ -5327,7 +5330,8 @@ export class FreeRoamWorld {
       const fpInst = new THREE.InstancedMesh(fpGeo, fMat, fencePosts.length);
       fpInst.frustumCulled = false;
       fencePosts.forEach((fp, idx) => {
-        this.dummy.position.set(fp.x, 0.50, fp.z);
+        const py = isInForest(fp.x, fp.z) ? getForestTerrainY(fp.x, fp.z) : 0;
+        this.dummy.position.set(fp.x, py + 0.50, fp.z);
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();
@@ -5868,7 +5872,8 @@ export class FreeRoamWorld {
     ];
     for (const rk of rackSpecs) {
       const grp = new THREE.Group();
-      grp.position.set(rk.x, 0, rk.z);
+      const ry = isInForest(rk.x, rk.z) ? getForestTerrainY(rk.x, rk.z) : 0;
+      grp.position.set(rk.x, ry, rk.z);
       grp.rotation.y = rk.rotY;
       const visual = new THREE.Group();
       const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.1, 1.2), steelMat);
@@ -5895,8 +5900,9 @@ export class FreeRoamWorld {
       this.polyBikeRacks.push({ group: grp, visual });
       const mx = rk.x + Math.sin(rk.rotY) * 2.8;
       const mz = rk.z + Math.cos(rk.rotY) * 2.8;
+      const my = isInForest(mx, mz) ? getForestTerrainY(mx, mz) + 0.06 : 0.06;
       this.bikeRacks.push({ name: rk.name, x: mx, z: mz, radius: 2.5 });
-      this.addInteractionMarker(mx, mz, 2.5);
+      this.addInteractionMarker(mx, mz, 2.5, my);
       this.circles.push({ x: rk.x, z: rk.z, r: 1.5 });
     }
 
@@ -6427,7 +6433,7 @@ export class FreeRoamWorld {
       [5.4, 98],     // Halte Alun-Alun / Ahmad Yani Timur
       [-85, 265.4],  // Halte Kalimalang Selatan
       [85, -285.4],  // Halte Summarecon Utara
-      [285.4, 45],   // Halte Grand Galaxy Timur
+      [285.4, -55],  // Halte Grand Galaxy Timur
       [-285.4, 45],  // Halte Hutan Kota Barat
     ];
     for (const [hx, hz] of halteTargets) {
@@ -7534,7 +7540,7 @@ export class FreeRoamWorld {
     for (const mk of this.interactionMarkers) {
       const dxm = mk.x - viewX;
       const dzm = mk.z - viewZ;
-      const vis = dxm * dxm + dzm * dzm <= cullSq;
+      const vis = !this.courierModeActive && dxm * dxm + dzm * dzm <= cullSq;
       mk.group.visible = vis;
       if (vis) {
         mk.group.position.y = mk.baseY + pulse * 0.03;
@@ -7593,7 +7599,7 @@ const MINI_MISSIONS: MiniMissionSpec[] = [
     kind: 'goto',
     targetX: -206,
     targetZ: -115,
-    waypoint2: { x: -195, z: -242 },
+    waypoint2: { x: -195, z: -259 },
     targetCount: 2,
     timeLimitSec: 58,
   },
@@ -7684,6 +7690,7 @@ export class FreeRoamSimulation {
   private segmentCooldown = 0;
   private missionIndex = 0;
   private kuntilanakScareCooldown = 0;
+  private clubCountdownClearTimer: number | null = null;
 
   constructor(bikeType: BikeType = 'roadbike') {
     this.player = this.makeInitialPlayer(bikeType);
@@ -7801,6 +7808,10 @@ export class FreeRoamSimulation {
     this.wheelieBonusTimer = 0;
     this.coffeeCooldown = 0;
     this.splashCooldown = 0;
+    if (this.clubCountdownClearTimer !== null) {
+      window.clearTimeout(this.clubCountdownClearTimer);
+      this.clubCountdownClearTimer = null;
+    }
     this.comboCount = 0;
     this.currentSurface = 'asphalt';
     this.comboTimer = 0;
@@ -7859,7 +7870,7 @@ export class FreeRoamSimulation {
     if (this.mountState !== 'none') return;
     if (!this.onFoot) {
       this.bikeX = 55;
-      this.bikeY = 0.08;
+      this.bikeY = 0.24;
       this.bikeZ = 334.5;
       this.bikeYaw = Math.PI;
       this.bikeOnFlyover = false;
@@ -8143,28 +8154,45 @@ export class FreeRoamSimulation {
     return Math.hypot(this.x - this.bikeX, this.z - this.bikeZ);
   }
 
-  private computeSideStandPos(): { x: number; z: number } {
-    const sideOffset = this.bikeFallen ? 1.14 : 0.95;
-    let sx = this.bikeX + Math.cos(this.bikeYaw) * sideOffset;
-    let sz = this.bikeZ - Math.sin(this.bikeYaw) * sideOffset;
-    if (this.bikeOnFlyover) {
-      sx = THREE.MathUtils.clamp(sx, FLYOVER_X - 6.1, FLYOVER_X + 6.1);
+  private getGroundY(x: number, z: number, onFlyover: boolean, world: FreeRoamWorld): number {
+    if (onFlyover) return getFlyoverHeight(z);
+    const onPier = Math.abs(x - 55) < 4.8 && z >= 322.5 && z <= 338.0;
+    if (onPier) return 0.24;
+    const onBridge = BRIDGE_XS.some((bx) => Math.abs(x - bx) < 6.5);
+    if (onBridge && z >= 272 && z <= 338) return getBridgeHeight(z);
+    if (isOnForestBridge(x, z)) return getForestBridgeY(x, z);
+    if (isInForest(x, z)) return getForestTerrainY(x, z);
+    return world.isOnSidewalk(x, z) ? 0.22 : 0.05;
+  }
+
+  private clampLateralToRoadBounds(x: number, z: number, onFlyover: boolean): { x: number; z: number } {
+    let cx = THREE.MathUtils.clamp(x, -468, 375);
+    let cz = THREE.MathUtils.clamp(z, -345, 355);
+    if (onFlyover) {
+      cx = THREE.MathUtils.clamp(cx, FLYOVER_X - 6.1, FLYOVER_X + 6.1);
     } else {
       const bridgeX =
-        sz > 282 && sz < 328
+        cz > 282 && cz < 328
           ? BRIDGE_XS.find((bx) => Math.abs(this.bikeX - bx) < 6.5)
           : undefined;
       if (bridgeX !== undefined) {
-        sx = THREE.MathUtils.clamp(sx, bridgeX - 6.1, bridgeX + 6.1);
+        cx = THREE.MathUtils.clamp(cx, bridgeX - 6.1, bridgeX + 6.1);
+      } else if (cz > 282 && cz < 328 && Math.abs(cx - 55) >= 4.8) {
+        cz = cz < 305 ? 282 : 328;
       }
-      sx = THREE.MathUtils.clamp(sx, -468, 375);
-      sz = THREE.MathUtils.clamp(sz, -345, 355);
     }
-    return { x: sx, z: sz };
+    return { x: cx, z: cz };
+  }
+
+  private computeSideStandPos(): { x: number; z: number } {
+    const sideOffset = this.bikeFallen ? 1.14 : 0.95;
+    const rawX = this.bikeX + Math.cos(this.bikeYaw) * sideOffset;
+    const rawZ = this.bikeZ - Math.sin(this.bikeYaw) * sideOffset;
+    return this.clampLateralToRoadBounds(rawX, rawZ, this.bikeOnFlyover);
   }
 
   toggleDismount(_world: FreeRoamWorld, callbacks: FreeRoamCallbacks): void {
-    if (this.courierMode) return;
+    if (this.courierMode && !this.onFoot) return;
     if (this.activeBoat) {
       this.leaveBoat(callbacks);
       return;
@@ -8398,27 +8426,22 @@ export class FreeRoamSimulation {
 
       const sinB = Math.sin(this.bikeYaw);
       const cosB = Math.cos(this.bikeYaw);
-      const recX = this.bikeX + cosB * 1.65 - sinB * 0.05;
-      const recZ = this.bikeZ - sinB * 1.65 - cosB * 0.05;
+      const recClamped = this.clampLateralToRoadBounds(
+        this.bikeX + cosB * 1.65 - sinB * 0.05,
+        this.bikeZ - sinB * 1.65 - cosB * 0.05,
+        this.bikeOnFlyover
+      );
       const camT = THREE.MathUtils.smoothstep(this.crashProgress, 0.0, 0.56);
-      this.x = THREE.MathUtils.lerp(this.bikeX, recX, camT);
-      this.z = THREE.MathUtils.lerp(this.bikeZ, recZ, camT);
+      this.x = THREE.MathUtils.lerp(this.bikeX, recClamped.x, camT);
+      this.z = THREE.MathUtils.lerp(this.bikeZ, recClamped.z, camT);
       if (this.crashProgress >= 1) {
         this.bikeFallAngle = -1.43;
-        this.x = recX;
-        this.z = recZ;
+        this.x = recClamped.x;
+        this.z = recClamped.z;
         if (!this.bikeOnFlyover) {
           this.resolveWorldCollisions(world, 0.55);
         }
-        this.y = this.bikeOnFlyover
-          ? this.bikeY
-          : isInForest(this.x, this.z)
-            ? getForestTerrainY(this.x, this.z)
-            : this.z > 272 && this.z < 338
-              ? getBridgeHeight(this.z)
-              : world.isOnSidewalk(this.x, this.z)
-                ? 0.22
-                : 0.05;
+        this.y = this.getGroundY(this.x, this.z, this.bikeOnFlyover, world);
         this.yaw = this.bikeYaw;
         r.speed = 0;
         r.lean = 0;
@@ -8435,8 +8458,13 @@ export class FreeRoamSimulation {
       this.liftProgress = Math.min(1, this.liftProgress + dt / 0.95);
       this.bikeFallAngle = -1.43 * (1 - THREE.MathUtils.smoothstep(this.liftProgress, 0.28, 0.84));
       const standX = THREE.MathUtils.lerp(1.14, 0.95, THREE.MathUtils.smoothstep(this.liftProgress, 0.28, 0.86));
-      this.x = this.bikeX + Math.cos(this.bikeYaw) * standX;
-      this.z = this.bikeZ - Math.sin(this.bikeYaw) * standX;
+      const standClamped = this.clampLateralToRoadBounds(
+        this.bikeX + Math.cos(this.bikeYaw) * standX,
+        this.bikeZ - Math.sin(this.bikeYaw) * standX,
+        this.bikeOnFlyover
+      );
+      this.x = standClamped.x;
+      this.z = standClamped.z;
       if (this.liftProgress >= 1) {
         this.bikeFallen = false;
         this.bikeFallAngle = 0;
@@ -8456,8 +8484,21 @@ export class FreeRoamSimulation {
       if (Math.abs(r.speed) < 0.08) r.speed = 0;
       if (Math.abs(r.speed) > 0.05) {
         const stepDist = r.speed * dt;
-        this.bikeX += Math.sin(this.bikeYaw) * stepDist;
-        this.bikeZ += Math.cos(this.bikeYaw) * stepDist;
+        const nextBike = this.clampLateralToRoadBounds(
+          this.bikeX + Math.sin(this.bikeYaw) * stepDist,
+          this.bikeZ + Math.cos(this.bikeYaw) * stepDist,
+          this.bikeOnFlyover
+        );
+        this.bikeX = nextBike.x;
+        this.bikeZ = nextBike.z;
+        if (!this.bikeOnFlyover) {
+          this.x = this.bikeX;
+          this.z = this.bikeZ;
+          this.resolveWorldCollisions(world, 0.85);
+          this.bikeX = this.x;
+          this.bikeZ = this.z;
+        }
+        this.bikeY = this.getGroundY(this.bikeX, this.bikeZ, this.bikeOnFlyover, world);
         const side = this.computeSideStandPos();
         this.dismountTargetX = side.x;
         this.dismountTargetZ = side.z;
@@ -8474,11 +8515,7 @@ export class FreeRoamSimulation {
         if (!this.bikeOnFlyover) {
           this.resolveWorldCollisions(world, 0.55);
         }
-        this.y = this.bikeOnFlyover
-          ? this.bikeY
-          : world.isOnSidewalk(this.x, this.z)
-            ? 0.22
-            : 0.05;
+        this.y = this.getGroundY(this.x, this.z, this.bikeOnFlyover, world);
         this.yaw = this.bikeYaw;
         r.speed = 0;
         r.lean = 0;
@@ -8509,15 +8546,7 @@ export class FreeRoamSimulation {
         this.yaw += diff * Math.min(1, 12 * dt);
         r.speed = 3.2;
         this.walkPhase += 3.2 * 3.8 * dt;
-        this.y = this.onFlyover
-          ? getFlyoverHeight(this.z)
-          : isInForest(this.x, this.z)
-            ? getForestTerrainY(this.x, this.z)
-            : this.z > 272 && this.z < 338
-              ? getBridgeHeight(this.z)
-              : world.isOnSidewalk(this.x, this.z)
-                ? 0.22
-                : 0.05;
+        this.y = this.getGroundY(this.x, this.z, this.onFlyover, world);
       } else {
         this.x = side.x;
         this.z = side.z;
@@ -8684,11 +8713,13 @@ export class FreeRoamSimulation {
           ? 1.18
           : r.bikeType === 'commuter'
             ? 1.16
-            : r.bikeType === 'fixie'
-              ? 1.12
-              : r.bikeType === 'gravel'
+            : r.bikeType === 'kopling'
+              ? 1.10
+              : r.bikeType === 'fixie'
                 ? 1.12
-                : 1.0) * (this.courierMode && r.bikeType === 'seli' ? 1.15 : 1.0);
+                : r.bikeType === 'gravel'
+                  ? 1.12
+                  : 1.0) * (this.courierMode && r.bikeType === 'seli' ? 1.15 : 1.0);
     const bikeHopVel =
       r.bikeType === 'seli'
         ? 8.2
@@ -8700,7 +8731,9 @@ export class FreeRoamSimulation {
               ? 7.3
               : r.bikeType === 'fixie'
                 ? 6.9
-                : 6.7;
+                : r.bikeType === 'kopling'
+                  ? 6.2
+                  : 6.7;
 
     if (input.bell && r.bellCooldown <= 0) {
       r.bellCooldown = 0.6;
@@ -8884,7 +8917,9 @@ export class FreeRoamSimulation {
               ? { pMult: 1.08, cdaMult: 1.04, climbMult: 3.1, rollAsph: 0.36, topFlat: 25.2 }
               : r.bikeType === 'commuter'
                 ? { pMult: 1.03, cdaMult: 1.02, climbMult: 3.4, rollAsph: 0.33, topFlat: 25.1 }
-                : r.bikeType === 'fixie'
+                : r.bikeType === 'kopling'
+                  ? { pMult: 0.98, cdaMult: 1.14, climbMult: 3.1, rollAsph: 0.36, topFlat: 22.8 }
+                  : r.bikeType === 'fixie'
                   ? { pMult: 1.06, cdaMult: 1.0, climbMult: 4.4, rollAsph: 0.32, topFlat: 25.4 }
                   : { pMult: 0.96, cdaMult: 1.12, climbMult: 3.8, rollAsph: 0.36, topFlat: 24.0 };
 
@@ -9262,7 +9297,7 @@ export class FreeRoamSimulation {
       }
     }
 
-    // Forest Fallen Logs & Crossing Wildlife
+    // Forest Fallen Logs
     if (isInForest(this.x, this.z) && !this.onFoot && r.speed > 4) {
       for (const fl of world.forestLogs) {
         if (fl.cooldown <= 0 && Math.hypot(this.x - fl.x, this.z - fl.z) < 2.1) {
@@ -9281,6 +9316,10 @@ export class FreeRoamSimulation {
           }
         }
       }
+    }
+
+    // Crossing Wildlife (Hutan Kota, Kampung & Alun-Alun)
+    if (!this.onFlyover && !this.onFoot && r.speed > 4) {
       for (const w of world.wildlife) {
         if (w.cooldown <= 0 && Math.hypot(this.x - w.x, this.z - w.z) < 1.35) {
           w.cooldown = 2.4;
@@ -9480,6 +9519,7 @@ export class FreeRoamSimulation {
     const rawPts = kind === 'bekasi_loop' ? world.bekasiLoopPoints : world.gravelLoopPoints;
     if (rawPts.length < 6) return;
 
+    const wasOnFoot = this.onFoot;
     this.activeMission = null;
     this.activeSegment = null;
     this.activeBoat = null;
@@ -9489,6 +9529,9 @@ export class FreeRoamSimulation {
     this.bikeFallAngle = 0;
     this.mountState = 'none';
     this.onFlyover = false;
+    if (wasOnFoot) {
+      callbacks.onMount();
+    }
 
     const totalLaps: 1 | 2 = kind === 'bekasi_loop' ? 1 : 2;
     const curve = new THREE.CatmullRomCurve3(rawPts, true, 'catmullrom', 0.45);
@@ -9624,6 +9667,10 @@ export class FreeRoamSimulation {
 
   cancelClubRace(world: FreeRoamWorld, callbacks: FreeRoamCallbacks): void {
     if (!this.activeClubRace) return;
+    if (this.clubCountdownClearTimer !== null) {
+      window.clearTimeout(this.clubCountdownClearTimer);
+      this.clubCountdownClearTimer = null;
+    }
     for (const ai of this.activeClubRace.aiRacers) {
       ai.mesh.dispose();
     }
@@ -9647,7 +9694,13 @@ export class FreeRoamSimulation {
         callbacks.onClubRaceCountdown?.(ceilNum > 0 ? String(ceilNum) : 'GO!');
       }
       if (race.countdownSec <= 0) {
-        setTimeout(() => callbacks.onClubRaceCountdown?.(null), 650);
+        if (this.clubCountdownClearTimer !== null) {
+          window.clearTimeout(this.clubCountdownClearTimer);
+        }
+        this.clubCountdownClearTimer = window.setTimeout(() => {
+          this.clubCountdownClearTimer = null;
+          callbacks.onClubRaceCountdown?.(null);
+        }, 650);
       }
       return;
     }
@@ -9688,9 +9741,8 @@ export class FreeRoamSimulation {
     const cp = race.waypoints[race.checkpointIdx];
     const hitRadius = race.kind === 'bekasi_loop' ? 12.5 : 9.5;
     if (Math.hypot(this.x - cp.x, this.z - cp.z) <= hitRadius) {
-      race.checkpointIdx++;
-      if (race.checkpointIdx >= race.waypoints.length) {
-        race.checkpointIdx = 0;
+      if (race.checkpointIdx === 0) {
+        // Crossed start/finish line after completing full lap
         race.lap++;
         if (race.lap > race.totalLaps) {
           const finishTime = race.elapsedSec;
@@ -9718,15 +9770,24 @@ export class FreeRoamSimulation {
           callbacks.onClubRaceFinish?.(race.kind, rank, total, finishTime, isPb);
           return;
         }
+        race.checkpointIdx = 1;
         callbacks.onClubRaceLap?.(race.lap, race.totalLaps);
+      } else {
+        race.checkpointIdx = (race.checkpointIdx + 1) % race.waypoints.length;
       }
       const nextCp = race.waypoints[race.checkpointIdx];
       const lookCp = race.waypoints[(race.checkpointIdx + 1) % race.waypoints.length];
       world.updateClubCheckpointVisuals(nextCp, lookCp, lookCp);
     }
 
-    const cpRatio = race.checkpointIdx === 0 ? 1.0 : race.checkpointIdx / race.waypoints.length;
-    race.playerProgress = (race.lap - 1) * race.curveLen + cpRatio * race.curveLen;
+    const activeCp = race.waypoints[race.checkpointIdx];
+    const prevCp = race.waypoints[(race.checkpointIdx - 1 + race.waypoints.length) % race.waypoints.length];
+    const segLen = Math.max(1, Math.hypot(activeCp.x - prevCp.x, activeCp.z - prevCp.z));
+    const distToCp = Math.hypot(activeCp.x - this.x, activeCp.z - this.z);
+    const segFrac = THREE.MathUtils.clamp(1 - distToCp / segLen, 0, 0.99);
+    const completedCps = race.checkpointIdx === 0 ? race.waypoints.length - 1 : race.checkpointIdx - 1;
+    race.playerProgress =
+      ((race.lap - 1) + (completedCps + segFrac) / race.waypoints.length) * race.curveLen;
     let rank = 1;
     for (const ai of race.aiRacers) {
       if (ai.finished || ai.s > race.playerProgress) rank++;

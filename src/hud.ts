@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BikeToWorkController, CareerMinimapPin } from './bikeToWorkSim';
 import { CoastalGravelSimulation } from './coastalGravelSim';
 import { CoastalGravelTrack } from './coastalGravelTrack';
 import { CourierRushController } from './courierSim';
@@ -6,6 +7,7 @@ import { DownhillSimulation } from './downhillSim';
 import { DownhillTrack } from './downhillTrack';
 import { FreeRoamSimulation, FreeRoamWorld, worldToMinimapFreeRoam } from './freeroam';
 import { createIconSvg } from './icons';
+import { KoplingController } from './koplingSim';
 import {
   formatOrdinal,
   localizeBikeLabel,
@@ -48,10 +50,6 @@ export class HudController {
   private readonly shopStatAccelEl = el('shop-stat-accel');
   private readonly shopStatHopEl = el('shop-stat-hop');
   private readonly shopStatAgileEl = el('shop-stat-agile');
-  private readonly statSpeedEl = document.getElementById('stat-speed') as HTMLElement | null;
-  private readonly statAccelEl = document.getElementById('stat-accel') as HTMLElement | null;
-  private readonly statHopEl = document.getElementById('stat-hop') as HTMLElement | null;
-  private readonly statAgileEl = document.getElementById('stat-agile') as HTMLElement | null;
   private readonly countdownEl = el('countdown');
   private readonly hudEl = el('hud');
   private readonly districtEl = el('district-label');
@@ -66,13 +64,6 @@ export class HudController {
   private readonly timerEl = el('timer');
   private readonly gapEl = el('gap');
   private readonly helpEl = el('help');
-  private readonly soundWavesEl = document.getElementById('sound-waves');
-  private readonly soundOffEl = document.getElementById('sound-off');
-  private readonly weatherSunEl = document.getElementById('weather-sun');
-  private readonly weatherRainEl = document.getElementById('weather-rain');
-  private readonly timePagiEl = document.getElementById('time-pagi');
-  private readonly timeSoreEl = document.getElementById('time-sore');
-  private readonly timeMalamEl = document.getElementById('time-malam');
   private readonly roamCompassEl = el('roam-compass');
   private readonly compassArrowEl = el('compass-arrow');
   private readonly compassLabelEl = el('compass-label');
@@ -137,8 +128,10 @@ export class HudController {
   private readonly courierOrderTierEl = document.getElementById('courier-order-tier');
   private readonly courierOrderTitleEl = document.getElementById('courier-order-title');
   private readonly courierCondWrapEl = document.getElementById('courier-cond-wrap');
+  private readonly courierCondLabelEl = document.getElementById('courier-cond-label');
   private readonly courierCondFillEl = document.getElementById('courier-cond-fill');
   private readonly courierStreakBadgeEl = document.getElementById('courier-streak-badge');
+  private readonly koplingNoticeEl = document.getElementById('kopling-bike-notice');
 
   private readonly riderDots: SVGCircleElement[] = [];
   private readonly downhillDots: SVGCircleElement[] = [];
@@ -226,12 +219,33 @@ export class HudController {
     }
   }
 
+  private resetDynamicCaches(): void {
+    this.lastRank = '';
+    this.lastLap = '';
+    this.lastDistrict = '';
+    this.lastSpeed = '';
+    this.lastRpm = '';
+    this.lastGap = '';
+    this.lastTimer = '';
+    this.lastPrompt = '';
+    this.lastCompassLabel = '';
+    this.lastCompassDist = '';
+    this.lastCompassKind = '';
+    this.lastWindDir = 0;
+    this.toastTimer = 0;
+    this.toastEl.classList.remove('visible');
+    document.getElementById('wind-icon-wrap')?.replaceChildren(createIconSvg('Wind'));
+  }
+
   setMode(mode: GameMode): void {
     this.currentMode = mode;
+    this.resetDynamicCaches();
     const isRoam = mode === 'freeroam';
     const isCourier = mode === 'courier';
+    const isBtw = mode === 'bike_to_work';
+    const isKopling = mode === 'kopling';
     const isCoastal = mode === 'coastal_gravel';
-    const isCity = isRoam || isCourier;
+    const isCity = isRoam || isCourier || isBtw || isKopling;
     const isDownhill = mode === 'downhill';
     this.isFreeRoamMode = isCity;
     this.minimapRaceEl.toggleAttribute('hidden', isCity || isDownhill || isCoastal);
@@ -243,33 +257,49 @@ export class HudController {
     this.minimapCoastalEl.toggleAttribute('hidden', !isCoastal);
     this.minimapCoastalEl.style.display = isCoastal ? '' : 'none';
     for (const dot of this.freeRoamSpotDots) {
-      dot.style.display = isCourier ? 'none' : '';
+      dot.style.display = isRoam ? '' : 'none';
     }
     for (const dot of this.courierPinDots) {
-      dot.style.display = isCourier ? '' : 'none';
+      dot.style.display = isCourier || isBtw || isKopling ? '' : 'none';
     }
     if (this.courierHudBarEl) {
-      this.courierHudBarEl.hidden = !isCourier;
+      this.courierHudBarEl.hidden = !(isCourier || isBtw || isKopling);
+      this.courierHudBarEl.classList.remove('is-patrol-alert');
+    }
+    if (this.courierCondLabelEl) {
+      this.courierCondLabelEl.textContent = isBtw
+        ? t('btw_neat_label')
+        : isKopling
+          ? t('kopling_stock_label')
+          : t('courier_condition_label');
     }
     this.posRankEl.classList.remove('is-urgent');
     this.garageGoBtnEl.textContent = isRoam
       ? t('garage_go_freeroam')
       : isCourier
         ? t('garage_go_courier')
-        : isCoastal
-          ? t('garage_go_gravel')
-          : isDownhill
-            ? t('garage_go_downhill')
-            : t('garage_go_race');
+        : isBtw
+          ? t('garage_go_btw')
+          : isKopling
+            ? t('garage_go_kopling')
+            : isCoastal
+              ? t('garage_go_gravel')
+              : isDownhill
+                ? t('garage_go_downhill')
+                : t('garage_go_race');
     this.garageSubEl.textContent = isRoam
       ? t('garage_sub_freeroam')
       : isCourier
         ? t('garage_sub_courier')
-        : isCoastal
-          ? t('garage_sub_gravel_laps', { laps: this.currentRaceLaps === 3 ? 3 : 2 })
-          : isDownhill
-            ? t('garage_sub_downhill')
-            : t('garage_sub_race_laps', { laps: this.currentRaceLaps });
+        : isBtw
+          ? t('garage_sub_btw')
+          : isKopling
+            ? t('garage_sub_kopling')
+            : isCoastal
+              ? t('garage_sub_gravel_laps', { laps: this.currentRaceLaps === 3 ? 3 : 2 })
+              : isDownhill
+                ? t('garage_sub_downhill')
+                : t('garage_sub_race_laps', { laps: this.currentRaceLaps });
     if (this.careerModePickerEl) {
       this.careerModePickerEl.toggleAttribute('hidden', isRoam);
     }
@@ -278,7 +308,17 @@ export class HudController {
     if (headingEl) {
       headingEl.textContent = isRoam ? t('garage_heading') : t('garage_career_heading');
     }
-    this.posDenomEl.textContent = isRoam ? '/ 7' : isCourier ? t('courier_del_unit') : isDownhill ? '/ 6' : '/ 8';
+    this.posDenomEl.textContent = isRoam
+      ? '/ 7'
+      : isCourier
+        ? t('courier_del_unit')
+        : isBtw
+          ? t('btw_clock_label')
+          : isKopling
+            ? t('kopling_cup_unit')
+            : isDownhill
+              ? '/ 6'
+              : '/ 8';
     this.helpDismountEl.toggleAttribute('hidden', !isRoam);
     this.helpInteractEl.toggleAttribute('hidden', !isRoam);
     this.touchDismountEl.toggleAttribute('hidden', !isRoam);
@@ -300,15 +340,14 @@ export class HudController {
     this.setControlState('bike');
     if (!isRoam) {
       this.setOnlineSocialVisible(false);
+      this.hudRoomBadgeEl.hidden = true;
     }
     this.downhillWindEl.hidden = true;
-    if (!isRoam) {
-      this.hudRoomBadgeEl.hidden = true;
-      this.challengeBannerEl.hidden = true;
-      this.roamComboEl.hidden = true;
-      this.roamPromptEl.hidden = true;
-      this.touchInteractEl.hidden = true;
-    }
+    this.challengeBannerEl.hidden = true;
+    this.roamComboEl.hidden = true;
+    this.roamPromptEl.hidden = true;
+    this.touchInteractEl.hidden = true;
+    this.touchInteractEl.textContent = t('hud_touch_action');
   }
 
   setGarageGoLabel(label: string): void {
@@ -353,11 +392,7 @@ export class HudController {
     }
   }
 
-  setTimeOfDay(tod: TimeOfDay): void {
-    this.timePagiEl?.toggleAttribute('hidden', tod !== 'pagi' && tod !== 'siang');
-    this.timeSoreEl?.toggleAttribute('hidden', tod !== 'sore');
-    this.timeMalamEl?.toggleAttribute('hidden', tod !== 'malam');
-  }
+  setTimeOfDay(_tod: TimeOfDay): void {}
 
   setControlState(state: 'bike' | 'foot' | 'boat'): void {
     this.currentControlState = state;
@@ -385,7 +420,10 @@ export class HudController {
     const label = onFoot ? t('hud_mount_btn') : t('hud_dismount_btn');
     this.touchDismountEl.textContent = label;
     this.lastDismountLabel = label;
-    if (this.isFreeRoamMode && !onFoot) {
+    if (this.currentMode === 'freeroam' && !onFoot) {
+      this.touchDismountEl.hidden = false;
+      this.lastDismountHidden = false;
+    } else if (this.isFreeRoamMode && onFoot) {
       this.touchDismountEl.hidden = false;
       this.lastDismountHidden = false;
     }
@@ -395,6 +433,7 @@ export class HudController {
     const svgNS = 'http://www.w3.org/2000/svg';
     this.minimapFreeroamEl.innerHTML = '';
     this.freeRoamSpotDots.length = 0;
+    this.courierPinDots.length = 0;
 
     const addEl = (tag: string, attrs: Record<string, string>): SVGElement => {
       const node = document.createElementNS(svgNS, tag);
@@ -687,6 +726,8 @@ export class HudController {
   }
 
   enterTitle(): void {
+    this.toastTimer = 0;
+    this.toastEl.classList.remove('visible');
     this.titleEl.hidden = false;
     this.garageEl.hidden = true;
     this.shopGarageEl.hidden = true;
@@ -698,6 +739,8 @@ export class HudController {
   }
 
   enterGarage(): void {
+    this.toastTimer = 0;
+    this.toastEl.classList.remove('visible');
     this.titleEl.hidden = true;
     this.garageEl.hidden = false;
     this.shopGarageEl.hidden = true;
@@ -723,58 +766,6 @@ export class HudController {
 
   updateGarageStats(bikeType: BikeType): void {
     this.currentBike = bikeType;
-    const specs: Record<
-      BikeType,
-      { desc: string; speed: number; accel: number; hop: number; agile: number }
-    > = {
-      roadbike: {
-        desc: t('bike_desc_roadbike'),
-        speed: 96,
-        accel: 78,
-        hop: 72,
-        agile: 75,
-      },
-      fixie: {
-        desc: t('bike_desc_fixie'),
-        speed: 86,
-        accel: 95,
-        hop: 76,
-        agile: 88,
-      },
-      seli: {
-        desc: t('bike_desc_seli'),
-        speed: 80,
-        accel: 88,
-        hop: 98,
-        agile: 98,
-      },
-      gravel: {
-        desc: t('bike_desc_gravel'),
-        speed: 89,
-        accel: 88,
-        hop: 86,
-        agile: 90,
-      },
-      mtb: {
-        desc: t('bike_desc_mtb'),
-        speed: 84,
-        accel: 92,
-        hop: 94,
-        agile: 93,
-      },
-      commuter: {
-        desc: t('bike_desc_commuter'),
-        speed: 85,
-        accel: 86,
-        hop: 84,
-        agile: 92,
-      },
-    };
-    const s = specs[bikeType];
-    if (this.statSpeedEl) this.statSpeedEl.style.width = `${s.speed}%`;
-    if (this.statAccelEl) this.statAccelEl.style.width = `${s.accel}%`;
-    if (this.statHopEl) this.statHopEl.style.width = `${s.hop}%`;
-    if (this.statAgileEl) this.statAgileEl.style.width = `${s.agile}%`;
   }
 
   updateShopBikeStats(bikeType: BikeType): void {
@@ -788,6 +779,7 @@ export class HudController {
       gravel: { desc: t('bike_desc_gravel'), speed: 89, accel: 88, hop: 86, agile: 90 },
       mtb: { desc: t('bike_desc_mtb'), speed: 84, accel: 92, hop: 94, agile: 93 },
       commuter: { desc: t('bike_desc_commuter'), speed: 85, accel: 86, hop: 84, agile: 92 },
+      kopling: { desc: t('bike_desc_kopling'), speed: 72, accel: 76, hop: 62, agile: 84 },
     };
     const s = specs[bikeType];
     this.shopStatSpeedEl.style.width = `${s.speed}%`;
@@ -878,8 +870,12 @@ export class HudController {
       player.rank <= 3
         ? t('coastal_finish_podium', { rank: player.rank })
         : t('coastal_finish_rank', { rank: player.rank });
-    const pbStr = isNewPb ? ` · ${t('finish_dh_pb')}` : '';
-    this.modalSubEl.textContent = `${t('finish_time_sub', { time: formatTime(player.finishTime) })} · +${coinsEarned} Coins${pbStr}`;
+    const pbStr = isNewPb ? t('finish_dh_new_pb') : '';
+    this.modalSubEl.textContent = t('coastal_finish_sub', {
+      time: t('finish_time_sub', { time: formatTime(player.finishTime) }),
+      coins: coinsEarned,
+      pb: pbStr,
+    });
     this.btnResumeEl.hidden = true;
     this.btnFinishRoamEl.hidden = true;
     if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = true;
@@ -904,7 +900,7 @@ export class HudController {
         <div class="strava-stat"><small>${t('stat_distance')}</small><strong>${stats.distanceKm.toFixed(2)} km</strong></div>
         <div class="strava-stat"><small>${t('stat_avg_max')}</small><strong>${stats.avgSpeedKmh.toFixed(0)} / ${stats.maxSpeedKmh.toFixed(0)}</strong></div>
         <div class="strava-stat"><small>${t('stat_hop')}</small><strong>${stats.bunnyhops}×</strong></div>
-        <div class="strava-stat"><small>${t('coastal_card_head', { bike: bikeLabel })}</small><strong>${formatTime(player.finishTime)}</strong></div>
+        <div class="strava-stat"><small>${t('stat_finish_time')}</small><strong>${formatTime(player.finishTime)}</strong></div>
       </div>`;
     this.stravaCardEl.hidden = false;
 
@@ -918,11 +914,13 @@ export class HudController {
             : r.finished
               ? `+${Math.max(0.1, r.finishTime - leaderTime).toFixed(1)}s`
               : '+...';
-        return `<div class="lb-row ${r.isPlayer ? 'is-player' : ''}">
-          <span>${ordinal(r.rank)}</span>
-          <span class="lb-dot" style="background:${r.jerseyColor}"></span>
-          <span class="lb-name">${r.isPlayer ? t('player_you') : r.name}</span>
-          <span class="lb-gap">${gap}</span>
+        return `<div class="lb-row ${r.isPlayer ? 'player' : ''}">
+          <div class="lb-left">
+            <strong>${ordinal(r.rank)}</strong>
+            <span class="lb-dot" style="background:${r.jerseyColor}"></span>
+            <span>${r.isPlayer ? t('player_you') : r.name}</span>
+          </div>
+          <span>${gap}</span>
         </div>`;
       })
       .join('');
@@ -1025,6 +1023,141 @@ export class HudController {
     }
   }
 
+  setKoplingNotice(visible: boolean, ownsKoplingBike = false): void {
+    if (!this.koplingNoticeEl) return;
+    this.koplingNoticeEl.hidden = !visible;
+    if (!visible) return;
+    this.koplingNoticeEl.classList.toggle('is-owner', ownsKoplingBike);
+    this.koplingNoticeEl.textContent = ownsKoplingBike
+      ? t('kopling_owner_notice')
+      : t('kopling_loaner_notice');
+  }
+
+  showBikeToWorkPauseModal(btw: BikeToWorkController): void {
+    this.modalEl.classList.remove('is-paused');
+    this.modalEl.hidden = true;
+    this.pauseSubEl.textContent = t('btw_pause_sub', {
+      clock: btw.getClockText(),
+      neat: Math.round(btw.neatness * 100),
+    });
+    this.pauseRestartBtnEl.hidden = false;
+    this.pauseMenuEl.hidden = false;
+  }
+
+  showBikeToWorkFinishModal(
+    btw: BikeToWorkController,
+    stats: RaceStats,
+    coinsEarned: number,
+    isNewPb: boolean
+  ): void {
+    this.modalEl.classList.remove('is-paused');
+    const medal = btw.getMedal();
+    const medalBadge =
+      medal === 'gold'
+        ? t('btw_badge_gold')
+        : medal === 'silver'
+          ? t('btw_badge_silver')
+          : medal === 'bronze'
+            ? t('btw_badge_bronze')
+            : t('btw_badge_late');
+    const pbStr = isNewPb ? t('finish_dh_new_pb') : '';
+    const neatPct = Math.round(btw.neatness * 100);
+    const reward = btw.getCoinsReward();
+    this.modalHeadingEl.textContent = btw.arrivedOnTime ? t('btw_finish_ontime') : t('btw_finish_late');
+    this.modalSubEl.textContent = t('btw_finish_sub', {
+      clock: btw.getClockText(),
+      neat: neatPct,
+      coins: coinsEarned,
+      pb: pbStr,
+    });
+    this.btnResumeEl.hidden = true;
+    this.btnFinishRoamEl.hidden = true;
+    if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = true;
+    this.btnRestartEl.hidden = false;
+    this.btnRestartEl.textContent = t('btw_again');
+    this.btnModeEl.hidden = true;
+
+    const bikeLabel = localizeBikeLabel(stats.bikeType).toUpperCase();
+    this.stravaCardEl.innerHTML = `
+      <div class="strava-head">
+        <span>${t('btw_card_head', { bike: bikeLabel })}</span>
+        <span class="strava-badge">${medalBadge}</span>
+      </div>
+      <div class="strava-grid">
+        <div class="strava-stat"><small>${t('btw_stat_clock')}</small><strong>${btw.getClockText()}</strong></div>
+        <div class="strava-stat"><small>${t('btw_stat_neat')}</small><strong>${neatPct}%</strong></div>
+        <div class="strava-stat"><small>${t('btw_stat_salary')}</small><strong>+${reward.salary}</strong></div>
+        <div class="strava-stat"><small>${t('btw_stat_bonus')}</small><strong>+${reward.timeBonus + reward.neatBonus}</strong></div>
+        <div class="strava-stat"><small>${t('btw_stat_coffee')}</small><strong>${btw.grabbedCoffee ? t('btw_yes') : t('btw_no')}</strong></div>
+        <div class="strava-stat"><small>${t('btw_stat_clean')}</small><strong>${btw.noFallClean ? t('btw_yes') : t('btw_no')}</strong></div>
+      </div>`;
+    this.stravaCardEl.hidden = false;
+    this.leaderboardEl.hidden = true;
+    this.modalEl.hidden = false;
+  }
+
+  showKoplingPauseModal(kopling: KoplingController): void {
+    this.modalEl.classList.remove('is-paused');
+    this.modalEl.hidden = true;
+    this.pauseSubEl.textContent = t('kopling_pause_sub', {
+      cups: kopling.cupsSold,
+      rev: kopling.revenue,
+    });
+    this.pauseRestartBtnEl.hidden = false;
+    this.pauseMenuEl.hidden = false;
+  }
+
+  showKoplingFinishModal(
+    kopling: KoplingController,
+    stats: RaceStats,
+    coinsEarned: number,
+    ownerBonus: number,
+    isNewPb: boolean
+  ): void {
+    this.modalEl.classList.remove('is-paused');
+    const medal = kopling.getMedal();
+    const medalBadge =
+      medal === 'gold'
+        ? t('kopling_badge_gold')
+        : medal === 'silver'
+          ? t('kopling_badge_silver')
+          : medal === 'bronze'
+            ? t('kopling_badge_bronze')
+            : t('kopling_badge_shift');
+    const pbStr = isNewPb ? t('finish_dh_new_pb') : '';
+    this.modalHeadingEl.textContent = t('kopling_finish_title');
+    this.modalSubEl.textContent = t('kopling_finish_sub', {
+      cups: kopling.cupsSold,
+      rev: kopling.revenue,
+      coins: coinsEarned,
+      pb: pbStr,
+    });
+    this.btnResumeEl.hidden = true;
+    this.btnFinishRoamEl.hidden = true;
+    if (this.btnPauseControlsEl) this.btnPauseControlsEl.hidden = true;
+    this.btnRestartEl.hidden = false;
+    this.btnRestartEl.textContent = t('kopling_again');
+    this.btnModeEl.hidden = true;
+
+    const bikeLabel = localizeBikeLabel(stats.bikeType).toUpperCase();
+    this.stravaCardEl.innerHTML = `
+      <div class="strava-head">
+        <span>${t('kopling_card_head', { bike: bikeLabel })}</span>
+        <span class="strava-badge">${medalBadge}</span>
+      </div>
+      <div class="strava-grid">
+        <div class="strava-stat"><small>${t('kopling_stat_cups')}</small><strong>${kopling.cupsSold}</strong></div>
+        <div class="strava-stat"><small>${t('kopling_stat_rev')}</small><strong>${kopling.revenue}</strong></div>
+        <div class="strava-stat"><small>${t('kopling_stat_streak')}</small><strong>${kopling.bestStreak}×</strong></div>
+        <div class="strava-stat"><small>${t('kopling_stat_restocks')}</small><strong>${kopling.restocks}</strong></div>
+        <div class="strava-stat"><small>${t('kopling_stat_escapes')}</small><strong>${kopling.patrolEscapes}</strong></div>
+        <div class="strava-stat"><small>${t('kopling_stat_owner')}</small><strong>+${ownerBonus}</strong></div>
+      </div>`;
+    this.stravaCardEl.hidden = false;
+    this.leaderboardEl.hidden = true;
+    this.modalEl.hidden = false;
+  }
+
   showCourierPauseModal(courier: CourierRushController): void {
     this.modalEl.classList.remove('is-paused');
     this.modalEl.hidden = true;
@@ -1052,7 +1185,7 @@ export class HudController {
           : medal === 'bronze'
             ? t('courier_badge_rookie')
             : t('courier_badge_shift');
-    const pbStr = isNewPb ? ` · ${t('finish_dh_pb')}` : '';
+    const pbStr = isNewPb ? t('finish_dh_new_pb') : '';
     this.modalHeadingEl.textContent = t('courier_finish_title');
     this.modalSubEl.textContent = t('courier_finish_sub', {
       deliveries: courier.deliveries,
@@ -1202,8 +1335,6 @@ export class HudController {
 
   setMuted(muted: boolean): void {
     this.currentMuted = muted;
-    this.soundWavesEl?.toggleAttribute('hidden', muted);
-    this.soundOffEl?.toggleAttribute('hidden', !muted);
     const muteBtn = document.getElementById('setting-mute-btn');
     if (muteBtn) {
       const iconWrap = document.getElementById('setting-mute-icon');
@@ -1218,11 +1349,7 @@ export class HudController {
     }
   }
 
-  setWeather(mode: WeatherMode): void {
-    const isRain = mode === 'gerimis';
-    this.weatherSunEl?.toggleAttribute('hidden', isRain);
-    this.weatherRainEl?.toggleAttribute('hidden', !isRain);
-  }
+  setWeather(_mode: WeatherMode): void {}
 
   showToast(msg: string, duration = 2.0): void {
     this.toastEl.textContent = msg;
@@ -1342,6 +1469,325 @@ export class HudController {
       const [mx, my] = track.worldToMinimap(this.tmpSample.pos);
       dot.setAttribute('cx', mx.toFixed(1));
       dot.setAttribute('cy', my.toFixed(1));
+    }
+  }
+
+  private syncCareerFootRecovery(sim: FreeRoamSimulation): boolean {
+    const nextCtrl: 'bike' | 'foot' = sim.onFoot ? 'foot' : 'bike';
+    if (nextCtrl !== this.currentControlState) {
+      this.setControlState(nextCtrl);
+    }
+    if (this.freeRoamBikeMarker) {
+      if (sim.onFoot) {
+        const [bx, by] = worldToMinimapFreeRoam(sim.bikeX, sim.bikeZ);
+        this.freeRoamBikeMarker.removeAttribute('hidden');
+        this.freeRoamBikeMarker.removeAttribute('transform');
+        this.freeRoamBikeMarker.setAttribute('cx', bx.toFixed(1));
+        this.freeRoamBikeMarker.setAttribute('cy', by.toFixed(1));
+      } else {
+        this.freeRoamBikeMarker.setAttribute('hidden', '');
+      }
+    }
+    const canMountBike =
+      sim.onFoot && sim.getDistanceToBike() <= 4.4 && sim.onFlyover === sim.bikeOnFlyover;
+    const dismountHidden = !canMountBike;
+    if (dismountHidden !== this.lastDismountHidden) {
+      this.lastDismountHidden = dismountHidden;
+      this.touchDismountEl.hidden = dismountHidden;
+    }
+    const dismountLabel = t('hud_mount_btn');
+    if (dismountLabel !== this.lastDismountLabel) {
+      this.lastDismountLabel = dismountLabel;
+      this.touchDismountEl.textContent = dismountLabel;
+    }
+    if (sim.onFoot && sim.bikeFallen && canMountBike) {
+      const promptText = t('prompt_lift_bike');
+      if (promptText !== this.lastPrompt) {
+        this.lastPrompt = promptText;
+        this.roamPromptEl.textContent = promptText;
+      }
+      this.roamPromptEl.hidden = false;
+      this.touchInteractEl.hidden = false;
+      return true;
+    }
+    return false;
+  }
+
+  private renderCareerSpeedAndPins(
+    sim: FreeRoamSimulation,
+    pins: CareerMinimapPin[],
+    target: { x: number; z: number; label: string } | null,
+    isAlertTarget: boolean,
+    dt: number
+  ): boolean {
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0) this.toastEl.classList.remove('visible');
+    }
+    if (this.helpFadeTimer > 0) {
+      this.helpFadeTimer -= dt;
+      if (this.helpFadeTimer <= 0) this.helpEl.classList.add('fade');
+    }
+
+    const r = sim.player;
+    const kmh = Math.round(Math.abs(r.speed) * 3.6);
+    const speedStr = String(kmh).padStart(2, '0');
+    if (speedStr !== this.lastSpeed) {
+      this.lastSpeed = speedStr;
+      this.speedEl.textContent = speedStr;
+    }
+    const rpm =
+      (r.coasting && r.bikeType !== 'fixie') || Math.abs(r.speed) < 0.3
+        ? 0
+        : Math.round(
+            THREE.MathUtils.clamp(
+              (44 + Math.abs(r.speed) * 3.2 + (r.sprinting ? 18 : 0)) *
+                (1 - THREE.MathUtils.clamp(sim.pitchSlope, 0, 0.16) * 2.2),
+              0,
+              130
+            )
+          );
+    const rpmStr = String(rpm).padStart(2, '0');
+    if (rpmStr !== this.lastRpm) {
+      this.lastRpm = rpmStr;
+      this.cadenceEl.textContent = rpmStr;
+    }
+    this.staminaFillEl.style.transform = `scaleX(${r.stamina.toFixed(3)})`;
+
+    const zoneLabel = localizeFreeRoamZone(sim.currentZone);
+    if (zoneLabel !== this.lastDistrict) {
+      this.lastDistrict = zoneLabel;
+      this.districtEl.textContent = zoneLabel;
+    }
+
+    while (this.courierPinDots.length < pins.length) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('stroke', '#0c0e12');
+      c.setAttribute('stroke-width', '0.8');
+      this.minimapFreeroamEl.appendChild(c);
+      this.courierPinDots.push(c);
+    }
+    for (let i = 0; i < this.courierPinDots.length; i++) {
+      const dot = this.courierPinDots[i];
+      if (i < pins.length) {
+        const [mx, my] = worldToMinimapFreeRoam(pins[i].x, pins[i].z);
+        dot.style.display = '';
+        dot.setAttribute('cx', mx.toFixed(1));
+        dot.setAttribute('cy', my.toFixed(1));
+        dot.setAttribute('r', pins[i].kind === 'rival' ? '2.1' : '3.0');
+        dot.setAttribute('fill', pins[i].color);
+      } else {
+        dot.style.display = 'none';
+      }
+    }
+
+    if (this.freeRoamPlayerMarker) {
+      const [mx, my] = worldToMinimapFreeRoam(sim.x, sim.z);
+      const deg = ((-sim.yaw + Math.PI) * 180) / Math.PI;
+      this.freeRoamPlayerMarker.setAttribute(
+        'transform',
+        `translate(${mx.toFixed(1)}, ${my.toFixed(1)}) rotate(${deg.toFixed(1)})`
+      );
+    }
+
+    const recoveryActive = this.syncCareerFootRecovery(sim);
+
+    if (target) {
+      const dx = target.x - sim.x;
+      const dz = target.z - sim.z;
+      const dist = Math.round(Math.hypot(dx, dz));
+      const targetBearing = Math.atan2(dx, dz);
+      const rel = Math.atan2(Math.sin(targetBearing - sim.yaw), Math.cos(targetBearing - sim.yaw));
+      const deg = -(rel * 180) / Math.PI;
+      this.roamCompassEl.hidden = false;
+      this.compassArrowEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      this.compassLabelEl.textContent = target.label;
+      this.compassDistEl.textContent = `${dist}M`;
+      this.roamCompassEl.className = isAlertTarget ? 'mission' : 'spot';
+    } else {
+      this.roamCompassEl.hidden = true;
+    }
+
+    if (!recoveryActive) {
+      this.lastPrompt = '';
+      this.roamPromptEl.hidden = true;
+      this.touchInteractEl.hidden = true;
+    }
+    return recoveryActive;
+  }
+
+  updateBikeToWork(sim: FreeRoamSimulation, btw: BikeToWorkController, dt: number): void {
+    this.renderCareerSpeedAndPins(
+      sim,
+      btw.getMinimapPins(),
+      btw.getCompassTarget(),
+      btw.checkpointIdx >= btw.getCurrentRoute().checkpoints.length,
+      dt
+    );
+
+    const clockText = btw.getClockText();
+    if (clockText !== this.lastRank) {
+      this.lastRank = clockText;
+      this.posRankEl.textContent = clockText;
+    }
+    const minLeft = btw.getMinutesToDeadline();
+    this.posRankEl.classList.toggle('is-urgent', minLeft <= 8);
+    this.posDenomEl.textContent = `/ 08:00`;
+
+    const route = btw.getCurrentRoute();
+    const cpStr = t('btw_cp_label', {
+      n: Math.min(btw.checkpointIdx + 1, route.checkpoints.length),
+      total: route.checkpoints.length,
+    });
+    if (cpStr !== this.lastLap) {
+      this.lastLap = cpStr;
+      this.lapEl.textContent = cpStr;
+    }
+
+    const totalSteps = route.checkpoints.length + 1;
+    const doneSteps = btw.checkpointIdx + (btw.arrived ? 1 : 0);
+    this.progressFillEl.style.width = `${Math.min(100, (doneSteps / totalSteps) * 100).toFixed(1)}%`;
+
+    const neatPct = Math.round(btw.neatness * 100);
+    const timerStr = `${neatPct}%`;
+    if (timerStr !== this.lastTimer) {
+      this.lastTimer = timerStr;
+      this.timerEl.textContent = timerStr;
+    }
+    const gapStr = t('btw_neat_label');
+    if (gapStr !== this.lastGap) {
+      this.lastGap = gapStr;
+      this.gapEl.textContent = gapStr;
+    }
+
+    if (this.courierHudBarEl) {
+      this.courierHudBarEl.hidden = false;
+      this.courierHudBarEl.classList.remove('is-patrol-alert');
+      if (this.courierOrderTierEl) {
+        this.courierOrderTierEl.textContent = cpStr;
+      }
+      if (this.courierOrderTitleEl) {
+        this.courierOrderTitleEl.textContent = btw.getDestinationTitle();
+      }
+      if (this.courierStreakBadgeEl) {
+        this.courierStreakBadgeEl.textContent = btw.grabbedCoffee ? '☕ +35%' : clockText;
+      }
+      if (this.courierCondWrapEl && this.courierCondFillEl) {
+        this.courierCondWrapEl.hidden = false;
+        if (this.courierCondLabelEl) this.courierCondLabelEl.textContent = t('btw_neat_label');
+        this.courierCondFillEl.style.width = `${neatPct}%`;
+        this.courierCondFillEl.style.backgroundColor =
+          neatPct >= 75 ? '#22c55e' : neatPct >= 45 ? '#f59e0b' : '#f43f5e';
+      }
+    }
+  }
+
+  updateKopling(sim: FreeRoamSimulation, kopling: KoplingController, dt: number): void {
+    const recoveryActive = this.renderCareerSpeedAndPins(
+      sim,
+      kopling.getMinimapPins(),
+      kopling.getCompassTarget(sim.x, sim.z),
+      kopling.patrolAlertActive || kopling.stock <= 0,
+      dt
+    );
+
+    if (!recoveryActive && !sim.onFoot) {
+      let promptText = '';
+      let showInteract = false;
+      if (kopling.patrolAlertActive) {
+        promptText = t('kopling_prompt_patrol', {
+          sec: Math.max(1, Math.ceil(kopling.patrolAlertTimer)),
+        });
+      } else if (kopling.inRestock && kopling.stock < kopling.maxStock) {
+        promptText =
+          Math.abs(sim.player.speed) < 4.5
+            ? t('kopling_prompt_restock', { pct: Math.round(kopling.restockProgress * 100) })
+            : t('kopling_prompt_restock_stop');
+      } else if (kopling.inHotspot && kopling.stock > 0) {
+        if (Math.abs(sim.player.speed) >= 4.5) {
+          promptText = t('kopling_prompt_stop');
+        } else if (kopling.bellCalledTimer > 0) {
+          promptText = t('kopling_prompt_selling', {
+            pct: Math.round(kopling.saleProgress * 100),
+            left: kopling.inHotspot.demandLeft,
+          });
+        } else {
+          promptText = t('kopling_prompt_ring');
+          showInteract = true;
+        }
+      }
+      this.lastPrompt = promptText;
+      this.roamPromptEl.textContent = promptText;
+      this.roamPromptEl.hidden = !promptText;
+      this.touchInteractEl.hidden = !showInteract;
+    }
+
+    const secLeft = Math.max(0, kopling.timeLeft);
+    const timeMain = `${Math.floor(secLeft / 60)}:${String(Math.floor(secLeft % 60)).padStart(2, '0')}`;
+    if (timeMain !== this.lastRank) {
+      this.lastRank = timeMain;
+      this.posRankEl.textContent = timeMain;
+    }
+    this.posRankEl.classList.toggle('is-urgent', secLeft <= 20 || kopling.patrolAlertActive);
+    this.posDenomEl.textContent = `· ${kopling.cupsSold} ${t('kopling_cup_unit')}`;
+
+    const lapStr = `${kopling.cupsSold} ${t('kopling_cup_unit')}`;
+    if (lapStr !== this.lastLap) {
+      this.lastLap = lapStr;
+      this.lapEl.textContent = lapStr;
+    }
+
+    this.progressFillEl.style.width = `${Math.min(100, (secLeft / 180) * 100).toFixed(1)}%`;
+
+    const revStr = `${kopling.revenue} ${t('kopling_rev_unit')}`;
+    if (revStr !== this.lastTimer) {
+      this.lastTimer = revStr;
+      this.timerEl.textContent = revStr;
+    }
+    const streakStr = t('courier_streak', { n: kopling.streak });
+    if (streakStr !== this.lastGap) {
+      this.lastGap = streakStr;
+      this.gapEl.textContent = streakStr;
+    }
+
+    if (this.courierHudBarEl) {
+      this.courierHudBarEl.hidden = false;
+      this.courierHudBarEl.classList.toggle('is-patrol-alert', kopling.patrolAlertActive);
+      if (this.courierOrderTierEl) {
+        this.courierOrderTierEl.textContent = `${kopling.stock}/${kopling.maxStock}`;
+      }
+      if (this.courierOrderTitleEl) {
+        if (kopling.patrolAlertActive) {
+          this.courierOrderTitleEl.textContent = t('kopling_patrol_alert', {
+            sec: Math.max(1, Math.ceil(kopling.patrolAlertTimer)),
+          });
+        } else if (kopling.restockProgress > 0.02) {
+          this.courierOrderTitleEl.textContent = t('kopling_status_restock', {
+            pct: Math.round(kopling.restockProgress * 100),
+          });
+        } else if (kopling.stock <= 0) {
+          this.courierOrderTitleEl.textContent = t('kopling_status_empty');
+        } else if (kopling.inHotspot && kopling.bellCalledTimer > 0) {
+          this.courierOrderTitleEl.textContent = t('kopling_status_selling', {
+            pct: Math.round(kopling.saleProgress * 100),
+          });
+        } else if (kopling.inHotspot) {
+          this.courierOrderTitleEl.textContent = t('kopling_status_ring');
+        } else {
+          this.courierOrderTitleEl.textContent = t('kopling_status_seek');
+        }
+      }
+      if (this.courierStreakBadgeEl) {
+        this.courierStreakBadgeEl.textContent = streakStr;
+      }
+      if (this.courierCondWrapEl && this.courierCondFillEl) {
+        this.courierCondWrapEl.hidden = false;
+        if (this.courierCondLabelEl) this.courierCondLabelEl.textContent = t('kopling_stock_label');
+        const pct = Math.round((kopling.stock / kopling.maxStock) * 100);
+        this.courierCondFillEl.style.width = `${pct}%`;
+        this.courierCondFillEl.style.backgroundColor =
+          pct >= 50 ? '#22c55e' : pct >= 20 ? '#f59e0b' : '#f43f5e';
+      }
     }
   }
 
@@ -1471,9 +1917,6 @@ export class HudController {
       }
     }
 
-    if (this.freeRoamBikeMarker) {
-      this.freeRoamBikeMarker.setAttribute('hidden', '');
-    }
     if (this.freeRoamPlayerMarker) {
       const [mx, my] = worldToMinimapFreeRoam(sim.x, sim.z);
       const deg = ((-sim.yaw + Math.PI) * 180) / Math.PI;
@@ -1482,6 +1925,8 @@ export class HudController {
         `translate(${mx.toFixed(1)}, ${my.toFixed(1)}) rotate(${deg.toFixed(1)})`
       );
     }
+
+    const recoveryActive = this.syncCareerFootRecovery(sim);
 
     const compass = courier.getCompassTarget(sim.x, sim.z, sim.yaw);
     if (compass) {
@@ -1494,8 +1939,10 @@ export class HudController {
       this.roamCompassEl.hidden = true;
     }
 
-    if (this.roamPromptEl) {
+    if (!recoveryActive) {
+      this.lastPrompt = '';
       this.roamPromptEl.hidden = true;
+      this.touchInteractEl.hidden = true;
     }
   }
 
@@ -1755,9 +2202,11 @@ export class HudController {
       this.challengeTitleEl.textContent = locM.title.toUpperCase();
       this.challengeTimerEl.textContent = `${Math.max(0, sim.missionTimer).toFixed(1)}S`;
       this.challengeMetaEl.textContent =
-        sim.activeMission.kind === 'ramps' || sim.activeMission.kind === 'nearmiss'
+        sim.activeMission.kind === 'ramps'
           ? t('hud_ramp_prog', { cur: sim.missionProgress, target: sim.activeMission.targetCount })
-          : locM.desc.toUpperCase();
+          : sim.activeMission.kind === 'nearmiss'
+            ? t('hud_nearmiss_prog', { cur: sim.missionProgress, target: sim.activeMission.targetCount })
+            : locM.desc.toUpperCase();
     } else if (sim.activeSegment) {
       this.challengeBannerEl.hidden = false;
       this.challengeTitleEl.textContent = localizeSegmentName(sim.activeSegment.id).toUpperCase();

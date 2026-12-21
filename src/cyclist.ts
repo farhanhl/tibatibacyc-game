@@ -1078,6 +1078,13 @@ export class CyclistMesh {
     }
 
     this.glbBikes[bikeType] = inst;
+    if (this.ghostMode) {
+      this.applyGhostToSubtree(inst.frameGroup);
+      this.applyGhostToSubtree(inst.forkGroup);
+      this.applyGhostToSubtree(inst.frontWheelGroup);
+      this.applyGhostToSubtree(inst.rearWheelGroup);
+      this.applyGhostToSubtree(inst.crankGroup);
+    }
     return inst;
   }
 
@@ -1136,11 +1143,11 @@ export class CyclistMesh {
       this.roadFrameGroup.visible = bikeType === 'roadbike';
       this.fixieFrameGroup.visible = bikeType === 'fixie';
       this.seliFrameGroup.visible = bikeType === 'seli';
-      this.gravelFrameGroup.visible = bikeType === 'gravel';
+      this.gravelFrameGroup.visible = idx === 3;
       this.roadBarGroup.visible = bikeType === 'roadbike';
       this.fixieBarGroup.visible = bikeType === 'fixie';
       this.seliBarGroup.visible = bikeType === 'seli';
-      this.gravelBarGroup.visible = bikeType === 'gravel';
+      this.gravelBarGroup.visible = idx === 3;
       this.crankGroup.visible = true;
       this.saddleMesh.visible = true;
     }
@@ -1232,6 +1239,9 @@ export class CyclistMesh {
             })
             .catch(() => {});
         }
+        if (this.ghostMode) {
+          this.applyGhostToSubtree(inst.group);
+        }
         this.refreshHelmet();
         if (this.lastRacerRef) {
           this.applyPose(this.lastRacerRef);
@@ -1257,6 +1267,9 @@ export class CyclistMesh {
       () => !this.disposed && cToken === this.cyclistLoadToken && hToken === this.helmetLoadToken,
       (node) => {
         this.activeHelmetNode = node;
+        if (this.ghostMode) {
+          this.applyGhostToSubtree(node);
+        }
       }
     );
   }
@@ -1318,7 +1331,8 @@ export class CyclistMesh {
     if (racer.cyclistId && racer.cyclistId !== this.currentCyclistId) {
       this.setCyclistId(racer.cyclistId);
     }
-    const y = pos.y + 0.13 + racer.surfaceY;
+    const baseLift = this.currentBikeType === 'seli' ? 0.0 : 0.04;
+    const y = pos.y + baseLift + racer.surfaceY;
     this.root.position.set(pos.x, y, pos.z);
     this.tmpTarget.set(
       pos.x + Math.sin(headingYaw),
@@ -1340,26 +1354,35 @@ export class CyclistMesh {
     }
   }
 
-  setGhostMode(enabled: boolean): void {
-    this.ghostMode = enabled;
-    this.shadowMesh.visible = !enabled;
-    if (enabled) this.headlightBeam.visible = false;
-    this.root.traverse((obj) => {
+  private applyGhostToSubtree(subtree: THREE.Object3D): void {
+    subtree.traverse((obj) => {
       if (obj instanceof THREE.Mesh && obj !== this.shadowMesh && obj !== this.headlightBeam) {
+        if (obj.userData.__ghostApplied) return;
+        obj.userData.__ghostApplied = true;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         const cloned = mats.map((m) => {
           const c = m.clone();
-          if (enabled && (c instanceof THREE.MeshStandardMaterial || c instanceof THREE.MeshBasicMaterial)) {
+          if (c instanceof THREE.MeshStandardMaterial || c instanceof THREE.MeshBasicMaterial) {
             c.transparent = true;
             c.opacity = 0.34;
             c.depthWrite = false;
             c.color.setHex(0x38bdf8);
           }
+          this.ownedMaterials.push(c);
           return c;
         });
         obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
       }
     });
+  }
+
+  setGhostMode(enabled: boolean): void {
+    this.ghostMode = enabled;
+    this.shadowMesh.visible = !enabled;
+    if (enabled) {
+      this.headlightBeam.visible = false;
+      this.applyGhostToSubtree(this.root);
+    }
   }
 
   private makeBadgeSprite(text: string, bg: string, border: string): THREE.Sprite {

@@ -158,7 +158,7 @@
       <div id="career-mode-picker">
         <div class="garage-subhead">
           <span data-i18n="garage_mode_heading">MODE</span>
-          <span id="career-mode-counter" class="picker-counter">1 / 2</span>
+          <span id="career-mode-counter" class="picker-counter">1 / 6</span>
         </div>
         <div id="career-mode-carousel" class="carousel-picker" role="group" aria-label="Select Mode" data-i18n-aria="garage_mode_aria">
           <button id="career-mode-prev-btn" type="button" class="carousel-arrow" aria-label="Previous mode" data-i18n-aria="garage_mode_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
@@ -168,6 +168,7 @@
           </div>
           <button id="career-mode-next-btn" type="button" class="carousel-arrow" aria-label="Next mode" data-i18n-aria="garage_mode_next"><i data-lucide="ChevronRight" class="carousel-icon"></i></button>
         </div>
+        <div id="kopling-bike-notice" class="kopling-notice" hidden></div>
       </div>
       <div id="race-laps-row" class="race-laps-row">
         <span class="laps-label" data-i18n="garage_laps_heading">RACE LAPS</span>
@@ -207,7 +208,7 @@
       <div id="shop-tab-bike" class="shop-panel">
         <div class="garage-subhead">
           <span data-i18n="garage_bike_heading">BIKE</span>
-          <span id="shop-bike-counter" class="picker-counter">1 / 6</span>
+          <span id="shop-bike-counter" class="picker-counter">1 / 7</span>
         </div>
         <div id="shop-bike-picker" class="carousel-picker">
           <button id="shop-bike-prev" type="button" class="carousel-arrow" aria-label="Previous bike" data-i18n-aria="garage_bike_prev"><i data-lucide="ChevronLeft" class="carousel-icon"></i></button>
@@ -333,27 +334,46 @@
       </div>
     </div>
 
-    <div class="hud-top-center">
-      <div class="rank-wrap">
-        <span id="pos-rank">6TH</span>
-        <small id="pos-denom">/ 8</small>
-      </div>
-      <div class="progress-track">
-        <div id="progress-fill"></div>
-      </div>
-      <div id="courier-hud-bar" hidden>
-        <div class="courier-order-row">
-          <span id="courier-order-tier" class="courier-tier-badge">DRINK</span>
-          <strong id="courier-order-title">PICKUP</strong>
-          <span id="courier-streak-badge" class="courier-streak-pill">STREAK x1</span>
+    <div class="hud-top-center-stack">
+      <div class="hud-top-center">
+        <div class="rank-wrap">
+          <span id="pos-rank">6TH</span>
+          <small id="pos-denom">/ 8</small>
         </div>
-        <div id="courier-cond-wrap" class="courier-cond-wrap" hidden>
-          <span data-i18n="courier_condition_label">PACKAGE</span>
-          <div class="courier-cond-track">
-            <div id="courier-cond-fill"></div>
+        <div class="progress-track">
+          <div id="progress-fill"></div>
+        </div>
+        <div id="courier-hud-bar" hidden>
+          <div class="courier-order-row">
+            <span id="courier-order-tier" class="courier-tier-badge">DRINK</span>
+            <strong id="courier-order-title">PICKUP</strong>
+            <span id="courier-streak-badge" class="courier-streak-pill">STREAK x1</span>
+          </div>
+          <div id="courier-cond-wrap" class="courier-cond-wrap" hidden>
+            <span id="courier-cond-label" data-i18n="courier_condition_label">PACKAGE</span>
+            <div class="courier-cond-track">
+              <div id="courier-cond-fill"></div>
+            </div>
+          </div>
+        </div>
+        <div id="roam-compass" hidden>
+          <span class="compass-dial" aria-hidden="true">
+            <svg id="compass-arrow" viewBox="0 0 24 24" aria-hidden="true">
+              <polygon points="12,2 20,21 12,16.5 4,21" fill="currentColor" />
+            </svg>
+          </span>
+          <div class="compass-text">
+            <span id="compass-label" data-i18n="hud_spot_label">SPOT</span>
+            <strong id="compass-dist">0M</strong>
           </div>
         </div>
       </div>
+      <div id="roam-challenge-banner" hidden>
+        <span id="challenge-title">SPRINT</span>
+        <strong id="challenge-timer">00.0S</strong>
+        <small id="challenge-meta">GOLD 18S</small>
+      </div>
+      <div id="toast" aria-live="polite"></div>
     </div>
 
     <div class="hud-top-right">
@@ -373,13 +393,6 @@
       <button id="btn-mobile-pause" type="button" aria-label="Pause" title="Pause" data-i18n-aria="hud_pause_aria" data-i18n-title="hud_pause_aria">
         <i data-lucide="Pause"></i>
       </button>
-      <div id="roam-compass" hidden>
-        <svg id="compass-arrow" viewBox="0 0 24 24" aria-hidden="true">
-          <polygon points="12,3 19,20 12,16 5,20" fill="currentColor" />
-        </svg>
-        <span id="compass-label" data-i18n="hud_spot_label">SPOT</span>
-        <strong id="compass-dist">0M</strong>
-      </div>
       <div id="downhill-wind" hidden><span id="wind-icon-wrap" aria-hidden="true"><i data-lucide="Wind"></i></span><span id="wind-text">WIND 0 KM/H</span></div>
       <div class="hud-dash">
         <div class="telemetry-row">
@@ -401,12 +414,6 @@
       </div>
     </div>
 
-    <div id="roam-challenge-banner" hidden>
-      <span id="challenge-title">SPRINT</span>
-      <strong id="challenge-timer">00.0S</strong>
-      <small id="challenge-meta">GOLD 18S</small>
-    </div>
-
     <div id="roam-combo" hidden>
       <strong id="combo-count">2×</strong>
       <span id="combo-label">NEAR MISS</span>
@@ -415,8 +422,6 @@
     <div id="mud-splatter-overlay" aria-hidden="true"></div>
 
     <div id="roam-prompt" hidden></div>
-
-    <div id="toast" aria-live="polite"></div>
 
     <div class="hud-timer">
       <div id="timer">00:00.00</div>
@@ -576,11 +581,11 @@
           <div class="info-block">
             <h3 data-i18n="controls_desktop_title">Desktop</h3>
             <ul data-i18n-html="controls_desktop_html">
-              <li><kbd>W</kbd> / <kbd>↑</kbd> Pedal · <kbd>S</kbd> / <kbd>↓</kbd> Brake · <kbd>A</kbd><kbd>D</kbd> Steer</li>
+              <li><kbd>W</kbd> / <kbd>↑</kbd> Pedal · <kbd>S</kbd> / <kbd>↓</kbd> Brake · <kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</li>
               <li><kbd>SHIFT</kbd> Sprint · <kbd>SPACE</kbd> Bunnyhop · <kbd>E</kbd> Wheelie / Action</li>
-              <li><kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>F</kbd> Exit/Ride · <kbd>B</kbd> Bell</li>
+              <li><kbd>S</kbd>+<kbd>A/D</kbd> Fixie Skid · <kbd>F</kbd> Exit/Ride · <kbd>B</kbd>/<kbd>H</kbd> Bell</li>
               <li><kbd>C</kbd> Camera · <kbd>T</kbd> Weather · <kbd>N</kbd> Time · <kbd>M</kbd> Sound · <kbd>R</kbd> Restart</li>
-              <li><strong>Mouse Look:</strong> Move mouse to orbit camera (click screen to lock cursor · <kbd>ESC</kbd> to Pause).</li>
+              <li><strong>Mouse Look:</strong> Move mouse to orbit camera (click screen to lock cursor · <kbd>ESC</kbd>/<kbd>P</kbd> to Pause).</li>
             </ul>
           </div>
           <div class="info-block">

@@ -709,7 +709,7 @@ export class CityTrack {
     const legMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
     const cupMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 });
 
-    for (const ratio of [0.32, 0.74]) {
+    for (const ratio of [0.23, 0.74]) {
       const s = this.length * ratio;
       const lat = -ROAD_HALF_WIDTH - 1.1;
       this.sampleTrack(s, sample);
@@ -717,6 +717,7 @@ export class CityTrack {
 
       const grp = new THREE.Group();
       grp.position.copy(sample.pos).addScaledVector(sample.right, lat);
+      grp.position.y = sample.pos.y + 0.30;
       grp.lookAt(grp.position.clone().add(sample.tangent));
 
       const top = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 3.2), tableMat);

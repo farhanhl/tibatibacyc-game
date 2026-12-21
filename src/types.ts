@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 
-export type GameMode = 'race' | 'freeroam' | 'downhill' | 'courier' | 'coastal_gravel';
+export type GameMode =
+  | 'race'
+  | 'freeroam'
+  | 'downhill'
+  | 'courier'
+  | 'coastal_gravel'
+  | 'bike_to_work'
+  | 'kopling';
 export type CoastalSurface = 'asphalt' | 'wood_pier' | 'gravel' | 'sand' | 'mud_water';
 export type DownhillSurface =
   | 'hardpack'
@@ -17,7 +24,7 @@ export type WeatherMode = 'cerah' | 'gerimis';
 export type TimeOfDay = 'pagi' | 'siang' | 'sore' | 'malam';
 export type QualityPreset = 'ringan' | 'standar' | 'tinggi';
 export type Language = 'en' | 'id';
-export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel' | 'mtb' | 'commuter';
+export type BikeType = 'roadbike' | 'fixie' | 'seli' | 'gravel' | 'mtb' | 'commuter' | 'kopling';
 export type BikeLiveryId =
   | 'default'
   | 'merah_putih'
@@ -215,4 +222,10 @@ export interface SaveData {
   gravelBestTime?: number | null;
   gravelBestRank?: number | null;
   gravelWins?: number;
+  btwBestTime?: number | null;
+  btwBestScore?: number;
+  btwMedal?: DownhillMedal;
+  koplingBestCups?: number;
+  koplingBestRevenue?: number;
+  koplingMedal?: DownhillMedal;
 }

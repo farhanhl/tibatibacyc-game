@@ -484,16 +484,19 @@ export class DownhillSimulation {
         }
 
         // Bike profiles tuned for Downhill
-        const prof =
-          r.bikeType === 'mtb'
-            ? { pMult: 1.06, cda: 0.0178, steer: 1.15, rockPen: 0.35, mudPen: 0.25, top: 28.5 }
-            : r.bikeType === 'gravel'
-              ? { pMult: 1.04, cda: 0.0168, steer: 1.12, rockPen: 0.48, mudPen: 0.20, top: 28.8 }
-              : r.bikeType === 'seli'
-                ? { pMult: 1.0, cda: 0.0185, steer: 1.26, rockPen: 0.92, mudPen: 0.95, top: 27.6 }
-                : r.bikeType === 'fixie'
-                  ? { pMult: 1.08, cda: 0.0172, steer: 1.10, rockPen: 0.88, mudPen: 0.90, top: 28.4 }
-                  : { pMult: 1.0, cda: 0.0154, steer: 1.0, rockPen: 1.15, mudPen: 1.25, top: 29.8 };
+        const DOWNHILL_PROFILES: Record<
+          BikeType,
+          { pMult: number; cda: number; steer: number; rockPen: number; mudPen: number; top: number }
+        > = {
+          roadbike: { pMult: 1.0, cda: 0.0154, steer: 1.0, rockPen: 1.15, mudPen: 1.25, top: 29.8 },
+          fixie: { pMult: 1.08, cda: 0.0172, steer: 1.10, rockPen: 0.88, mudPen: 0.90, top: 28.4 },
+          seli: { pMult: 1.0, cda: 0.0185, steer: 1.26, rockPen: 0.92, mudPen: 0.95, top: 27.6 },
+          gravel: { pMult: 1.04, cda: 0.0168, steer: 1.12, rockPen: 0.48, mudPen: 0.20, top: 28.8 },
+          mtb: { pMult: 1.06, cda: 0.0178, steer: 1.15, rockPen: 0.35, mudPen: 0.25, top: 28.5 },
+          commuter: { pMult: 1.02, cda: 0.0176, steer: 1.12, rockPen: 0.65, mudPen: 0.65, top: 27.4 },
+          kopling: { pMult: 0.96, cda: 0.0195, steer: 1.08, rockPen: 0.85, mudPen: 0.88, top: 25.8 },
+        };
+        const prof = DOWNHILL_PROFILES[r.bikeType];
 
         const surf = this.tmpSample.surface;
         this.currentSurface = surf;

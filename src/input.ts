@@ -10,7 +10,7 @@ export interface InputActions {
   onRestart: () => void;
   onStartFromKey: () => void;
   onToggleDismount: () => void;
-  onInteract: () => void;
+  onInteract: () => boolean | void;
 }
 
 export class InputController {
@@ -56,7 +56,7 @@ export class InputController {
         if (!e.repeat) actions.onCycleTimeOfDay();
         return;
       }
-      if (e.code === 'KeyB') {
+      if (e.code === 'KeyB' || e.code === 'KeyH') {
         if (!e.repeat) this.pendingBell = true;
         return;
       }
@@ -64,8 +64,13 @@ export class InputController {
         if (!e.repeat) actions.onToggleDismount();
         return;
       }
-      if (e.code === 'KeyE' && !e.repeat) {
-        actions.onInteract();
+      if (e.code === 'KeyE') {
+        if (!e.repeat && actions.onInteract() === true) {
+          return;
+        }
+        if (e.repeat && !this.held.has('KeyE')) {
+          return;
+        }
       }
       if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-') {
         if (!e.repeat) actions.onToggleSecretTurbo();
@@ -198,6 +203,11 @@ export class InputController {
 
   setTouchWheelie(val: boolean): void {
     this.touchWheelie = val;
+  }
+
+  clearPending(): void {
+    this.pendingHop = false;
+    this.pendingBell = false;
   }
 
   private bindTouch(id: string, setter: (v: boolean) => void): void {

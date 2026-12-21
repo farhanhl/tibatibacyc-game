@@ -72,6 +72,7 @@ export class DownhillWorld {
   }> = [];
   private readonly dustPool: DustParticle[] = [];
   private dustCursor = 0;
+  private readonly photoCosmeticCooldowns: number[] = [];
 
   private flyingPlane: THREE.Group | null = null;
   private propL: THREE.Object3D | null = null;
@@ -113,7 +114,7 @@ export class DownhillWorld {
   constructor(private readonly track: DownhillTrack) {
     // 1. Sky Dome & Valley Floor
     this.skyMat = createCitySkyMaterial();
-    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(2800, 28, 16), this.skyMat);
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(1400, 28, 16), this.skyMat);
     this.skyDome.frustumCulled = false;
     this.group.add(this.skyDome);
 
@@ -146,9 +147,9 @@ export class DownhillWorld {
 
     // 4. 12 New Mountain Assets + Reused Props (zero-overlap placement)
     this.buildBuildingsAndLandmarks();
+    this.buildWindSocksAndPlanes();
     this.buildForestAndRocks();
     this.buildNightTrailLanterns();
-    this.buildWindSocksAndPlanes();
     this.buildMountainNPCsAndPhotographers();
     this.buildWildlifeAndFallingRocks();
 
@@ -478,31 +479,35 @@ export class DownhillWorld {
     const tapeRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.6 });
     const postMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
 
-    // Wooden Kicker Ramps
+    // Wooden Kicker Ramps (entry & lip sampled directly along terrain slope)
+    const p0 = new THREE.Vector3();
+    const p1 = new THREE.Vector3();
+    const midPt = new THREE.Vector3();
     for (const r of this.track.ramps) {
-      this.track.samplePose(r.s - r.length * 0.5, r.lat, this.tmpSample);
-      const grp = new THREE.Group();
-      grp.position.copy(this.tmpSample.pos);
-      const yaw = Math.atan2(this.tmpSample.tangent.x, this.tmpSample.tangent.z);
-      grp.rotation.y = yaw;
-      const rampSlope = Math.atan2(r.height, r.length);
-      const deckLen = Math.hypot(r.length, r.height);
+      this.track.samplePose(r.s - r.length, r.lat, this.tmpSample, false);
+      this.track.samplePose(r.s, r.lat, this.tmpSampleB, false);
+      p0.copy(this.tmpSample.pos);
+      p1.copy(this.tmpSampleB.pos);
+      p1.y += r.height;
+      const deckLen = Math.max(0.5, p0.distanceTo(p1));
+
       const deck = new THREE.Mesh(
         new THREE.BoxGeometry(r.halfWidth * 2, 0.16, deckLen),
         r.isProLine ? woodMat : darkWoodMat
       );
-      deck.position.set(0, r.height * 0.2, 0);
-      deck.rotation.x = -rampSlope;
-      grp.add(deck);
+      midPt.copy(p0).lerp(p1, 0.5);
+      deck.position.set(midPt.x, midPt.y - 0.06, midPt.z);
+      deck.lookAt(p1.x, p1.y - 0.06, p1.z);
+      this.group.add(deck);
 
       // Lip warning stripe
       const lip = new THREE.Mesh(
         new THREE.BoxGeometry(r.halfWidth * 2, 0.1, 0.3),
         new THREE.MeshBasicMaterial({ color: r.isProLine ? 0xfacc15 : 0xf97316 })
       );
-      lip.position.set(0, r.height * 0.62, r.length * 0.48);
-      grp.add(lip);
-      this.group.add(grp);
+      lip.position.set(p1.x, p1.y - 0.02, p1.z);
+      lip.rotation.y = Math.atan2(this.tmpSampleB.tangent.x, this.tmpSampleB.tangent.z);
+      this.group.add(lip);
     }
 
     // Skinny Wooden Bridges
@@ -868,7 +873,13 @@ export class DownhillWorld {
       const s = (0.04 + (i / 160) * 0.92) * this.track.length;
       const side = i % 2 === 0 ? -1 : 1;
       this.sampleTerrainPos(s, side * (6.0 + rand() * 8.0), this.tmpSample);
-      if (this.tmpSample.pos.y < -1.0 || !this.track.isClearOfTrack(this.tmpSample.pos.x, this.tmpSample.pos.z, 5.2)) continue;
+      if (
+        this.tmpSample.pos.y < -1.0 ||
+        !this.track.isClearOfTrack(this.tmpSample.pos.x, this.tmpSample.pos.z, 5.2) ||
+        !this.isClearOfPlaced(this.tmpSample.pos.x, this.tmpSample.pos.z, 2.5)
+      ) {
+        continue;
+      }
       const target = i % 2 === 0 ? amberRocks : stdRocks;
       target.push({
         x: this.tmpSample.pos.x,
@@ -1197,14 +1208,14 @@ export class DownhillWorld {
     for (const item of samples) {
       this.track.samplePose(item.s, 0, this.tmpSample);
       const edgeLat = item.side * (this.tmpSample.halfWidth + 0.65);
-      this.track.samplePose(item.s, edgeLat, this.tmpSampleB);
-      dummy.position.set(this.tmpSampleB.pos.x, this.tmpSampleB.pos.y + 0.88, this.tmpSampleB.pos.z);
+      this.sampleTerrainPos(item.s, edgeLat, this.tmpSampleB);
+      dummy.position.set(this.tmpSampleB.pos.x, this.tmpSampleB.pos.y + 0.72, this.tmpSampleB.pos.z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       poleInst.setMatrixAt(count, dummy.matrix);
 
-      dummy.position.set(this.tmpSampleB.pos.x, this.tmpSampleB.pos.y + 1.84, this.tmpSampleB.pos.z);
+      dummy.position.set(this.tmpSampleB.pos.x, this.tmpSampleB.pos.y + 1.66, this.tmpSampleB.pos.z);
       dummy.updateMatrix();
       this.lanternBulbsInst.setMatrixAt(count, dummy.matrix);
 
@@ -1339,13 +1350,16 @@ export class DownhillWorld {
       }
     }
 
-    // 5. Animate Photographers flash
-    for (const ph of this.track.photographers) {
-      if (ph.cooldown > 0) ph.cooldown = Math.max(0, ph.cooldown - dt);
-      if (playerAirborne && ph.cooldown <= 0) {
+    // 5. Animate Photographers flash (keep cosmetic cooldown independent of simulation ph.cooldown)
+    for (let i = 0; i < this.track.photographers.length; i++) {
+      const ph = this.track.photographers[i];
+      const prevCosmetic = this.photoCosmeticCooldowns[i] ?? 0;
+      const nextCosmetic = prevCosmetic > 0 ? Math.max(0, prevCosmetic - dt) : 0;
+      this.photoCosmeticCooldowns[i] = nextCosmetic;
+      if (playerAirborne && nextCosmetic <= 0) {
         this.track.samplePose(ph.s, 0, this.tmpSample);
         if ((this.tmpSample.pos.x - viewX) ** 2 + (this.tmpSample.pos.z - viewZ) ** 2 < 900) {
-          ph.cooldown = 3.5;
+          this.photoCosmeticCooldowns[i] = 3.5;
           ph.flashTimer = 0.14;
         }
       }
@@ -1421,6 +1435,7 @@ export class DownhillWorld {
       ph.flashTimer = 0;
       if (ph.flashMesh) ph.flashMesh.visible = false;
     }
+    this.photoCosmeticCooldowns.length = 0;
     for (const p of this.dustPool) {
       p.life = 0;
       p.mesh.visible = false;

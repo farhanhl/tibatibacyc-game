@@ -410,6 +410,9 @@ export const CORE_POLY_ASSET_PATHS: readonly string[] = Array.from(
     POLY_UTILITIES.aeroHelmet,
     POLY_UTILITIES.chillHelmet,
     POLY_UTILITIES.supremeHelmet,
+    POLY_UTILITIES.sodaCup,
+    POLY_UTILITIES.sodaBottle,
+    POLY_UTILITIES.hamburger,
     POLY_CHARACTERS.deliveryMan,
   ])
 );
@@ -436,6 +439,7 @@ export const RACE_POLY_ASSET_PATHS: readonly string[] = Array.from(
     POLY_BUILDINGS.store2,
     POLY_BUILDINGS.streetKiosk,
     ...ALL_POLY_CHARACTER_PATHS,
+    POLY_ANIMALS.cat,
     POLY_TREES.bush,
     POLY_TREES.coconutPalm,
     POLY_TREES.palm,
@@ -530,6 +534,10 @@ export const FREEROAM_POLY_ASSET_PATHS: readonly string[] = Array.from(
 );
 
 export const COURIER_POLY_ASSET_PATHS: readonly string[] = FREEROAM_POLY_ASSET_PATHS;
+
+export const BIKE_TO_WORK_POLY_ASSET_PATHS: readonly string[] = FREEROAM_POLY_ASSET_PATHS;
+
+export const KOPLING_POLY_ASSET_PATHS: readonly string[] = FREEROAM_POLY_ASSET_PATHS;
 
 export const DOWNHILL_POLY_ASSET_PATHS: readonly string[] = Array.from(
   new Set<string>([

@@ -159,6 +159,7 @@ export class CoastalGravelWorld {
     }
     this.skyMat = createCitySkyMaterial();
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(1400, 24, 16), this.skyMat);
+    this.skyDome.frustumCulled = false;
     this.group.add(this.skyDome);
 
     this.oceanMat = new THREE.MeshStandardMaterial({
@@ -400,7 +401,7 @@ export class CoastalGravelWorld {
   }
 
   private buildStartBanner(): void {
-    const s = this.track.sampleAt(10, this.tmpSample);
+    const s = this.track.sampleAt(0, this.tmpSample);
     const yaw = Math.atan2(s.tangent.x, s.tangent.z);
     const archGroup = new THREE.Group();
     archGroup.position.copy(s.pos);
@@ -797,6 +798,14 @@ export class CoastalGravelWorld {
   public reset(): void {
     this.photoFlashTimer = 0;
     if (this.photoFlashMesh) this.photoFlashMesh.visible = false;
+    for (const lg of this.track.driftwoodLogs) {
+      lg.hitCooldown = 0;
+      lg.clearCooldown = 0;
+    }
+    for (const w of this.track.wildlife) {
+      w.hitCooldown = 0;
+      w.dodgeCooldown = 0;
+    }
   }
 
   public update(

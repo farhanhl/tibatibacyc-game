@@ -564,7 +564,7 @@ export class WeatherController {
 
   update(dt: number, camPos: THREE.Vector3): void {
     if (this.mode !== 'gerimis') return;
-    this.rainLines.position.set(camPos.x, 0, camPos.z);
+    this.rainLines.position.set(camPos.x, Math.max(0, camPos.y - 6), camPos.z);
 
     const drop = 24 * dt;
     for (let i = 0; i < this.streakCount; i++) {

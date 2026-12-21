@@ -170,6 +170,7 @@ export class FreeRoamMultiplayer {
   // Client state
   private hostConn: DataConnection | null = null;
   private readonly remotePlayers = new Map<string, RemotePlayerState>();
+  private sessionToken = 0;
 
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
@@ -317,6 +318,7 @@ export class FreeRoamMultiplayer {
     initialState?: LocalPlayerPacket
   ): Promise<{ code: string; isPublic: boolean; fallbackPrivate: boolean }> {
     this.leave();
+    const myToken = this.sessionToken;
     this.localName = playerName.trim() || 'Goweser';
     this.roomName = roomName.trim() || 'Gowes Bekasi';
     if (initialState) this.lastLocalState = initialState;
@@ -362,12 +364,22 @@ export class FreeRoamMultiplayer {
 
     if (isPublic) {
       for (let i = 1; i <= PUBLIC_SLOT_COUNT; i++) {
+        if (myToken !== this.sessionToken) throw new Error('cancelled');
         const peerId = `${PUB_PREFIX}${i}`;
         try {
           claimedPeer = await tryClaimId(peerId);
+          if (myToken !== this.sessionToken) {
+            try {
+              claimedPeer.destroy();
+            } catch {
+              // ignore
+            }
+            throw new Error('cancelled');
+          }
           finalCode = `BEKASI-${i}`;
           break;
         } catch (err) {
+          if (myToken !== this.sessionToken) throw new Error('cancelled');
           const type = (err as { type?: string }).type;
           if (type !== 'unavailable-id') {
             throw err;
@@ -382,12 +394,22 @@ export class FreeRoamMultiplayer {
 
     if (!claimedPeer) {
       for (let attempt = 0; attempt < 5; attempt++) {
+        if (myToken !== this.sessionToken) throw new Error('cancelled');
         const code = generatePrivateCode();
         try {
           claimedPeer = await tryClaimId(`${PRIV_PREFIX}${code}`);
+          if (myToken !== this.sessionToken) {
+            try {
+              claimedPeer.destroy();
+            } catch {
+              // ignore
+            }
+            throw new Error('cancelled');
+          }
           finalCode = code;
           break;
         } catch (err) {
+          if (myToken !== this.sessionToken) throw new Error('cancelled');
           const type = (err as { type?: string }).type;
           if (type !== 'unavailable-id' || attempt === 4) {
             throw err;
@@ -396,8 +418,15 @@ export class FreeRoamMultiplayer {
       }
     }
 
-    if (!claimedPeer) {
-      throw new Error(t('mp_err_peerjs'));
+    if (!claimedPeer || myToken !== this.sessionToken) {
+      if (claimedPeer) {
+        try {
+          claimedPeer.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      throw new Error(myToken !== this.sessionToken ? 'cancelled' : t('mp_err_peerjs'));
     }
 
     this.peer = claimedPeer;
@@ -686,6 +715,7 @@ export class FreeRoamMultiplayer {
     }
 
     this.leave();
+    const myToken = this.sessionToken;
     this.localName = playerName.trim() || 'Goweser';
     this.lastLocalState = initialState;
 
@@ -700,7 +730,15 @@ export class FreeRoamMultiplayer {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
-        this.leave();
+        if (myToken === this.sessionToken) {
+          this.leave();
+        } else {
+          try {
+            peer.destroy();
+          } catch {
+            // ignore
+          }
+        }
         reject(new Error(message));
       };
 
@@ -709,6 +747,7 @@ export class FreeRoamMultiplayer {
       }, 10000);
 
       peer.on('error', (err) => {
+        if (myToken !== this.sessionToken) return;
         if (!settled) {
           if (err.type === 'peer-unavailable') {
             fail(t('mp_err_not_found', { code: cleanCode }));
@@ -719,6 +758,14 @@ export class FreeRoamMultiplayer {
       });
 
       peer.on('open', (id) => {
+        if (myToken !== this.sessionToken) {
+          try {
+            peer.destroy();
+          } catch {
+            // ignore
+          }
+          return;
+        }
         this.selfId = id;
         const conn = peer.connect(targetPeerId, {
           reliable: false,
@@ -727,6 +774,7 @@ export class FreeRoamMultiplayer {
         this.hostConn = conn;
 
         conn.on('open', () => {
+          if (myToken !== this.sessionToken) return;
           try {
             conn.send({
               type: 'hello',
@@ -739,6 +787,7 @@ export class FreeRoamMultiplayer {
         });
 
         conn.on('data', (raw) => {
+          if (myToken !== this.sessionToken) return;
           const msg = raw as WireMessage;
           if (!msg || typeof msg !== 'object') return;
 
@@ -800,6 +849,7 @@ export class FreeRoamMultiplayer {
         });
 
         conn.on('close', () => {
+          if (myToken !== this.sessionToken) return;
           if (!settled) {
             fail(t('mp_err_host_dc'));
           } else if (this.role === 'client') {
@@ -809,6 +859,7 @@ export class FreeRoamMultiplayer {
         });
 
         conn.on('error', () => {
+          if (myToken !== this.sessionToken) return;
           if (!settled) {
             fail(t('mp_err_webrtc'));
           }
@@ -910,6 +961,7 @@ export class FreeRoamMultiplayer {
   }
 
   leave(): void {
+    this.sessionToken++;
     if (this.broadcastTimer !== null) {
       window.clearInterval(this.broadcastTimer);
       this.broadcastTimer = null;

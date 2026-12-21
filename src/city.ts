@@ -489,6 +489,8 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   buildInstancedPolyModel(POLY_TREES.palm, blvdPalms, scene);
   buildInstancedPolyModel(POLY_TREES.coconutPalm, blvdCoconuts, scene);
 
+  buildHalteShelters(scene, track, isClearOfBuildings, placedBuildings);
+
   // 5b. Landscaped Roadside Hedges behind outer sidewalk edge
   const hedgeCount = 160;
   const hedgeGeo = new THREE.BoxGeometry(0.9, 0.85, 8.5);
@@ -523,7 +525,6 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   buildShortcutKampung(scene, track, isClearOfRoad, isClearOfBuildings);
   buildBillboards(scene, track, isClearOfBuildings);
   const trafficLights = buildTrafficLights(scene, track);
-  buildHalteShelters(scene, track, isClearOfBuildings);
   buildRaceBekasiLandmarks(scene);
   const polyActors: Array<{
     group: THREE.Object3D;
@@ -894,7 +895,8 @@ function buildTrafficLights(scene: THREE.Object3D, track: CityTrack): TrafficLig
 function buildHalteShelters(
   scene: THREE.Object3D,
   track: CityTrack,
-  isClearOfShops: (x: number, z: number, extra: number) => boolean
+  isClearOfShops: (x: number, z: number, extra: number) => boolean,
+  placedBuildings: Array<{ x: number; z: number; r: number }>
 ): void {
   const sample: TrackSample = {
     pos: new THREE.Vector3(),
@@ -915,6 +917,7 @@ function buildHalteShelters(
     const hz = sample.pos.z + sample.right.z * (ROAD_HALF_WIDTH + 5.3);
     if (!isClearOfShops(hx, hz, 5.0) || !track.isClearOfShortcuts(hx, hz, 4.5)) return;
 
+    placedBuildings.push({ x: hx, z: hz, r: 6.0 });
     halteTransforms.push({
       x: hx,
       y: -0.35,
@@ -936,7 +939,7 @@ function buildHalteShelters(
     if (!isClearOfShops(bx, bz, 2.5) || !track.isClearOfShortcuts(bx, bz, 3.5)) continue;
     raceBenches.push({
       x: bx,
-      y: 0.28,
+      y: sample.pos.y + 0.30,
       z: bz,
       rotY: Math.atan2(sample.pos.x - bx, sample.pos.z - bz),
       scale: 1.15,

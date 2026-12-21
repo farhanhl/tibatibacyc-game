@@ -477,11 +477,21 @@ canvas.cam-dragging {
   margin-top: 2px;
 }
 
-.hud-top-center {
+.hud-top-center-stack {
   position: absolute;
   top: max(16px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.hud-top-center {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -562,10 +572,8 @@ canvas.cam-dragging {
 }
 
 #toast {
-  position: absolute;
-  top: 90px;
-  left: 50%;
-  transform: translateX(-50%) translateY(-6px);
+  position: relative;
+  transform: translateY(-6px);
   padding: 6px 16px;
   border-radius: 6px;
   background: var(--panel);
@@ -583,7 +591,7 @@ canvas.cam-dragging {
 
 #toast.visible {
   opacity: 1;
-  transform: translateX(-50%) translateY(0);
+  transform: translateY(0);
 }
 
 .hud-dash {
@@ -1563,60 +1571,112 @@ canvas.cam-dragging {
 #roam-compass {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--panel);
+  gap: 10px;
+  margin-top: 4px;
+  padding: 6px 14px 6px 10px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  background: rgba(12, 15, 22, 0.90);
   backdrop-filter: blur(8px);
-  font-family: var(--font-mono);
-  font-size: 0.64rem;
   color: var(--fg);
-  max-width: 170px;
+  max-width: min(320px, 84vw);
 }
 
 #roam-compass[hidden] {
   display: none;
 }
 
+.compass-dial {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid rgba(250, 204, 21, 0.45);
+  flex-shrink: 0;
+}
+
 #compass-arrow {
-  width: 14px;
-  height: 14px;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
   color: #facc15;
+  filter: drop-shadow(0 0 6px currentColor);
   transition: transform 0.08s linear;
 }
 
+.compass-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+#roam-compass.mission {
+  border-color: rgba(251, 146, 60, 0.65);
+}
+#roam-compass.mission .compass-dial {
+  border-color: rgba(251, 146, 60, 0.55);
+}
 #roam-compass.mission #compass-arrow {
   color: #fb923c;
 }
 
+#roam-compass.segment {
+  border-color: rgba(34, 197, 94, 0.65);
+}
+#roam-compass.segment .compass-dial {
+  border-color: rgba(34, 197, 94, 0.55);
+}
 #roam-compass.segment #compass-arrow {
   color: #22c55e;
 }
 
+#roam-compass.bike {
+  border-color: rgba(56, 189, 248, 0.65);
+}
+#roam-compass.bike .compass-dial {
+  border-color: rgba(56, 189, 248, 0.55);
+}
 #roam-compass.bike #compass-arrow {
   color: #38bdf8;
 }
 
+#roam-compass.club_race {
+  border-color: rgba(249, 115, 22, 0.65);
+}
+#roam-compass.club_race .compass-dial {
+  border-color: rgba(249, 115, 22, 0.55);
+}
+#roam-compass.club_race #compass-arrow {
+  color: #f97316;
+}
+
 #compass-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--fg-dim);
+  color: #e2e8f0;
+  max-width: 210px;
 }
 
 #compass-dist {
-  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: #fde047;
   font-weight: 700;
+  letter-spacing: 0.06em;
   flex-shrink: 0;
 }
 
 #roam-challenge-banner {
-  position: absolute;
-  top: 76px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2463,6 +2523,33 @@ canvas.cam-dragging {
   display: none;
 }
 
+#courier-hud-bar.is-patrol-alert {
+  border-color: rgba(239, 68, 68, 0.85);
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.35);
+}
+
+.kopling-notice {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  color: #fde68a;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+
+.kopling-notice.is-owner {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #bbf7d0;
+}
+
+.kopling-notice[hidden] {
+  display: none;
+}
+
 .courier-order-row {
   display: flex;
   align-items: center;
@@ -2823,9 +2910,18 @@ canvas.cam-dragging {
   #lap-label {
     font-size: 0.58rem;
   }
-  .hud-top-center {
+  .hud-top-center-stack {
     top: max(8px, env(safe-area-inset-top));
+    gap: 4px;
+  }
+  .hud-top-center {
     padding: 4px 10px;
+    gap: 3px;
+  }
+  #courier-hud-bar {
+    min-width: 0;
+    max-width: min(215px, 46vw);
+    padding: 4px 7px;
     gap: 3px;
   }
   #pos-rank {
@@ -2882,13 +2978,26 @@ canvas.cam-dragging {
     height: 15px;
   }
   #roam-compass {
-    max-width: 136px;
-    font-size: 0.56rem;
-    padding: 3px 7px;
-    gap: 4px;
+    max-width: min(250px, 72vw);
+    padding: 4px 10px 4px 7px;
+    gap: 8px;
+  }
+  .compass-dial {
+    width: 28px;
+    height: 28px;
+  }
+  #compass-arrow {
+    width: 20px;
+    height: 20px;
+  }
+  #compass-label {
+    font-size: 0.62rem;
+    max-width: 155px;
+  }
+  #compass-dist {
+    font-size: 0.86rem;
   }
   #roam-challenge-banner {
-    top: calc(max(8px, env(safe-area-inset-top)) + 44px);
     padding: 4px 10px;
     gap: 6px;
     font-size: 0.62rem;
@@ -2900,7 +3009,6 @@ canvas.cam-dragging {
     font-size: 0.56rem;
   }
   #toast {
-    top: calc(max(8px, env(safe-area-inset-top)) + 74px);
     max-width: 80vw;
     white-space: normal;
     text-align: center;
@@ -2987,8 +3095,8 @@ canvas.cam-dragging {
     display: none;
   }
   #roam-prompt {
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 18px);
-    max-width: 40vw;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 106px);
+    max-width: min(270px, 60vw);
     white-space: normal;
     text-align: center;
     padding: 4px 9px;

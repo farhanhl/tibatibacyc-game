@@ -91,11 +91,11 @@ interface RivalScooter {
 const DROPOFF_POOL: readonly DropoffSpec[] = [
   { key: 'courier_dropoff_apt', x: 14, z: -185 },
   { key: 'courier_dropoff_office', x: 46, z: -268 },
-  { key: 'courier_dropoff_market', x: 120, z: -134 },
+  { key: 'courier_dropoff_market', x: 130, z: -140 },
   { key: 'courier_dropoff_hospital', x: -16, z: 95 },
   { key: 'courier_dropoff_factory', x: 268, z: -185 },
   { key: 'courier_dropoff_alun', x: -135, z: 120 },
-  { key: 'courier_dropoff_galaxy', x: 256, z: 118 },
+  { key: 'courier_dropoff_galaxy', x: 263, z: 118 },
   { key: 'courier_dropoff_kalimalang', x: -18, z: 252 },
   { key: 'courier_dropoff_stadium', x: -134, z: -30 },
   { key: 'courier_dropoff_summarecon', x: -42, z: -245 },
@@ -293,8 +293,8 @@ export class CourierRushController {
       speed: number;
     }> = [
       { axis: 'x', fixedCoord: -4.2, minPos: -250, maxPos: 280, dir: 1, speed: 12.8 },
-      { axis: 'z', fixedCoord: 4.2, minPos: -240, maxPos: 250, dir: -1, speed: 13.5 },
-      { axis: 'z', fixedCoord: 276, minPos: -220, maxPos: 240, dir: 1, speed: 12.2 },
+      { axis: 'z', fixedCoord: -4.2, minPos: -240, maxPos: 250, dir: -1, speed: 13.5 },
+      { axis: 'z', fixedCoord: 284.2, minPos: -220, maxPos: 240, dir: 1, speed: 12.2 },
     ];
 
     const markerGeo = new THREE.OctahedronGeometry(0.32, 0);
@@ -479,19 +479,22 @@ export class CourierRushController {
 
   public onTrafficBump(bikeType: BikeType, callbacks: CourierCallbacks): void {
     if (!this.activeOrder) return;
-    const dmg = bikeType === 'mtb' ? 0.12 : bikeType === 'commuter' ? 0.15 : 0.24;
+    const dmg =
+      bikeType === 'mtb' ? 0.12 : bikeType === 'kopling' ? 0.14 : bikeType === 'commuter' ? 0.15 : 0.24;
     this.applyConditionDamage(dmg, callbacks);
   }
 
   public onSpeedBumpHit(bikeType: BikeType, callbacks: CourierCallbacks): void {
     if (!this.activeOrder) return;
-    const dmg = bikeType === 'mtb' ? 0.06 : bikeType === 'commuter' ? 0.07 : 0.12;
+    const dmg =
+      bikeType === 'mtb' || bikeType === 'kopling' ? 0.06 : bikeType === 'commuter' ? 0.07 : 0.12;
     this.applyConditionDamage(dmg, callbacks);
   }
 
   public onCatHit(bikeType: BikeType, callbacks: CourierCallbacks): void {
     if (!this.activeOrder) return;
-    const dmg = bikeType === 'mtb' ? 0.05 : bikeType === 'commuter' ? 0.06 : 0.10;
+    const dmg =
+      bikeType === 'mtb' || bikeType === 'kopling' ? 0.05 : bikeType === 'commuter' ? 0.06 : 0.10;
     this.applyConditionDamage(dmg, callbacks);
   }
 
@@ -553,7 +556,10 @@ export class CourierRushController {
     const cSlot = CONSTRUCTION_SLOTS[this.constructionSlotIdx];
     if (!onFlyover && this.constructionCooldown <= 0 && Math.hypot(px - cSlot.x, pz - cSlot.z) < 2.6) {
       this.constructionCooldown = 1.8;
-      this.applyConditionDamage(bikeType === 'mtb' ? 0.08 : bikeType === 'commuter' ? 0.10 : 0.16, callbacks);
+      this.applyConditionDamage(
+        bikeType === 'mtb' ? 0.08 : bikeType === 'kopling' ? 0.09 : bikeType === 'commuter' ? 0.10 : 0.16,
+        callbacks
+      );
       callbacks.onConeHit();
     }
 
@@ -564,9 +570,11 @@ export class CourierRushController {
       if (r.pos > r.maxPos) {
         r.pos = r.maxPos;
         r.dir = -1;
+        r.fixedCoord = r.axis === 'x' ? 4.2 : Math.abs(r.fixedCoord) < 20 ? -4.2 : 275.8;
       } else if (r.pos < r.minPos) {
         r.pos = r.minPos;
         r.dir = 1;
+        r.fixedCoord = r.axis === 'x' ? -4.2 : Math.abs(r.fixedCoord) < 20 ? 4.2 : 284.2;
       }
       r.x = r.axis === 'x' ? r.pos : r.fixedCoord;
       r.z = r.axis === 'z' ? r.pos : r.fixedCoord;
@@ -743,5 +751,6 @@ export class CourierRushController {
 
   public dispose(): void {
     this.disposed = true;
+    this.group.removeFromParent();
   }
 }
