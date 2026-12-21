@@ -1572,17 +1572,17 @@ function main(): void {
           ensureGarageWorld();
         }
 
-        await new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-        );
+        onReady();
         try {
           renderer.compile(scene, camera);
         } catch {
           // ignore compile errors on older drivers
         }
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
         hud.setLoadingProgress(100, t(cfg.readyKey));
         hud.hideLoading();
-        onReady();
       } catch (err) {
         console.error(`[mode-switch] Failed loading ${target}:`, err);
         hud.hideLoading();
