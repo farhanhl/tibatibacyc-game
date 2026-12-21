@@ -5,12 +5,12 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
-import { AnomalyCyclist, AnomalyPeloton, LongAnomalyBike, TallAnomalyBike } from './anomaly';
-import { ProceduralAudio } from './audio';
-import { loadBikeTemplates } from './bikeModels';
-import { buildCity } from './city';
-import { CyclistMesh, WalkingRiderMesh } from './cyclist';
-import { StreetEvents } from './events';
+import { AnomalyCyclist, AnomalyPeloton, LongAnomalyBike, TallAnomalyBike } from './systems/anomaly';
+import { ProceduralAudio } from './audio/audio';
+import { loadBikeTemplates } from './assets/bikeModels';
+import { buildCity } from './modes/race/city';
+import { CyclistMesh, WalkingRiderMesh } from './entities/cyclist';
+import { StreetEvents } from './systems/events';
 import {
   BoatKind,
   ClubRaceKind,
@@ -19,19 +19,19 @@ import {
   FreeRoamWorld,
   getForestRiverX,
   isInForest,
-} from './freeroam';
-import { BikeToWorkCallbacks, BikeToWorkController } from './bikeToWorkSim';
+} from './modes/freeroam/freeroam';
+import { BikeToWorkCallbacks, BikeToWorkController } from './modes/career/bikeToWorkSim';
 import {
   CoastalCallbacks,
   CoastalGravelSimulation,
   createCoastalRacers,
-} from './coastalGravelSim';
-import { CoastalGravelTrack } from './coastalGravelTrack';
-import { CoastalGravelWorld } from './coastalGravelWorld';
-import { CourierCallbacks, CourierRushController } from './courierSim';
-import { GhostRecorder, GhostReplayer } from './ghost';
-import { GarageWorld } from './garageWorld';
-import { KoplingCallbacks, KoplingController } from './koplingSim';
+} from './modes/coastal/coastalGravelSim';
+import { CoastalGravelTrack } from './modes/coastal/coastalGravelTrack';
+import { CoastalGravelWorld } from './modes/coastal/coastalGravelWorld';
+import { CourierCallbacks, CourierRushController } from './modes/career/courierSim';
+import { GhostRecorder, GhostReplayer } from './core/ghost';
+import { GarageWorld } from './modes/garage/garageWorld';
+import { KoplingCallbacks, KoplingController } from './modes/career/koplingSim';
 import {
   applyDomTranslations,
   getLang,
@@ -50,24 +50,24 @@ import {
   onLangChange,
   setLang,
   t,
-} from './i18n';
-import { HudController } from './hud';
-import { initIcons } from './icons';
-import { WeatherController } from './indonesia';
-import { InputController } from './input';
+} from './core/i18n';
+import { HudController } from './ui/hud';
+import { initIcons } from './core/icons';
+import { WeatherController } from './modes/race/indonesia';
+import { InputController } from './core/input';
 import {
   FreeRoamMultiplayer,
   LocalPlayerPacket,
   PublicRoomInfo,
   RemotePlayerState,
-} from './multiplayer';
+} from './modes/freeroam/multiplayer';
 import {
   createDownhillRacers,
   DownhillCallbacks,
   DownhillSimulation,
-} from './downhillSim';
-import { DownhillTrack } from './downhillTrack';
-import { DownhillWorld } from './downhillWorld';
+} from './modes/downhill/downhillSim';
+import { DownhillTrack } from './modes/downhill/downhillTrack';
+import { DownhillWorld } from './modes/downhill/downhillWorld';
 import {
   BIKE_TO_WORK_POLY_ASSET_PATHS,
   BOOT_POLY_ASSET_PATHS,
@@ -82,10 +82,10 @@ import {
   preloadPolyAssets,
   RACE_POLY_ASSET_PATHS,
   setPolyNightMode,
-} from './polyMollyAssets';
-import { createInitialRacers, RaceCallbacks, RaceSimulation } from './race';
-import { CityTrack } from './track';
-import { CityLife } from './traffic';
+} from './assets/polyMollyAssets';
+import { createInitialRacers, RaceCallbacks, RaceSimulation } from './modes/race/race';
+import { CityTrack } from './modes/race/track';
+import { CityLife } from './systems/traffic';
 import {
   addGowesCoins,
   BIKE_SHOP_CATALOG,
@@ -121,7 +121,7 @@ import {
   unlockOrSelectHelmet,
   unlockOrSelectHelmetColor,
   unlockOrSelectLivery,
-} from './progression';
+} from './core/progression';
 import {
   BikeLiveryId,
   BikeType,
@@ -139,8 +139,8 @@ import {
   SaveData,
   TimeOfDay,
   TrackSample,
-} from './types';
-import { setVehicleNightMode } from './vehicles';
+} from './core/types';
+import { setVehicleNightMode } from './entities/vehicles';
 
 const SAVE_KEY = 'tibatiba_cyc_save_v1';
 const QUALITY_SAVE_KEY = 'tibatiba_quality_v1';
@@ -3685,7 +3685,8 @@ function main(): void {
   });
 
   document.querySelectorAll<HTMLButtonElement>('#main-menu-home .menu-btn').forEach((btn) => {
-    btn.addEventListener('pointerenter', () => {
+    btn.addEventListener('pointerenter', (e) => {
+      if (e.pointerType !== 'mouse') return;
       audio.playMenuHover();
     });
   });
