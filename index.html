@@ -98,8 +98,8 @@
           <input id="auth-email-input" type="email" autocomplete="email" />
         </label>
         <label id="auth-username-wrap" class="auth-field">
-          <span data-i18n="auth_username">Username</span>
-          <input id="auth-username-input" type="text" autocomplete="username" maxlength="16" required />
+          <span id="auth-username-label" data-i18n="auth_identifier">Email atau Username</span>
+          <input id="auth-username-input" type="text" autocomplete="username" maxlength="120" required />
           <small id="auth-username-hint" class="auth-hint" data-i18n="auth_username_hint" hidden>3 sampai 16 karakter:
             huruf, angka, garis bawah (_).</small>
         </label>
@@ -112,6 +112,7 @@
             </button>
           </div>
         </label>
+        <button id="auth-forgot-btn" type="button" class="auth-link-btn auth-forgot-btn" data-i18n="auth_forgot_link">Lupa password?</button>
         <label id="auth-confirm-wrap" class="auth-field" hidden>
           <span data-i18n="auth_confirm_password">Konfirmasi Password</span>
           <div class="pw-wrap">

@@ -19,7 +19,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { defaultSystemConfig, defaultUserStats } from '../core/auth';
-import { db } from '../core/firebase';
+import { auth, db } from '../core/firebase';
 import { defaultProgression, sanitizeProgression } from '../core/progression';
 import {
   AdminAuditAction,
@@ -477,5 +477,27 @@ export async function fetchAuditLogs(actionFilter: string): Promise<AdminAuditLo
     const snap = await getDocs(query(collection(db, 'admin_audit_logs'), orderBy('createdAt', 'desc'), limit(60)));
     const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as AdminAuditLogDoc) }));
     return actionFilter === 'all' ? rows : rows.filter((r) => r.action === actionFilter);
+  }
+}
+
+export async function adminResetUserPassword(
+  targetUid: string,
+  newPassword: string,
+  reason: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sesi admin tidak aktif.');
+  const token = await user.getIdToken();
+  const res = await fetch('/api/admin/reset-password', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ targetUid, newPassword, reason }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Gagal mereset password.');
   }
 }

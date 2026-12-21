@@ -3569,6 +3569,11 @@ canvas.cam-dragging {
   color: #ffffff;
 }
 
+.auth-forgot-btn {
+  align-self: flex-end;
+  margin-top: -6px;
+}
+
 .auth-google-wrap {
   display: flex;
   flex-direction: column;

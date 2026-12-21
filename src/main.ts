@@ -44,6 +44,7 @@ import {
   logoutUser,
   registerWithUsername,
   sendPasswordlessEmailLink,
+  sendPasswordReset,
   signInWithGoogle,
   subscribeAuthState,
 } from './core/auth';
@@ -1074,10 +1075,12 @@ function main(): void {
   const authEmailWrap = document.getElementById('auth-email-wrap');
   const authEmailInput = document.getElementById('auth-email-input') as HTMLInputElement | null;
   const authUsernameWrap = document.getElementById('auth-username-wrap');
+  const authUsernameLabelEl = document.getElementById('auth-username-label');
   const authUsernameInput = document.getElementById('auth-username-input') as HTMLInputElement | null;
   const authUsernameHint = document.getElementById('auth-username-hint');
   const authPasswordWrap = document.getElementById('auth-password-wrap');
   const authPasswordInput = document.getElementById('auth-password-input') as HTMLInputElement | null;
+  const authForgotBtn = document.getElementById('auth-forgot-btn');
   const authConfirmWrap = document.getElementById('auth-confirm-wrap');
   const authConfirmInput = document.getElementById('auth-confirm-input') as HTMLInputElement | null;
   const authInfoEl = document.getElementById('auth-info');
@@ -1096,7 +1099,7 @@ function main(): void {
   const menuAnnTextEl = document.getElementById('menu-announcement-text');
   const maintenanceMsgEl = document.getElementById('maintenance-msg');
 
-  let authMode: 'login' | 'register' | 'email_link' | 'email_confirm' | 'setup_username' = 'login';
+  let authMode: 'login' | 'register' | 'email_link' | 'email_confirm' | 'setup_username' | 'forgot_password' = 'login';
   let pendingExternalAuthMethod: 'email_link' | 'google' = 'email_link';
   let authBusy = false;
   let assetsBootReady = false;
@@ -1124,6 +1127,7 @@ function main(): void {
         old_pw_wrong: 'auth_err_old_pw_wrong',
         reg_closed: 'auth_err_reg_closed',
         email_invalid: 'auth_err_email_invalid',
+        email_taken: 'auth_err_email_taken',
         email_link_invalid: 'auth_err_email_link_invalid',
         email_needed: 'auth_link_confirm_email',
         google_cancelled: 'auth_err_google_cancelled',
@@ -1160,7 +1164,7 @@ function main(): void {
   };
 
   const setAuthMode = (
-    mode: 'login' | 'register' | 'email_link' | 'email_confirm' | 'setup_username'
+    mode: 'login' | 'register' | 'email_link' | 'email_confirm' | 'setup_username' | 'forgot_password'
   ): void => {
     authMode = mode;
     setAuthError(null);
@@ -1168,34 +1172,56 @@ function main(): void {
 
     const isTabMode = mode === 'login' || mode === 'register' || mode === 'email_link';
     if (authTabsEl) authTabsEl.hidden = mode === 'email_confirm';
-    authTabLoginBtn?.classList.toggle('active', mode === 'login');
+    authTabLoginBtn?.classList.toggle('active', mode === 'login' || mode === 'forgot_password');
     authTabRegisterBtn?.classList.toggle('active', mode === 'register' || mode === 'setup_username');
     authTabEmailBtn?.classList.toggle('active', mode === 'email_link');
-    authTabLoginBtn?.setAttribute('aria-selected', String(mode === 'login'));
+    authTabLoginBtn?.setAttribute('aria-selected', String(mode === 'login' || mode === 'forgot_password'));
     authTabRegisterBtn?.setAttribute('aria-selected', String(mode === 'register' || mode === 'setup_username'));
     authTabEmailBtn?.setAttribute('aria-selected', String(mode === 'email_link'));
 
-    const showEmail = mode === 'email_link' || mode === 'email_confirm';
+    const showEmail =
+      mode === 'register' || mode === 'email_link' || mode === 'email_confirm' || mode === 'forgot_password';
     const showUsername = mode === 'login' || mode === 'register' || mode === 'setup_username';
     const showPassword = mode === 'login' || mode === 'register';
     const showConfirm = mode === 'register';
 
     if (authEmailWrap) authEmailWrap.hidden = !showEmail;
     if (authUsernameWrap) authUsernameWrap.hidden = !showUsername;
+    if (authUsernameLabelEl) {
+      const uKey = mode === 'login' ? 'auth_identifier' : 'auth_username';
+      authUsernameLabelEl.setAttribute('data-i18n', uKey);
+      authUsernameLabelEl.textContent = t(uKey);
+    }
+    if (authUsernameInput) {
+      authUsernameInput.maxLength = mode === 'login' ? 120 : 16;
+    }
     if (authUsernameHint) authUsernameHint.hidden = mode !== 'register' && mode !== 'setup_username';
     if (authPasswordWrap) authPasswordWrap.hidden = !showPassword;
+    if (authForgotBtn) authForgotBtn.hidden = mode !== 'login';
     if (authConfirmWrap) authConfirmWrap.hidden = !showConfirm;
-    if (authSetupBannerEl) authSetupBannerEl.hidden = mode !== 'email_confirm' && mode !== 'setup_username';
-    if (authCancelSetupBtn) authCancelSetupBtn.hidden = mode !== 'email_confirm' && mode !== 'setup_username';
+    if (authSetupBannerEl) {
+      authSetupBannerEl.hidden =
+        mode !== 'email_confirm' && mode !== 'setup_username' && mode !== 'forgot_password';
+    }
+    if (authCancelSetupBtn) {
+      const showBackBtn =
+        mode === 'email_confirm' || mode === 'setup_username' || mode === 'forgot_password';
+      authCancelSetupBtn.hidden = !showBackBtn;
+      const backKey = mode === 'forgot_password' ? 'auth_back_to_login' : 'auth_cancel_setup';
+      authCancelSetupBtn.setAttribute('data-i18n', backKey);
+      authCancelSetupBtn.textContent = t(backKey);
+    }
     if (authGoogleWrapEl) authGoogleWrapEl.hidden = !isTabMode;
 
     if (authSetupTextEl) {
       const setupKey =
         mode === 'email_confirm'
           ? 'auth_link_confirm_email'
-          : pendingExternalAuthMethod === 'google'
-            ? 'auth_google_not_found_register'
-            : 'auth_setup_username_title';
+          : mode === 'forgot_password'
+            ? 'auth_forgot_title'
+            : pendingExternalAuthMethod === 'google'
+              ? 'auth_google_not_found_register'
+              : 'auth_setup_username_title';
       authSetupTextEl.setAttribute('data-i18n', setupKey);
       authSetupTextEl.textContent = t(setupKey);
     }
@@ -1210,6 +1236,7 @@ function main(): void {
         email_link: 'auth_btn_send_link',
         email_confirm: 'auth_btn_confirm_email',
         setup_username: 'auth_btn_save_username',
+        forgot_password: 'auth_btn_send_reset',
       };
       const k = keyMap[mode];
       authSubmitLabelEl.setAttribute('data-i18n', k);
@@ -1434,8 +1461,11 @@ function main(): void {
   authTabLoginBtn?.addEventListener('click', () => switchAuthTab('login'));
   authTabRegisterBtn?.addEventListener('click', () => switchAuthTab('register'));
   authTabEmailBtn?.addEventListener('click', () => switchAuthTab('email_link'));
+  authForgotBtn?.addEventListener('click', () => setAuthMode('forgot_password'));
   authCancelSetupBtn?.addEventListener('click', () => {
-    void logoutUser().catch(() => {});
+    if (authMode !== 'forgot_password') {
+      void logoutUser().catch(() => {});
+    }
     setAuthMode('login');
   });
   authLangBtn?.addEventListener('click', () => {
@@ -1457,6 +1487,9 @@ function main(): void {
       if (authMode === 'email_link') {
         await sendPasswordlessEmailLink(emailVal, getLang());
         setAuthInfo(t('auth_link_sent', { email: emailVal.trim() }));
+      } else if (authMode === 'forgot_password') {
+        await sendPasswordReset(emailVal);
+        setAuthInfo(t('auth_reset_sent'));
       } else if (authMode === 'email_confirm') {
         const res = await completePasswordlessEmailLinkSignIn(emailVal, getLang());
         if (res.status === 'signed_in') {
@@ -1472,7 +1505,7 @@ function main(): void {
         const res = await completeExternalProfileSetup(uname, pendingExternalAuthMethod, getLang());
         enterAuthenticatedSession(res.account, res.migrated);
       } else if (authMode === 'register') {
-        const res = await registerWithUsername(uname, pw, cpw, getLang());
+        const res = await registerWithUsername(emailVal, uname, pw, cpw, getLang());
         enterAuthenticatedSession(res.account, res.migrated);
       } else {
         const account = await loginWithUsername(uname, pw, { lang: getLang() });

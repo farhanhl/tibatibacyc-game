@@ -7,6 +7,7 @@ import {
   isSignInWithEmailLink,
   onAuthStateChanged,
   reauthenticateWithCredential,
+  sendPasswordResetEmail,
   sendSignInLinkToEmail,
   signInWithEmailAndPassword,
   signInWithEmailLink,
@@ -71,6 +72,7 @@ export type AuthFlowErrorCode =
   | 'not_admin'
   | 'old_pw_wrong'
   | 'email_invalid'
+  | 'email_taken'
   | 'email_link_invalid'
   | 'email_needed'
   | 'google_cancelled'
@@ -264,7 +266,7 @@ function mapFirebaseError(err: unknown): AuthFlowError {
   if (err instanceof AuthFlowError) return err;
   console.error('[auth]', err);
   const code = (err as { code?: string } | null)?.code ?? '';
-  if (code === 'auth/email-already-in-use') return new AuthFlowError('username_taken');
+  if (code === 'auth/email-already-in-use') return new AuthFlowError('email_taken');
   if (
     code === 'auth/invalid-credential' ||
     code === 'auth/wrong-password' ||
@@ -293,11 +295,16 @@ function mapFirebaseError(err: unknown): AuthFlowError {
 }
 
 export async function registerWithUsername(
+  emailRaw: string,
   usernameRaw: string,
   password: string,
   confirmPassword: string,
   preferredLang: Language
 ): Promise<{ account: UserAccountDoc; migrated: boolean }> {
+  const email = emailRaw.trim();
+  if (!SIMPLE_EMAIL_REGEX.test(email)) {
+    throw new AuthFlowError('email_invalid');
+  }
   const { username, usernameLower } = validateUsername(usernameRaw);
   if (password.length < 6) throw new AuthFlowError('pw_short');
   if (password !== confirmPassword) throw new AuthFlowError('pw_mismatch');
@@ -317,10 +324,9 @@ export async function registerWithUsername(
     throw new AuthFlowError('username_taken');
   }
 
-  const internalEmail = usernameToInternalEmail(usernameLower);
   let credUser: User;
   try {
-    const cred = await createUserWithEmailAndPassword(auth, internalEmail, password);
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
     credUser = cred.user;
   } catch (err) {
     throw mapFirebaseError(err);
@@ -334,6 +340,7 @@ export async function registerWithUsername(
     uid: credUser.uid,
     username,
     usernameLower,
+    email,
     role: 'player',
     status: 'active',
     authMethod: 'password',
@@ -365,6 +372,7 @@ export async function registerWithUsername(
       tx.set(usernameRef, {
         uid: credUser.uid,
         username,
+        loginEmail: email,
         createdAt: serverTimestamp(),
       });
       tx.set(userRef, accountPayload);
@@ -401,22 +409,34 @@ export async function registerWithUsername(
 }
 
 export async function loginWithUsername(
-  usernameRaw: string,
+  identifierRaw: string,
   password: string,
   options?: { requireSuperAdmin?: boolean; lang?: Language }
 ): Promise<UserAccountDoc> {
-  const usernameLower = normalizeUsername(usernameRaw);
-  if (!USERNAME_REGEX.test(usernameLower)) {
-    throw new AuthFlowError('username_format');
-  }
+  const trimmed = identifierRaw.trim();
   if (password.length < 6) {
     throw new AuthFlowError('wrong_creds');
   }
 
-  const internalEmail = usernameToInternalEmail(usernameLower);
+  let loginEmail: string;
+  if (trimmed.includes('@')) {
+    if (!SIMPLE_EMAIL_REGEX.test(trimmed)) {
+      throw new AuthFlowError('email_invalid');
+    }
+    loginEmail = trimmed;
+  } else {
+    const usernameLower = normalizeUsername(trimmed);
+    if (!USERNAME_REGEX.test(usernameLower)) {
+      throw new AuthFlowError('username_format');
+    }
+    const lockSnap = await getDoc(doc(db, 'usernames', usernameLower));
+    const lockData = lockSnap.exists() ? (lockSnap.data() as { loginEmail?: string }) : null;
+    loginEmail = lockData?.loginEmail || usernameToInternalEmail(usernameLower);
+  }
+
   let credUser: User;
   try {
-    const cred = await signInWithEmailAndPassword(auth, internalEmail, password);
+    const cred = await signInWithEmailAndPassword(auth, loginEmail, password);
     credUser = cred.user;
   } catch (err) {
     throw mapFirebaseError(err);
@@ -454,6 +474,20 @@ export async function loginWithUsername(
   }).catch(() => {});
 
   return account;
+}
+
+export async function sendPasswordReset(emailRaw: string): Promise<void> {
+  const email = emailRaw.trim();
+  if (!SIMPLE_EMAIL_REGEX.test(email)) {
+    throw new AuthFlowError('email_invalid');
+  }
+  try {
+    await sendPasswordResetEmail(auth, email);
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code ?? '';
+    if (code === 'auth/user-not-found') return;
+    throw mapFirebaseError(err);
+  }
 }
 
 export async function changeUserPassword(

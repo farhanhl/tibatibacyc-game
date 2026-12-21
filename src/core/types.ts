@@ -267,6 +267,7 @@ export interface UserAccountDoc {
   uid: string;
   username: string;
   usernameLower: string;
+  email?: string | null;
   role: UserRole;
   status: AccountStatus;
   authMethod?: 'password' | 'email_link' | 'google';
@@ -349,6 +350,7 @@ export type AdminAuditAction =
   | 'unban_user'
   | 'reset_progression'
   | 'reset_stats'
+  | 'reset_password'
   | 'change_role'
   | 'delete_leaderboard_entry'
   | 'delete_match_log'

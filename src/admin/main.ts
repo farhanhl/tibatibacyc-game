@@ -22,6 +22,7 @@ import {
   adminDeleteMatchLog,
   adminResetProgression,
   adminResetStats,
+  adminResetUserPassword as adminResetPassword,
   adminSetBanStatus,
   adminUpdateSystemConfig,
   adminUpdateUnlocks,
@@ -299,6 +300,7 @@ async function openUserDrawer(uid: string): Promise<void> {
     <div class="drawer-section">
       <h4>Ringkasan Akun &amp; Statistik</h4>
       <div>Status: <span class="badge ${account.status === 'banned' ? 'badge-banned' : 'badge-active'}">${esc(account.status)}</span> · Role: <strong>${esc(account.role)}</strong></div>
+      ${account.email ? `<div>Email: <strong>${esc(account.email)}</strong></div>` : ''}
       ${account.banReason ? `<div class="alert-error">Alasan Ban: ${esc(account.banReason)}</div>` : ''}
       <div>Total Match: <strong>${account.totalMatches}</strong> · Jarak: <strong>${account.stats?.totalDistanceKm ?? 0} km</strong> · Best Race: <strong>${account.stats?.bestTime ?? '-'}s</strong></div>
       <div>Total Waktu Main: <strong>${Math.round((account.totalPlaySeconds ?? 0) / 60)} menit</strong> · Flag Mencurigakan: <strong>${account.suspiciousFlagsCount ?? 0}</strong></div>
@@ -343,6 +345,25 @@ async function openUserDrawer(uid: string): Promise<void> {
         <button type="button" id="drawer-reset-stats-btn" class="btn-danger-outline btn-sm">Reset Rekor</button>
       </div>
     </div>
+
+    ${
+      account.uid !== currentActor.uid
+        ? `<div class="drawer-section">
+      <h4>Reset Password User</h4>
+      <form id="drawer-reset-pw-form" class="inline-form">
+        <label class="inline-label">
+          <span>Password Baru (min 6 karakter)</span>
+          <input id="drawer-reset-pw-val" type="password" minlength="6" required />
+        </label>
+        <label class="inline-label">
+          <span>Alasan</span>
+          <input id="drawer-reset-pw-reason" type="text" required />
+        </label>
+        <button type="submit" class="btn-danger-outline btn-sm">Reset Password</button>
+      </form>
+    </div>`
+        : ''
+    }
 
     <div class="drawer-section">
       <h4>20 Match Terakhir</h4>
@@ -447,6 +468,23 @@ async function openUserDrawer(uid: string): Promise<void> {
     await adminResetStats(currentActor, account, reason);
     showToast('Rekor di-reset.');
     void openUserDrawer(account.uid);
+  });
+
+  document.getElementById('drawer-reset-pw-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pw = (document.getElementById('drawer-reset-pw-val') as HTMLInputElement).value;
+    const reason = (document.getElementById('drawer-reset-pw-reason') as HTMLInputElement).value.trim();
+    if (pw.length < 6 || reason.length < 3) {
+      showToast('Password minimal 6 karakter dan alasan minimal 3 karakter.');
+      return;
+    }
+    try {
+      await adminResetPassword(account.uid, pw, reason);
+      showToast(`Password @${account.username} berhasil direset.`);
+      void openUserDrawer(account.uid);
+    } catch (err) {
+      showToast((err as Error).message);
+    }
   });
 }
 
