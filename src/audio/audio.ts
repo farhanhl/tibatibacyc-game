@@ -1,3 +1,4 @@
+import { fetchCachedArrayBuffer } from '../assets/assetCache';
 import { BellStyleId, WeatherMode } from '../core/types';
 
 export const KUNTILANAK_AUDIO_URL = './assets/sound/kuntilanak.mp3';
@@ -11,6 +12,7 @@ export const BGM_COURIER_AUDIO_URL = './assets/sound/bgm-courir-rush.mp3';
 export const BGM_COASTAL_GRAVEL_AUDIO_URL = './assets/sound/bgm-coastal-gravel.mp3';
 export const CLICK_AUDIO_URL = './assets/sound/click.mp3';
 export const HOVER_AUDIO_URL = './assets/sound/hover.mp3';
+export const TYPING_AUDIO_URL = './assets/sound/typing.mp3';
 export const COUNTDOWN_AUDIO_URL = './assets/sound/countdown.mp3';
 export const FINISH_AUDIO_URL = './assets/sound/finish.mp3';
 export const ALLIGATOR_AUDIO_URL = './assets/sound/alligator.mp3';
@@ -121,6 +123,25 @@ const BGM_VOLUMES: Record<Exclude<BgmTrack, 'none'>, number> = {
   coastal_gravel: 0.36,
 };
 
+export const ALL_CACHED_AUDIO_URLS: readonly string[] = Array.from(
+  new Set<string>([
+    './assets/oeoeoeoe.ogg',
+    KUNTILANAK_AUDIO_URL,
+    CAMERA_AUDIO_URL,
+    CLICK_AUDIO_URL,
+    HOVER_AUDIO_URL,
+    TYPING_AUDIO_URL,
+    COUNTDOWN_AUDIO_URL,
+    FINISH_AUDIO_URL,
+    BICYCLE_BELL_AUDIO_URL,
+    BOAT_ENGINE_AUDIO_URL,
+    OCEAN_WAVES_AUDIO_URL,
+    ...Object.values(ANIMAL_URLS),
+    ...Object.values(SFX_URLS),
+    ...Object.values(BGM_URLS),
+  ])
+);
+
 export class ProceduralAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -141,6 +162,10 @@ export class ProceduralAudio {
   private clickFallback: HTMLAudioElement | null = null;
   private hoverBuffer: AudioBuffer | null = null;
   private hoverFallback: HTMLAudioElement | null = null;
+  private typingBuffer: AudioBuffer | null = null;
+  private typingFallback: HTMLAudioElement | null = null;
+  private typingSource: AudioBufferSourceNode | null = null;
+  private typingActive = false;
   private countdownBuffer: AudioBuffer | null = null;
   private countdownFallback: HTMLAudioElement | null = null;
   private countdownSource: AudioBufferSourceNode | null = null;
@@ -207,6 +232,9 @@ export class ProceduralAudio {
     if (this.hoverFallback) {
       this.hoverFallback.muted = this.muted;
     }
+    if (this.typingFallback) {
+      this.typingFallback.muted = this.muted;
+    }
     if (this.countdownFallback) {
       this.countdownFallback.muted = this.muted;
     }
@@ -229,6 +257,7 @@ export class ProceduralAudio {
     if (this.oceanWavesEl) this.oceanWavesEl.muted = this.muted;
     if (this.muted) {
       this.stopCountdown();
+      this.stopTypingSound();
       this.stopFinish();
       this.stopExclusiveSources();
       if (this.bellSource) {
@@ -364,6 +393,7 @@ export class ProceduralAudio {
 
   setLoopingAmbiencePaused(paused: boolean): void {
     this.ambiencePaused = paused;
+    if (paused) this.stopTypingSound();
     this.syncLoopingAmbience();
   }
 
@@ -371,6 +401,7 @@ export class ProceduralAudio {
     this.boatEngineActive = false;
     this.oceanWavesActive = false;
     this.ambiencePaused = false;
+    this.stopTypingSound();
     this.stopExclusiveSources();
     for (const [key, timer] of this.sfxStopTimers.entries()) {
       window.clearTimeout(timer);
@@ -403,6 +434,14 @@ export class ProceduralAudio {
       hov.preload = 'auto';
       hov.muted = this.muted;
       this.hoverFallback = hov;
+    }
+    if (!this.typingFallback) {
+      const typ = new Audio(TYPING_AUDIO_URL);
+      typ.preload = 'auto';
+      typ.loop = true;
+      typ.volume = 0.34;
+      typ.muted = this.muted;
+      this.typingFallback = typ;
     }
     if (!this.countdownFallback) {
       const cd = new Audio(COUNTDOWN_AUDIO_URL);
@@ -494,6 +533,7 @@ export class ProceduralAudio {
         if (el && !el.paused) el.pause();
       }
       this.stopExclusiveSources();
+      this.stopTypingSound();
       this.syncLoopingAmbience();
     } else {
       this.syncBgmPlayback();
@@ -620,102 +660,71 @@ export class ProceduralAudio {
     // Preload oeoeoeoe.ogg for Pesepeda Anomali
     this.anomalyFallback = new Audio('./assets/oeoeoeoe.ogg');
     this.anomalyFallback.preload = 'auto';
-    fetch('./assets/oeoeoeoe.ogg')
-      .then((res) => res.arrayBuffer())
-      .then((buf) => ctx.decodeAudioData(buf))
-      .then((decoded) => {
-        this.anomalyBuffer = decoded;
-      })
-      .catch(() => {});
+    void this.decodeCachedAudio(ctx, './assets/oeoeoeoe.ogg').then((decoded) => {
+      if (decoded) this.anomalyBuffer = decoded;
+    });
 
     // Load Kuntilanak jumpscare audio (public/assets/sound/kuntilanak.mp3)
-    fetch(KUNTILANAK_AUDIO_URL)
-      .then((res) => {
-        const ct = res.headers.get('content-type') || '';
-        if (!res.ok || ct.includes('text/html')) return null;
-        this.kuntilanakFallback = new Audio(KUNTILANAK_AUDIO_URL);
-        this.kuntilanakFallback.preload = 'auto';
-        this.kuntilanakFallback.muted = this.muted;
-        return res.arrayBuffer();
-      })
-      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
-      .then((decoded) => {
-        if (decoded) this.kuntilanakBuffer = decoded;
-      })
-      .catch(() => {});
+    this.kuntilanakFallback = new Audio(KUNTILANAK_AUDIO_URL);
+    this.kuntilanakFallback.preload = 'auto';
+    this.kuntilanakFallback.muted = this.muted;
+    void this.decodeCachedAudio(ctx, KUNTILANAK_AUDIO_URL).then((decoded) => {
+      if (decoded) this.kuntilanakBuffer = decoded;
+    });
 
     // Preload camera.mp3 & click.mp3
-    fetch(CAMERA_AUDIO_URL)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
-      .then((decoded) => {
-        if (decoded) this.cameraBuffer = decoded;
-      })
-      .catch(() => {});
+    void this.decodeCachedAudio(ctx, CAMERA_AUDIO_URL).then((decoded) => {
+      if (decoded) this.cameraBuffer = decoded;
+    });
 
-    fetch(CLICK_AUDIO_URL)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
-      .then((decoded) => {
-        if (decoded) this.clickBuffer = decoded;
-      })
-      .catch(() => {});
+    void this.decodeCachedAudio(ctx, CLICK_AUDIO_URL).then((decoded) => {
+      if (decoded) this.clickBuffer = decoded;
+    });
 
-    fetch(HOVER_AUDIO_URL)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
-      .then((decoded) => {
-        if (decoded) this.hoverBuffer = decoded;
-      })
-      .catch(() => {});
+    void this.decodeCachedAudio(ctx, HOVER_AUDIO_URL).then((decoded) => {
+      if (decoded) this.hoverBuffer = decoded;
+    });
 
-    fetch(COUNTDOWN_AUDIO_URL)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
-      .then((decoded) => {
-        if (decoded) this.countdownBuffer = decoded;
-      })
-      .catch(() => {});
+    void this.decodeCachedAudio(ctx, TYPING_AUDIO_URL).then((decoded) => {
+      if (decoded) this.typingBuffer = decoded;
+    });
 
-    fetch(FINISH_AUDIO_URL)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
-      .then((decoded) => {
-        if (decoded) this.finishBuffer = decoded;
-      })
-      .catch(() => {});
+    void this.decodeCachedAudio(ctx, COUNTDOWN_AUDIO_URL).then((decoded) => {
+      if (decoded) this.countdownBuffer = decoded;
+    });
 
-    fetch(BICYCLE_BELL_AUDIO_URL)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
-      .then((decoded) => {
-        if (decoded) this.bellBuffer = decoded;
-      })
-      .catch(() => {});
+    void this.decodeCachedAudio(ctx, FINISH_AUDIO_URL).then((decoded) => {
+      if (decoded) this.finishBuffer = decoded;
+    });
+
+    void this.decodeCachedAudio(ctx, BICYCLE_BELL_AUDIO_URL).then((decoded) => {
+      if (decoded) this.bellBuffer = decoded;
+    });
 
     for (const kind of ['alligator', 'cat', 'pig', 'dog', 'chicken'] as const) {
-      fetch(ANIMAL_URLS[kind])
-        .then((res) => (res.ok ? res.arrayBuffer() : null))
-        .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
-        .then((decoded) => {
-          if (decoded) this.animalBuffers[kind] = decoded;
-        })
-        .catch(() => {});
+      void this.decodeCachedAudio(ctx, ANIMAL_URLS[kind]).then((decoded) => {
+        if (decoded) this.animalBuffers[kind] = decoded;
+      });
     }
 
     for (const key of SFX_KEYS) {
-      fetch(SFX_URLS[key])
-        .then((res) => (res.ok ? res.arrayBuffer() : null))
-        .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
-        .then((decoded) => {
-          if (decoded) this.sfxBuffers[key] = decoded;
-        })
-        .catch(() => {});
+      void this.decodeCachedAudio(ctx, SFX_URLS[key]).then((decoded) => {
+        if (decoded) this.sfxBuffers[key] = decoded;
+      });
     }
 
     this.initialized = true;
     if (this.activeBgmTrack !== 'none' && !this.muted && !document.hidden) {
       this.syncBgmPlayback();
+    }
+  }
+
+  private async decodeCachedAudio(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+    try {
+      const buf = await fetchCachedArrayBuffer(url);
+      return await ctx.decodeAudioData(buf.slice(0));
+    } catch {
+      return null;
     }
   }
 
@@ -1173,6 +1182,52 @@ export class ProceduralAudio {
       this.hoverFallback.currentTime = 0;
       this.hoverFallback.volume = 0.5;
       void this.hoverFallback.play().catch(() => {});
+    }
+  }
+
+  startTypingSound(): void {
+    if (this.muted || document.hidden || this.typingActive) return;
+    this.typingActive = true;
+    if (this.ctx && this.ctx.state === 'running' && this.masterGain && this.typingBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.typingBuffer;
+      src.loop = true;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.32;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+      this.typingSource = src;
+      return;
+    }
+    this.ensureSfxFallbacks();
+    if (this.typingFallback) {
+      this.typingFallback.loop = true;
+      this.typingFallback.volume = 0.32;
+      this.typingFallback.muted = this.muted;
+      this.typingFallback.currentTime = 0;
+      void this.typingFallback.play().catch(() => {
+        this.typingActive = false;
+      });
+    }
+  }
+
+  stopTypingSound(): void {
+    this.typingActive = false;
+    if (this.typingSource) {
+      try {
+        this.typingSource.stop();
+        this.typingSource.disconnect();
+      } catch {
+        // ignore if already stopped
+      }
+      this.typingSource = null;
+    }
+    if (this.typingFallback) {
+      if (!this.typingFallback.paused) {
+        this.typingFallback.pause();
+      }
+      this.typingFallback.currentTime = 0;
     }
   }
 

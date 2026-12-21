@@ -5,8 +5,13 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
+import {
+  countUncachedAssets,
+  initAssetManifest,
+  precacheUrlsInBackground,
+} from './assets/assetCache';
 import { AnomalyCyclist, AnomalyPeloton, LongAnomalyBike, TallAnomalyBike } from './systems/anomaly';
-import { ProceduralAudio } from './audio/audio';
+import { ALL_CACHED_AUDIO_URLS, ProceduralAudio } from './audio/audio';
 import { loadBikeTemplates } from './assets/bikeModels';
 import { buildCity } from './modes/race/city';
 import { CyclistMesh, WalkingRiderMesh } from './entities/cyclist';
@@ -84,6 +89,11 @@ import {
   t,
 } from './core/i18n';
 import { HudController } from './ui/hud';
+import {
+  HANA_IMAGE_PATHS,
+  HanaOnboarding,
+  hasCompletedOnboarding,
+} from './ui/onboarding';
 import { initIcons } from './core/icons';
 import { WeatherController } from './modes/race/indonesia';
 import { InputController } from './core/input';
@@ -101,6 +111,7 @@ import {
 import { DownhillTrack } from './modes/downhill/downhillTrack';
 import { DownhillWorld } from './modes/downhill/downhillWorld';
 import {
+  ALL_POLY_ASSET_PATHS,
   BIKE_TO_WORK_POLY_ASSET_PATHS,
   BOOT_POLY_ASSET_PATHS,
   COASTAL_POLY_ASSET_PATHS,
@@ -463,7 +474,7 @@ function main(): void {
   window.addEventListener('keydown', unlockMenuAudio, { passive: true });
 
   const MENU_CLICK_SELECTOR =
-    '#auth-gate button, #maintenance-screen button, #change-pw-modal button, #leaderboard-modal button, #title button, #pause-menu button, #garage button, #shop-garage button, #settings-modal button, #about-modal button, #modal button, #exit-screen button, #ticket-modal button';
+    '#auth-gate button, #maintenance-screen button, #change-pw-modal button, #leaderboard-modal button, #title button, #pause-menu button, #garage button, #shop-garage button, #settings-modal button, #about-modal button, #onboarding-overlay button, #modal button, #exit-screen button, #ticket-modal button';
   document.addEventListener('click', (e) => {
     const target = e.target as Element | null;
     const btn = target?.closest(MENU_CLICK_SELECTOR) as HTMLButtonElement | null;
@@ -974,8 +985,16 @@ function main(): void {
   const maintenanceScreenEl = document.getElementById('maintenance-screen');
   const changePwModalEl = document.getElementById('change-pw-modal');
   const leaderboardModalEl = document.getElementById('leaderboard-modal');
+  const onboardingOverlayEl = document.getElementById('onboarding-overlay');
+  const onboarding = new HanaOnboarding({
+    onStartTypingSound: () => audio.startTypingSound(),
+    onStopTypingSound: () => audio.stopTypingSound(),
+    onClickSound: () => audio.playMenuClick(),
+    onUnlockAudio: () => audio.unlock(),
+  });
   const isAnyOverlayOpen = (): boolean =>
     ticketModalOpen ||
+    Boolean(onboardingOverlayEl && !onboardingOverlayEl.hidden) ||
     Boolean(authGateEl && !authGateEl.hidden) ||
     Boolean(maintenanceScreenEl && !maintenanceScreenEl.hidden) ||
     Boolean(changePwModalEl && !changePwModalEl.hidden) ||
@@ -1043,13 +1062,26 @@ function main(): void {
     mpRoomNameInput.value = t('mp_room_default');
   }
   hud.setLoadingProgress(0, t('loading_init'));
-  void Promise.all([
-    loadBikeTemplates().catch(() => null),
-    preloadPolyAssets(BOOT_POLY_ASSET_PATHS, (done, total) => {
-      const pct = total > 0 ? Math.round((done / total) * 92) : 92;
-      hud.setLoadingProgress(pct, t('loading_assets', { done, total }));
-    }),
-  ]).then(() => {
+  if ((import.meta as unknown as { env?: { PROD?: boolean } }).env?.PROD && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      void navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
+  void (async () => {
+    await initAssetManifest();
+    const bootUrls = [
+      './models/bike-model.glb',
+      ...BOOT_POLY_ASSET_PATHS.map((p) => `./assets/object/${p}`),
+    ];
+    const uncachedCount = await countUncachedAssets(bootUrls).catch(() => bootUrls.length);
+    const bootProgressKey = uncachedCount === 0 ? 'loading_assets_cache' : 'loading_assets';
+    await Promise.all([
+      loadBikeTemplates().catch(() => null),
+      preloadPolyAssets(BOOT_POLY_ASSET_PATHS, (done, total) => {
+        const pct = total > 0 ? Math.round((done / total) * 92) : 92;
+        hud.setLoadingProgress(pct, t(bootProgressKey, { done, total }));
+      }),
+    ]);
     hud.setLoadingProgress(96, t('loading_shaders'));
     requestAnimationFrame(() => {
       try {
@@ -1060,7 +1092,7 @@ function main(): void {
       assetsBootReady = true;
       void maybeFinishBootGate();
     });
-  });
+  })();
 
   // --- Auth Gate, Cloud Save & Live-Ops Wiring ---
   const titleSectionEl = document.getElementById('title');
@@ -1307,6 +1339,7 @@ function main(): void {
   const enterAuthenticatedSession = (account: UserAccountDoc, migrated: boolean): void => {
     startCloudSession(account, {
       onForceBan: (reason) => {
+        onboarding.close(false);
         if (phase !== 'title') returnToMainMenu();
         save = { bestTime: null, bestRank: null, racesWon: 0 };
         clearLocalSave();
@@ -1316,6 +1349,7 @@ function main(): void {
         );
       },
       onMaintenanceLock: (cfg) => {
+        onboarding.close(false);
         applyLiveSystemConfigUI(cfg);
         if (phase !== 'title') returnToMainMenu();
         if (titleSectionEl) titleSectionEl.hidden = true;
@@ -1336,6 +1370,9 @@ function main(): void {
     if (titleSectionEl) titleSectionEl.hidden = false;
     setCloudCurrentMode('menu');
     initIcons(document.body);
+    if (!hasCompletedOnboarding() && phase === 'title') {
+      onboarding.open(false);
+    }
     if (migrated) {
       hud.showToast(t('auth_migrate_ok'), 3.2);
     }
@@ -1424,6 +1461,19 @@ function main(): void {
     } finally {
       hud.setLoadingProgress(100, t('loading_ready'));
       hud.hideLoading();
+      precacheUrlsInBackground(
+        [
+          ...ALL_POLY_ASSET_PATHS.map((p) => `./assets/object/${p}`),
+          ...ALL_CACHED_AUDIO_URLS,
+          './assets/logo.webp',
+          './assets/images/wallpaper.webp',
+          './assets/images/kuntilanak.webp',
+          ...HANA_IMAGE_PATHS,
+        ],
+        {
+          isPaused: () => phase === 'racing' || phase === 'countdown' || modeSwitching,
+        }
+      );
     }
   };
 
@@ -1560,6 +1610,7 @@ function main(): void {
   });
 
   const handleLogoutClick = async (): Promise<void> => {
+    onboarding.close(false);
     const uid = getActiveAccount()?.uid;
     stopCloudSession();
     save = { bestTime: null, bestRank: null, racesWon: 0 };
@@ -2204,9 +2255,15 @@ function main(): void {
     void (async () => {
       try {
         if (unloaded.length > 0) {
+          const unloadedUrls = unloaded.map((p) => `./assets/object/${p}`);
+          const missingCount = await countUncachedAssets(unloadedUrls).catch(() => unloaded.length);
           await preloadPolyAssets(unloaded, (done, total) => {
             const pct = total > 0 ? Math.round((done / total) * 88) : 88;
-            hud.setLoadingProgress(pct, t(cfg.pctKey, { done, total }));
+            const msg =
+              missingCount === 0
+                ? t('loading_assets_cache', { done, total })
+                : t(cfg.pctKey, { done, total });
+            hud.setLoadingProgress(pct, msg);
           });
         }
         hud.setLoadingProgress(92, t('loading_shaders'));
@@ -4313,6 +4370,7 @@ function main(): void {
     syncHelmetUI();
     syncShopGarageUI();
     hud.refreshLanguage();
+    onboarding.refreshLanguage();
     hud.setRaceLapsSubtitle(selectedRaceLaps);
     updateRoamNetUI();
     if (mpRoomNameInput && (mpRoomNameInput.value === 'Bekasi Ride' || mpRoomNameInput.value === 'Gowes Bekasi')) {
@@ -4381,6 +4439,11 @@ function main(): void {
   document.getElementById('garage-back-btn')?.addEventListener('click', backToTitle);
   document.getElementById('settings-close-btn')?.addEventListener('click', closeSettingsModal);
   document.getElementById('setting-mute-btn')?.addEventListener('click', toggleMute);
+  document.getElementById('setting-onboarding-btn')?.addEventListener('click', () => {
+    closeSettingsModal();
+    onboarding.open(true);
+    if (onboardingOverlayEl) initIcons(onboardingOverlayEl);
+  });
   document.getElementById('ticket-close-btn')?.addEventListener('click', closeTicketModal);
   document.querySelectorAll<HTMLButtonElement>('#ticket-modal .ticket-opt').forEach((btn) => {
     btn.addEventListener('click', () => {

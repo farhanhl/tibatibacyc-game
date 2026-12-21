@@ -751,6 +751,9 @@
           <button id="setting-mute-btn" type="button" class="btn-secondary settings-mini-btn"><span
               id="setting-mute-icon" aria-hidden="true"><i data-lucide="Volume2"></i></span><span
               id="setting-mute-label" data-i18n="sound_on">SOUND: ON</span></button>
+          <button id="setting-onboarding-btn" type="button" class="btn-secondary settings-mini-btn"><span
+              aria-hidden="true"><i data-lucide="BookOpen"></i></span><span
+              data-i18n="onb_replay_btn">Hana's Guide</span></button>
         </div>
       </div>
       <div class="settings-section">
@@ -814,6 +817,43 @@
       </a>
       <div class="modal-actions">
         <button id="about-close-btn" type="button" class="btn-secondary" data-i18n="settings_close">CLOSE</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Hana Onboarding Visual-Novel Overlay -->
+  <section id="onboarding-overlay" role="dialog" aria-modal="true" aria-labelledby="onboarding-title" hidden>
+    <div class="onboarding-stage">
+      <div class="onboarding-portrait-wrap" aria-hidden="true">
+        <img id="onboarding-portrait" src="./assets/images/hana-welcoming.png" alt="Hana" />
+      </div>
+      <div class="onboarding-bubble">
+        <div class="onboarding-tail" aria-hidden="true"></div>
+        <div class="onboarding-head">
+          <div class="onboarding-head-left">
+            <span class="onboarding-speaker" data-i18n="onb_speaker">HANA</span>
+            <span id="onboarding-progress" class="onboarding-progress">1 / 10</span>
+          </div>
+          <button id="onboarding-skip-btn" type="button" class="onboarding-skip-btn" data-i18n="onb_skip">Skip</button>
+        </div>
+        <h2 id="onboarding-title" class="onboarding-title"></h2>
+        <p id="onboarding-text" class="onboarding-text" aria-live="polite"></p>
+        <div id="onboarding-link-row" class="onboarding-link-row" hidden>
+          <a id="onboarding-dev-link" class="onboarding-dev-link" href="https://farhanhl.vercel.app/" target="_blank"
+            rel="noopener noreferrer">
+            <i data-lucide="ExternalLink" aria-hidden="true"></i>
+            <span id="onboarding-dev-link-label" data-i18n="onb_dev_link_label">Visit farhanhl.vercel.app</span>
+          </a>
+        </div>
+        <div class="onboarding-foot">
+          <span id="onboarding-hint" class="onboarding-hint"></span>
+          <div class="onboarding-actions">
+            <button id="onboarding-prev-btn" type="button" class="btn-secondary onboarding-btn-prev"
+              data-i18n="onb_back" hidden>Back</button>
+            <button id="onboarding-next-btn" type="button" class="btn-primary onboarding-btn-next"
+              data-i18n="onb_next">Next</button>
+          </div>
+        </div>
       </div>
     </div>
   </section>
