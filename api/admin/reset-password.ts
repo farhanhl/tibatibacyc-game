@@ -21,10 +21,10 @@ function getAdminServices(): {
       const parsed = JSON.parse(rawJson) as ServiceAccount;
       initializeApp({ credential: cert(parsed) });
     } else {
-      const projectId = process.env.FIREBASE_PROJECT_ID || 'tibatibacyc-game';
+      const projectId = process.env.FIREBASE_PROJECT_ID;
       const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
       const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n');
-      if (!clientEmail || !privateKey) {
+      if (!projectId || !clientEmail || !privateKey) {
         throw new Error('FIREBASE_ADMIN_UNCONFIGURED');
       }
       initializeApp({

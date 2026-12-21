@@ -580,7 +580,6 @@ function main(): void {
   const remotePosTmp = new THREE.Vector3();
   const remoteBikePosTmp = new THREE.Vector3();
 
-  const mpPlayerNameValueEl = document.getElementById('mp-player-name-value');
   const mpRoomNameInput = document.getElementById('mp-room-name') as HTMLInputElement | null;
   const mpJoinCodeInput = document.getElementById('mp-join-code') as HTMLInputElement | null;
   const mpOnlineBox = document.getElementById('mp-online-box');
@@ -1296,9 +1295,6 @@ function main(): void {
       menuPwBtnEl.hidden = account.authMethod === 'email_link' || account.authMethod === 'google';
     }
     if (menuAdminLinkEl) menuAdminLinkEl.hidden = account.role !== 'super_admin';
-    if (mpPlayerNameValueEl) {
-      mpPlayerNameValueEl.textContent = `@${account.username}`;
-    }
   };
 
   const showAuthGateScreen = (errorMsg?: string): void => {
@@ -1314,7 +1310,6 @@ function main(): void {
         if (phase !== 'title') returnToMainMenu();
         save = { bestTime: null, bestRank: null, racesWon: 0 };
         clearLocalSave();
-        if (mpPlayerNameValueEl) mpPlayerNameValueEl.textContent = '@rider';
         void logoutUser().catch(() => {});
         showAuthGateScreen(
           t('auth_err_banned', { reason: reason || t('auth_err_banned_default') })
@@ -1571,7 +1566,6 @@ function main(): void {
     clearLocalSave();
     await logoutUser(uid).catch(() => {});
     if (phase !== 'title') returnToMainMenu();
-    if (mpPlayerNameValueEl) mpPlayerNameValueEl.textContent = '@rider';
     showAuthGateScreen();
     hud.showToast(t('auth_logged_out'), 2.0);
   };

@@ -269,11 +269,6 @@
           </button>
         </div>
         <div id="mp-online-box" hidden>
-          <label class="mp-field-label" data-i18n="mp_name_placeholder">Nickname Goweser</label>
-          <div id="mp-player-name" class="mp-nickname-locked" aria-readonly="true">
-            <i data-lucide="Lock"></i>
-            <span id="mp-player-name-value">@rider</span>
-          </div>
           <div id="mp-role-picker" role="tablist" aria-label="Online Role" data-i18n-aria="mp_role_aria">
             <button type="button" class="mp-tab active" data-role="host" data-i18n="mp_role_host">CREATE ROOM
               (HOST)</button>
@@ -285,10 +280,8 @@
               autocomplete="off" />
             <div id="mp-vis-picker" class="mp-vis-row" role="radiogroup" aria-label="Room Visibility"
               data-i18n-aria="mp_vis_aria">
-              <button type="button" class="mp-tab active" data-vis="public" data-i18n="mp_vis_public">PUBLIC
-                (Listed)</button>
-              <button type="button" class="mp-tab" data-vis="private" data-i18n="mp_vis_private">PRIVATE (Code
-                Only)</button>
+              <button type="button" class="mp-tab active" data-vis="public" data-i18n="mp_vis_public">PUBLIC</button>
+              <button type="button" class="mp-tab" data-vis="private" data-i18n="mp_vis_private">PRIVATE</button>
             </div>
             <p id="mp-host-hint" class="mp-hint" data-i18n="mp_hint_public">Auto-generates a room code and lists it in
               public rooms.</p>

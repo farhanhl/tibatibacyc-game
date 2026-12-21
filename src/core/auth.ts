@@ -560,10 +560,7 @@ export async function sendPasswordlessEmailLink(
     const msg = preferredLang === 'id' ? sysCfg.maintenanceMessageId : sysCfg.maintenanceMessageEn;
     throw new AuthFlowError('maintenance', msg);
   }
-  const actionUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}`
-      : 'https://tibatibacyc-game.firebaseapp.com/';
+  const actionUrl = `${window.location.origin}${window.location.pathname}`;
   try {
     await sendSignInLinkToEmail(auth, email, {
       url: actionUrl,
