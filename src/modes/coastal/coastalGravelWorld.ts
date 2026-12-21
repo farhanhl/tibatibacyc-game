@@ -424,8 +424,9 @@ export class CoastalGravelWorld {
           plankMat
         );
         plank.position.set(rx, ry, rz);
+        plank.rotation.order = 'YXZ';
         plank.rotation.y = yaw;
-        plank.rotation.x = endDir * -0.095;
+        plank.rotation.x = endDir * 0.095;
         this.group.add(plank);
       }
     }

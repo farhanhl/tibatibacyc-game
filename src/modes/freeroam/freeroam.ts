@@ -8563,6 +8563,14 @@ export class FreeRoamSimulation {
     };
   }
 
+  public clampAfterExternalPush(world: FreeRoamWorld): void {
+    this.x = THREE.MathUtils.clamp(this.x, -468, 375);
+    this.z = THREE.MathUtils.clamp(this.z, -345, 355);
+    if (!this.onFlyover) {
+      this.resolveWorldCollisions(world, this.onFoot ? 0.55 : 0.85);
+    }
+  }
+
   getNearestUndiscoveredDist(world: FreeRoamWorld): { dist: number; name: string } | null {
     let best = Infinity;
     let bestName = '';

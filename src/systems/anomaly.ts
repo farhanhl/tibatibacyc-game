@@ -400,7 +400,7 @@ export class AnomalyPeloton {
       track.sampleTrack(r.totalS, this.tmpSample);
       this.meshes[i].update(r, this.tmpSample);
 
-      if (!player.finished && player.shortcutId < 0 && Math.abs(r.hopY - player.hopY) < 0.5) {
+      if (!player.finished && player.shortcutId < 0 && Math.abs(r.hopY - player.hopY) < 0.5 && Math.abs(player.surfaceY) < 0.12) {
         const ds = Math.abs(r.totalS - player.totalS);
         const dLat = player.lat - r.lat;
         if (ds < 2.2 && Math.abs(dLat) < 0.95) {
@@ -721,7 +721,7 @@ class SpecialAnomalyBase {
       this.rig.crankZ
     );
 
-    if (!player.finished && player.shortcutId < 0 && Math.abs(player.hopY) < 0.6) {
+    if (!player.finished && player.shortcutId < 0 && Math.abs(this.hopY - player.hopY) < 0.6 && Math.abs(player.surfaceY) < 0.12) {
       const ds = Math.abs(this.totalS - player.totalS);
       const dLat = player.lat - this.lat;
       if (ds < 2.4 && Math.abs(dLat) < 0.95) {

@@ -257,6 +257,7 @@ export class StreetEvents {
     for (const p of this.potholes) {
       p.cooldown = 0;
     }
+    this.prevWrappedS = null;
     this.clearParticles();
   }
 
@@ -332,7 +333,7 @@ export class StreetEvents {
     let delta = currS - prevS;
     if (delta < -len * 0.5) delta += len;
     if (delta > len * 0.5) delta -= len;
-    if (Math.abs(delta) < 0.05) {
+    if (Math.abs(delta) < 0.05 || Math.abs(delta) > 25) {
       let ds = Math.abs(currS - targetS);
       if (ds > len * 0.5) ds = len - ds;
       return ds;

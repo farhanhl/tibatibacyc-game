@@ -239,6 +239,7 @@ export class DownhillSimulation {
   private splashCooldown = 0;
   private dustCooldown = 0;
   private rootShakeCooldown = 0;
+  private pillarHitCooldown = 0;
   private whipHoldSec = 0;
   private whipStarted = false;
   private whipDir: 1 | -1 = 1;
@@ -291,6 +292,7 @@ export class DownhillSimulation {
     this.splashCooldown = 0;
     this.dustCooldown = 0;
     this.rootShakeCooldown = 0;
+    this.pillarHitCooldown = 0;
 
     this.stats.distanceKm = 0;
     this.stats.avgSpeedKmh = 0;
@@ -360,6 +362,7 @@ export class DownhillSimulation {
     if (this.splashCooldown > 0) this.splashCooldown = Math.max(0, this.splashCooldown - dt);
     if (this.dustCooldown > 0) this.dustCooldown = Math.max(0, this.dustCooldown - dt);
     if (this.rootShakeCooldown > 0) this.rootShakeCooldown = Math.max(0, this.rootShakeCooldown - dt);
+    if (this.pillarHitCooldown > 0) this.pillarHitCooldown = Math.max(0, this.pillarHitCooldown - dt);
 
     // Tick trail wildlife & rolling boulders at fixed 120Hz rate
     for (const w of track.wildlife) {
@@ -690,17 +693,25 @@ export class DownhillSimulation {
         if (Math.abs(r.totalS - archS) < 2.2 && Math.abs(r.lat) > 3.55 && r.hopY < 4.0) {
           r.lat = Math.sign(r.lat) * 3.55;
           r.latVel = 0;
-          r.speed *= scaleSpeedHit(0.62, CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.hitPenaltyMult);
-          r.wobbleTimer = 0.5;
-          this.cameraShake = Math.max(this.cameraShake, 0.38);
-          callbacks.onRockHit();
+          if (this.pillarHitCooldown <= 0) {
+            this.pillarHitCooldown = 0.75;
+            r.speed *= scaleSpeedHit(0.62, CAREER_DIFFICULTY_CONFIG[this.difficulty].downhill.hitPenaltyMult);
+            r.wobbleTimer = 0.5;
+            this.cameraShake = Math.max(this.cameraShake, 0.38);
+            callbacks.onRockHit();
+          }
         }
         for (const gs of [6, track.length - 8]) {
           if (Math.abs(r.totalS - gs) < 1.2 && Math.abs(r.lat) > 5.2 && r.hopY < 4.5) {
             r.lat = Math.sign(r.lat) * 5.2;
             r.latVel = 0;
-            r.speed *= 0.72;
-            r.wobbleTimer = 0.4;
+            if (this.pillarHitCooldown <= 0) {
+              this.pillarHitCooldown = 0.75;
+              r.speed *= 0.72;
+              r.wobbleTimer = 0.4;
+              this.cameraShake = Math.max(this.cameraShake, 0.25);
+              callbacks.onRockHit();
+            }
           }
         }
 
@@ -742,9 +753,17 @@ export class DownhillSimulation {
         }
 
         for (const pg of track.proGates) {
-          if (Math.abs(r.totalS - pg.s) < 0.85 && Math.abs(Math.abs(r.lat - pg.lat) - pg.halfWidth) < 0.32 && r.hopY < 2.2) {
-            r.speed *= 0.82;
-            r.wobbleTimer = 0.4;
+          const dGate = r.lat - pg.lat;
+          if (Math.abs(r.totalS - pg.s) < 0.85 && Math.abs(Math.abs(dGate) - pg.halfWidth) < 0.32 && r.hopY < 2.2) {
+            const poleSign = dGate >= 0 ? 1 : -1;
+            const insidePole = Math.abs(dGate) < pg.halfWidth;
+            r.lat = pg.lat + poleSign * (insidePole ? pg.halfWidth - 0.36 : pg.halfWidth + 0.36);
+            r.latVel = 0;
+            if (this.pillarHitCooldown <= 0) {
+              this.pillarHitCooldown = 0.6;
+              r.speed *= 0.82;
+              r.wobbleTimer = 0.4;
+            }
           }
           if (!pg.cleared && Math.abs(r.totalS - pg.s) < 1.6 && Math.abs(r.lat - pg.lat) <= pg.halfWidth - 0.15 && r.speed > 12) {
             pg.cleared = true;
@@ -817,7 +836,7 @@ export class DownhillSimulation {
         if (r.lat < -(hw + 1.1)) {
           r.lat = -(hw + 1.1);
           r.latVel = Math.max(0, r.latVel * -0.35);
-          r.speed *= 0.9;
+          r.speed *= 0.992;
         } else if (r.lat > hw + 2.4) {
           r.totalS = Math.max(5, r.totalS - 15);
           r.lat = 0;

@@ -5973,6 +5973,7 @@ function main(): void {
           if (kCol.pushX !== 0 || kCol.pushZ !== 0) {
             freeRoamSim.x += kCol.pushX;
             freeRoamSim.z += kCol.pushZ;
+            freeRoamSim.clampAfterExternalPush(freeRoamWorld);
             if (kCol.bumped) {
               freeRoamSim.player.speed *= 0.55;
               freeRoamSim.player.wobbleTimer = 0.45;
@@ -6586,7 +6587,7 @@ function main(): void {
         coastalPosTmp.y += Math.sin(coastalSampleTmp.bankAngle) * r.lat * 0.45 + 0.04;
         const wsCoastal = coastalTrack.wrapS(r.totalS);
         const wb = coastalTrack.woodBridge;
-        if (coastalTrack.getSurfaceAt(r.totalS, r.lat) === 'wood_pier') {
+        if (Math.abs(r.lat - wb.latCenter) <= wb.halfWidth) {
           if (wsCoastal >= wb.sStart && wsCoastal <= wb.sEnd) {
             coastalPosTmp.y += 0.44;
           } else if (wsCoastal >= wb.sStart - 4.5 && wsCoastal < wb.sStart) {
