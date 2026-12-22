@@ -49,7 +49,7 @@ import {
   PolyInstanceTransform,
 } from '../../assets/polyMollyAssets';
 import { RaceInput } from '../race/race';
-import { BikeType, CyclistId, RaceStats, RacerState, TimeOfDay, WeatherMode } from '../../core/types';
+import { BikeType, CyclistId, QualityPreset, RaceStats, RacerState, TimeOfDay, WeatherMode } from '../../core/types';
 import { attachPolyVehicleDriver, buildVehicleMesh, VehicleVariant } from '../../entities/vehicles';
 
 export interface StravaSegment {
@@ -947,6 +947,7 @@ export class FreeRoamWorld {
   private readonly treeShadowEntries: Array<{ x: number; y: number; z: number; scale: number }> = [];
   private treeShadowDecalMat: THREE.MeshBasicMaterial | null = null;
   private treeShadowDecals: THREE.InstancedMesh | null = null;
+  private grassTuftsInst: THREE.InstancedMesh | null = null;
   private readonly pyramidLedMats: THREE.MeshBasicMaterial[] = [];
   private readonly trafficLights: TrafficLightRig[] = [];
   private readonly lrtTrains: Array<{ group: THREE.Group; x: number; dir: 1 | -1; speed: number }> = [];
@@ -6648,7 +6649,14 @@ export class FreeRoamWorld {
     }
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    this.grassTuftsInst = inst;
     this.group.add(inst);
+  }
+
+  setGraphicsQuality(preset: QualityPreset): void {
+    if (this.grassTuftsInst) {
+      this.grassTuftsInst.visible = preset !== 'ringan';
+    }
   }
 
   setTimeOfDayDiscrete(tod: TimeOfDay): void {

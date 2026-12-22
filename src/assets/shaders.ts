@@ -137,6 +137,7 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
       uNight: { value: 0.0 },
       uEvening: { value: 0.0 },
       uCloudNoise: { value: getFluffyCloudTexture() },
+      uShaderQuality: WORLD_SHADER_UNIFORMS.uShaderQuality,
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -155,6 +156,7 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
       uniform float uCloudCover;
       uniform float uNight;
       uniform float uEvening;
+      uniform float uShaderQuality;
       uniform sampler2D uCloudNoise;
       varying vec3 vDir;
 
@@ -165,6 +167,81 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
           dot(p, vec3(113.5, 271.9, 124.6))
         );
         return fract(sin(p) * 43758.5453123);
+      }
+
+      float sunRandom(in vec3 st) {
+        return fract(sin(dot(st, vec3(12.9898, 78.233, 23.112))) * 12943.145);
+      }
+
+      float sunNoise(in vec3 pos, float time) {
+        vec3 i_pos = floor(pos);
+        vec3 f_pos = fract(pos);
+        float i_time = floor(time * 0.2);
+        float f_time = fract(time * 0.2);
+
+        float aa = sunRandom(i_pos + i_time);
+        float ab = sunRandom(i_pos + i_time + vec3(1.0, 0.0, 0.0));
+        float ac = sunRandom(i_pos + i_time + vec3(0.0, 1.0, 0.0));
+        float ad = sunRandom(i_pos + i_time + vec3(1.0, 1.0, 0.0));
+        float ae = sunRandom(i_pos + i_time + vec3(0.0, 0.0, 1.0));
+        float af = sunRandom(i_pos + i_time + vec3(1.0, 0.0, 1.0));
+        float ag = sunRandom(i_pos + i_time + vec3(0.0, 1.0, 1.0));
+        float ah = sunRandom(i_pos + i_time + vec3(1.0, 1.0, 1.0));
+
+        float ba = sunRandom(i_pos + (i_time + 1.0));
+        float bb = sunRandom(i_pos + (i_time + 1.0) + vec3(1.0, 0.0, 0.0));
+        float bc = sunRandom(i_pos + (i_time + 1.0) + vec3(0.0, 1.0, 0.0));
+        float bd = sunRandom(i_pos + (i_time + 1.0) + vec3(1.0, 1.0, 0.0));
+        float be = sunRandom(i_pos + (i_time + 1.0) + vec3(0.0, 0.0, 1.0));
+        float bf = sunRandom(i_pos + (i_time + 1.0) + vec3(1.0, 0.0, 1.0));
+        float bg = sunRandom(i_pos + (i_time + 1.0) + vec3(0.0, 1.0, 1.0));
+        float bh = sunRandom(i_pos + (i_time + 1.0) + vec3(1.0, 1.0, 1.0));
+
+        vec3 t = smoothstep(0.0, 1.0, f_pos);
+        float t_time = smoothstep(0.0, 1.0, f_time);
+
+        return mix(
+          mix(
+            mix(mix(aa, ab, t.x), mix(ac, ad, t.x), t.y),
+            mix(mix(ae, af, t.x), mix(ag, ah, t.x), t.y),
+            t.z
+          ),
+          mix(
+            mix(mix(ba, bb, t.x), mix(bc, bd, t.x), t.y),
+            mix(mix(be, bf, t.x), mix(bg, bh, t.x), t.y),
+            t.z
+          ),
+          t_time
+        );
+      }
+
+      float sunFbm(in vec3 pos, in float sz, float time) {
+        float v = 0.0;
+        float a = 0.28;
+        pos *= sz;
+        vec3 angle = vec3(-0.001 * time, 0.0001 * time, 0.0004 * time);
+        mat3 rotx = mat3(
+          1.0, 0.0, 0.0,
+          0.0, cos(angle.x), -sin(angle.x),
+          0.0, sin(angle.x), cos(angle.x)
+        );
+        mat3 roty = mat3(
+          cos(angle.y), 0.0, sin(angle.y),
+          0.0, 1.0, 0.0,
+          -sin(angle.y), 0.0, cos(angle.y)
+        );
+        mat3 rotz = mat3(
+          cos(angle.z), -sin(angle.z), 0.0,
+          sin(angle.z), cos(angle.z), 0.0,
+          0.0, 0.0, 1.0
+        );
+        for (int i = 0; i < 4; ++i) {
+          if (uShaderQuality < 1.5 && i >= 2) break;
+          v += a * sunNoise(pos, time);
+          pos = rotx * roty * rotz * pos * 2.0;
+          a *= 0.72;
+        }
+        return v;
       }
 
       float starLayer(vec3 d, float scale, float threshold, float sizeBase, float time, out vec3 tint) {
@@ -205,21 +282,59 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
         float scatterAmt = (0.28 + uEvening * 0.52) * (1.0 - uNight * 0.9);
         col += mix(uSunColor, vec3(1.0, 0.54, 0.26), uEvening * 0.55) * pow(sunDot, 2.6) * horizonBand * scatterAmt;
 
-        // Realistic Atmospheric Sun (limb-darkened photosphere + multi-layer Mie corona)
+        // Sangil Lee Realistic Sun: 3D fBm Plasma Surface + Inner/Outer Fresnel + pow(dot, 4) Glow
         float dayMask = 1.0 - smoothstep(0.05, 0.65, uNight);
         float sunAng = acos(clamp(sunDot, -1.0, 1.0));
-        float cloudSoft = 1.0 - clamp(uCloudCover * 0.45, 0.0, 0.38);
-        float core = smoothstep(0.020, 0.007, sunAng) * cloudSoft;
-        float limb = smoothstep(0.028, 0.012, sunAng) * cloudSoft;
-        vec3 coreCol = mix(vec3(1.0, 0.97, 0.90), vec3(1.0, 0.72, 0.36), uEvening * 0.75);
-        vec3 limbCol = mix(vec3(1.0, 0.86, 0.58), vec3(1.0, 0.44, 0.16), uEvening * 0.85);
-        vec3 photosphere = mix(limbCol, coreCol, core) * limb * 1.35;
+        if (dayMask > 0.01 && sunAng < 0.16) {
+          vec3 sunRef = abs(sunDirN.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+          vec3 sunRight = normalize(cross(sunRef, sunDirN));
+          vec3 sunUp = cross(sunDirN, sunRight);
+          vec2 p = vec2(dot(dir, sunRight), dot(dir, sunUp));
 
-        float coronaTight = exp(-sunAng * 26.0) * (0.72 + uEvening * 0.25);
-        float coronaMid = exp(-sunAng * 8.5) * (0.30 + uEvening * 0.26);
-        float coronaWide = exp(-sunAng * 2.8) * (0.12 + uEvening * 0.14);
-        vec3 coronaCol = mix(uSunColor, vec3(1.0, 0.58, 0.26), uEvening * 0.65);
-        col += (photosphere + coronaCol * (coronaTight + coronaMid + coronaWide)) * dayMask;
+          float sunRadius = 0.034;
+          float glowRadius = 0.14;
+          float rGlow = length(p) / glowRadius;
+          if (rGlow < 1.0) {
+            float glowDot = sqrt(max(0.0, 1.0 - rGlow * rGlow));
+            float glowIntensity = pow(glowDot, 4.0);
+            vec3 glowCol = mix(vec3(1.0, 0.74, 0.26), vec3(1.0, 0.42, 0.12), uEvening);
+            col += glowCol * glowIntensity * 1.15 * dayMask;
+          }
+          col += mix(uSunColor, vec3(1.0, 0.56, 0.24), uEvening * 0.65) * exp(-sunAng * 5.2) * 0.22 * dayMask;
+
+          float r = length(p) / sunRadius;
+          if (r < 1.0) {
+            if (uShaderQuality < 0.5) {
+              float coreFast = smoothstep(1.0, 0.35, r);
+              vec3 fastLimb = mix(vec3(1.0, 0.65, 0.18), vec3(1.0, 0.36, 0.08), uEvening);
+              vec3 fastCore = mix(vec3(1.0, 0.96, 0.86), vec3(1.0, 0.72, 0.34), uEvening * 0.75);
+              col = mix(col, mix(fastLimb, fastCore, coreFast) * 1.4, smoothstep(1.0, 0.86, r) * dayMask);
+            } else {
+              float nz = sqrt(max(0.0, 1.0 - r * r));
+              vec3 st = vec3(p / sunRadius, nz);
+
+              vec3 q;
+              q.x = sunFbm(st, 4.4, uTime);
+              q.y = sunFbm(st + vec3(1.2, 3.2, 1.52), 4.4, uTime);
+              q.z = sunFbm(st + vec3(0.02, 0.12, 0.152), 4.4, uTime);
+              float n = sunFbm(st + q + vec3(1.82, 1.32, 1.09), 4.4, uTime);
+
+              vec3 surfCol = mix(vec3(1.0, 0.4, 0.0), vec3(1.0, 1.0, 1.0), clamp(n * n * 1.35, 0.0, 1.0));
+              surfCol = mix(surfCol, vec3(1.0, 0.0, 0.0), clamp(q.x * 0.65, 0.0, 0.65));
+              surfCol *= 1.55;
+
+              float fresnelInner = pow(clamp(0.2 + 0.7 * nz, 0.0, 1.0), 5.0);
+              float fresnelOuter = pow(clamp(1.0 - nz, 0.0, 1.0), 2.0);
+              vec3 fresnelCol = mix(vec3(1.0, 0.66, 0.16), vec3(1.0, 0.36, 0.06), uEvening) *
+                (fresnelInner + fresnelOuter) * 0.85;
+
+              float discMask = smoothstep(1.0, 0.88, r);
+              col = mix(col, surfCol + fresnelCol, discMask * dayMask);
+            }
+          }
+        } else if (dayMask > 0.01) {
+          col += mix(uSunColor, vec3(1.0, 0.56, 0.24), uEvening * 0.65) * exp(-sunAng * 5.2) * 0.22 * dayMask;
+        }
 
         // Night sky elements: Milky Way (Bima Sakti), Organic Stars, Crescent Moon, Shooting Star
         vec3 starAccum = vec3(0.0);
@@ -243,28 +358,33 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
           if (dir.y > 0.02) {
             float skyFade = smoothstep(0.02, 0.26, dir.y) * nightFade;
 
-            // 2. Subtle Milky Way / Nebula band across the night dome
-            float mwBand = exp(-pow(dot(dir, normalize(vec3(0.45, 0.58, -0.68))) * 3.6, 2.0));
-            vec2 mwTex = texture2D(uCloudNoise, dir.xz / (dir.y + 0.45) * 0.28 + vec2(0.22, 0.14)).rb;
-            float mwDensity = mwBand * (0.45 + 0.55 * mwTex.x) * (0.75 + 0.25 * mwTex.y);
-            vec3 mwCol = mix(vec3(0.14, 0.22, 0.46), vec3(0.32, 0.26, 0.52), mwTex.y);
-            col += mwCol * mwDensity * 0.52 * skyFade;
+            // 2. Subtle Milky Way / Nebula band across the night dome (HIGH only)
+            if (uShaderQuality >= 1.5) {
+              float mwBand = exp(-pow(dot(dir, normalize(vec3(0.45, 0.58, -0.68))) * 3.6, 2.0));
+              vec2 mwTex = texture2D(uCloudNoise, dir.xz / (dir.y + 0.45) * 0.28 + vec2(0.22, 0.14)).rb;
+              float mwDensity = mwBand * (0.45 + 0.55 * mwTex.x) * (0.75 + 0.25 * mwTex.y);
+              vec3 mwCol = mix(vec3(0.14, 0.22, 0.46), vec3(0.32, 0.26, 0.52), mwTex.y);
+              col += mwCol * mwDensity * 0.52 * skyFade;
+            }
 
-            // 3. Two non-grid 3D jittered star layers (rotated axes -> zero grid artifacts)
+            // 3. Non-grid 3D jittered star layers (Layer 2 enabled on MID & HIGH)
             vec3 tint1;
             float s1 = starLayer(dir, 38.0, 0.86, 0.095, uTime, tint1);
-            vec3 dirRot = vec3(
-              dir.x * 0.82 - dir.z * 0.57,
-              dir.y * 0.94 + dir.x * 0.34,
-              dir.z * 0.82 + dir.x * 0.57
-            );
-            vec3 tint2;
-            float s2 = starLayer(dirRot, 84.0, 0.78, 0.085, uTime * 1.3 + 4.0, tint2);
+            float s2 = 0.0;
+            vec3 tint2 = vec3(1.0);
+            if (uShaderQuality >= 0.5) {
+              vec3 dirRot = vec3(
+                dir.x * 0.82 - dir.z * 0.57,
+                dir.y * 0.94 + dir.x * 0.34,
+                dir.z * 0.82 + dir.x * 0.57
+              );
+              s2 = starLayer(dirRot, 84.0, 0.78, 0.085, uTime * 1.3 + 4.0, tint2);
+            }
             starAccum = (tint1 * s1 * 1.1 + tint2 * s2 * 0.62) * skyFade;
 
-            // 4. Periodic Shooting Star (every 10.5s, 0.65s streak)
+            // 4. Periodic Shooting Star (HIGH only)
             float cyc = mod(uTime, 10.5);
-            if (cyc < 0.65 && dir.y > 0.18) {
+            if (uShaderQuality >= 1.5 && cyc < 0.65 && dir.y > 0.18) {
               float tProg = cyc / 0.65;
               float slot = floor(uTime / 10.5);
               vec3 rndSlot = hash33(vec3(slot, slot * 1.7, 3.1));
@@ -289,26 +409,31 @@ export function createCitySkyMaterial(): THREE.ShaderMaterial {
         if (dir.y > 0.018) {
           vec2 cUv = dir.xz / (dir.y + 0.28) * 0.24 + vec2(uTime * 0.0026, uTime * 0.0011);
 
-          // High wispy cirrus (visible in crisp morning & noon)
-          float cirrusN = texture2D(uCloudNoise, cUv * 0.85 + vec2(uTime * 0.0014, 0.0)).b;
-          float cirrusAmt = cirrusN * smoothstep(0.02, 0.25, dir.y) * 0.28 * (1.0 - uNight * 0.82);
-          col = mix(col, mix(vec3(0.96, 0.98, 1.0), uSunColor, 0.35), cirrusAmt);
+          // High wispy cirrus (MID & HIGH)
+          if (uShaderQuality >= 0.5) {
+            float cirrusN = texture2D(uCloudNoise, cUv * 0.85 + vec2(uTime * 0.0014, 0.0)).b;
+            float cirrusAmt = cirrusN * smoothstep(0.02, 0.25, dir.y) * 0.28 * (1.0 - uNight * 0.82);
+            col = mix(col, mix(vec3(0.96, 0.98, 1.0), uSunColor, 0.35), cirrusAmt);
+          }
 
-          // Layered puffy cumulus (R = silhouette, G = inner cotton volume)
+          // Layered puffy cumulus (LOW = 1 tap, MID/HIGH = 2 taps + directional self-shadow)
           vec4 c1 = texture2D(uCloudNoise, cUv);
-          vec4 c2 = texture2D(uCloudNoise, cUv * 2.05 + vec2(0.37, 0.19));
-          float density = c1.r * 0.68 + c2.r * 0.32;
-          float coreVol = c1.g * 0.65 + c2.g * 0.35;
+          float density = c1.r;
+          float coreVol = c1.g;
+          float lit = clamp(coreVol * 0.65 + 0.35, 0.0, 1.0);
+          if (uShaderQuality >= 0.5) {
+            vec4 c2 = texture2D(uCloudNoise, cUv * 2.05 + vec2(0.37, 0.19));
+            density = c1.r * 0.68 + c2.r * 0.32;
+            coreVol = c1.g * 0.65 + c2.g * 0.35;
+            vec2 sunStep = normalize(sunDirN.xz + vec2(0.001)) * 0.032;
+            float sSample = texture2D(uCloudNoise, cUv + sunStep).r * 0.68 +
+                            texture2D(uCloudNoise, (cUv + sunStep) * 2.05 + vec2(0.37, 0.19)).r * 0.32;
+            lit = clamp((density - sSample) * 3.0 + coreVol * 0.55 + 0.28, 0.0, 1.0);
+          }
 
           // Pagi (0.20) = few light clouds, Siang/Sore (0.62..0.66) = rich cumulus, Malam (0.12) = sparse
           float thresh = mix(0.68, 0.28, clamp(uCloudCover, 0.0, 1.0));
           float shape = smoothstep(thresh, thresh + 0.095, density);
-
-          // Directional lighting toward sun
-          vec2 sunStep = normalize(sunDirN.xz + vec2(0.001)) * 0.032;
-          float sSample = texture2D(uCloudNoise, cUv + sunStep).r * 0.68 +
-                          texture2D(uCloudNoise, (cUv + sunStep) * 2.05 + vec2(0.37, 0.19)).r * 0.32;
-          float lit = clamp((density - sSample) * 3.0 + coreVol * 0.55 + 0.28, 0.0, 1.0);
 
           // Cloud color palettes: Day -> Sunset Glow (Sore) -> Night
           vec3 dayShadow = vec3(0.60, 0.74, 0.91);
@@ -774,6 +899,7 @@ export function createCartoonWaterMaterial(opts: CartoonWaterOptions = {}): THRE
       uFoamMode: { value: foamModeInt },
       uFoamWidth: { value: opts.foamWidth ?? 0.065 },
       uFoamStrength: { value: opts.foamStrength ?? 0.85 },
+      uShaderQuality: WORLD_SHADER_UNIFORMS.uShaderQuality,
     },
     vertexShader: /* glsl */ `
       #include <fog_pars_vertex>
@@ -803,6 +929,7 @@ export function createCartoonWaterMaterial(opts: CartoonWaterOptions = {}): THRE
       uniform float uFoamMode;
       uniform float uFoamWidth;
       uniform float uFoamStrength;
+      uniform float uShaderQuality;
       uniform sampler2D uWaterImage;
       uniform sampler2D uDisplacement;
       uniform sampler2D uSpecularMap;
@@ -826,43 +953,51 @@ export function createCartoonWaterMaterial(opts: CartoonWaterOptions = {}): THRE
 
         vec3 baseWater = mix(texture2D(uWaterImage, warpedUv).rgb, uWaterColor, uWaterAmt);
 
-        vec3 specBase =
-          texture2D(uSpecularMap, vWaterUv * uSpecularScale + uTime * uSpecularSpeed).rgb *
-          texture2D(uSpecularMap, vWaterUv * uSpecularScale - uTime * uSpecularSpeed).rgb;
+        vec3 specular = vec3(0.0);
+        float specNoiseDarken = 0.0;
+        if (uShaderQuality >= 0.5) {
+          vec3 specBase =
+            texture2D(uSpecularMap, vWaterUv * uSpecularScale + uTime * uSpecularSpeed).rgb *
+            texture2D(uSpecularMap, vWaterUv * uSpecularScale - uTime * uSpecularSpeed).rgb;
 
-        vec3 specular = specBase;
-        float specLen = length(specBase);
-        if (specLen > uSpecularMax && specLen < uSpecularPop) {
-          specular *= 0.0;
+          specular = specBase;
+          float specLen = length(specBase);
+          if (specLen > uSpecularMax && specLen < uSpecularPop) {
+            specular *= 0.0;
+          }
+
+          specNoiseDarken =
+            (length(texture2D(uSpecularMap, vWaterUv * 0.25 - uTime * uSpecularSpeed * 0.5).rgb) / 1.732) *
+            3.0 - 1.0;
+          specNoiseDarken = clamp(specNoiseDarken, 0.0, 1.0);
+          specular *= uSpecularBrightness * specNoiseDarken;
         }
 
-        float specNoiseDarken =
-          (length(texture2D(uSpecularMap, vWaterUv * 0.25 - uTime * uSpecularSpeed * 0.5).rgb) / 1.732) *
-          3.0 - 1.0;
-        specNoiseDarken = clamp(specNoiseDarken, 0.0, 1.0);
-        specular *= uSpecularBrightness * specNoiseDarken;
-
-        // Shoreline foam & shallow-to-deep depth tint
+        // Shoreline foam & shallow-to-deep depth tint (MID & HIGH)
         float foamMask = 0.0;
         float shallowMask = 0.0;
-        if (uFoamMode > 0.5) {
-          float edgeDist = 1.0;
-          if (uFoamMode < 1.5) {
-            edgeDist = min(vLocalUv.y, 1.0 - vLocalUv.y);
-          } else if (uFoamMode < 2.5) {
-            edgeDist = min(vLocalUv.x, 1.0 - vLocalUv.x);
-          } else {
-            edgeDist = clamp(0.5 - length(vLocalUv - 0.5), 0.0, 0.5);
+        if (uShaderQuality >= 0.5) {
+          if (uFoamMode > 0.5) {
+            float edgeDist = 1.0;
+            if (uFoamMode < 1.5) {
+              edgeDist = min(vLocalUv.y, 1.0 - vLocalUv.y);
+            } else if (uFoamMode < 2.5) {
+              edgeDist = min(vLocalUv.x, 1.0 - vLocalUv.x);
+            } else {
+              edgeDist = clamp(0.5 - length(vLocalUv - 0.5), 0.0, 0.5);
+            }
+            if (uShaderQuality >= 1.5) {
+              shallowMask = 1.0 - smoothstep(0.0, uFoamWidth * 2.4, edgeDist);
+            }
+            float ripple = sin(edgeDist * 70.0 - uTime * 3.0 + disp.r * 5.2) * 0.5 + 0.5;
+            float bandOuter = 1.0 - smoothstep(0.0, uFoamWidth * 0.42 + disp.r * uFoamWidth * 0.25, edgeDist);
+            float bandInner = smoothstep(0.62, 0.85, ripple) * (1.0 - smoothstep(0.0, uFoamWidth, edgeDist));
+            foamMask = clamp(bandOuter + bandInner * 0.65, 0.0, 1.0) * uFoamStrength;
+          } else if (uShaderQuality >= 1.5) {
+            // Open ocean subtle stylized wave-crest foam highlights (HIGH only)
+            float crest = smoothstep(0.64, 0.80, disp.r) * smoothstep(0.32, 0.72, specNoiseDarken);
+            foamMask = crest * uFoamStrength;
           }
-          shallowMask = 1.0 - smoothstep(0.0, uFoamWidth * 2.4, edgeDist);
-          float ripple = sin(edgeDist * 70.0 - uTime * 3.0 + disp.r * 5.2) * 0.5 + 0.5;
-          float bandOuter = 1.0 - smoothstep(0.0, uFoamWidth * 0.42 + disp.r * uFoamWidth * 0.25, edgeDist);
-          float bandInner = smoothstep(0.62, 0.85, ripple) * (1.0 - smoothstep(0.0, uFoamWidth, edgeDist));
-          foamMask = clamp(bandOuter + bandInner * 0.65, 0.0, 1.0) * uFoamStrength;
-        } else {
-          // Open ocean subtle stylized wave-crest foam highlights
-          float crest = smoothstep(0.64, 0.80, disp.r) * smoothstep(0.32, 0.72, specNoiseDarken);
-          foamMask = crest * uFoamStrength;
         }
 
         vec3 shallowWater = mix(baseWater, vec3(0.24, 0.86, 0.96), 0.34);
@@ -900,7 +1035,12 @@ export const WORLD_SHADER_UNIFORMS = {
   uCloudShadowMap: { value: null as THREE.Texture | null },
   uWaterNoiseMap: { value: null as THREE.Texture | null },
   uSpeedRatio: { value: 0.0 },
+  uShaderQuality: { value: 1.0 },
 };
+
+export function setGlobalShaderQuality(tier: 0 | 1 | 2): void {
+  WORLD_SHADER_UNIFORMS.uShaderQuality.value = tier;
+}
 
 function ensureWorldShaderTextures(): void {
   if (!WORLD_SHADER_UNIFORMS.uCloudShadowMap.value) {
@@ -982,6 +1122,7 @@ export function patchAsphaltAndCloudMaterial(mat: THREE.MeshStandardMaterial): v
     shader.uniforms.uGlobalSkyTint = WORLD_SHADER_UNIFORMS.uGlobalSkyTint;
     shader.uniforms.uCloudShadowMap = WORLD_SHADER_UNIFORMS.uCloudShadowMap;
     shader.uniforms.uWaterNoiseMap = WORLD_SHADER_UNIFORMS.uWaterNoiseMap;
+    shader.uniforms.uShaderQuality = WORLD_SHADER_UNIFORMS.uShaderQuality;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -1009,6 +1150,7 @@ export function patchAsphaltAndCloudMaterial(mat: THREE.MeshStandardMaterial): v
         uniform float uGlobalWetness;
         uniform float uGlobalCloudCover;
         uniform float uGlobalNight;
+        uniform float uShaderQuality;
         uniform vec3 uGlobalSkyTint;
         uniform sampler2D uCloudShadowMap;
         uniform sampler2D uWaterNoiseMap;
@@ -1017,26 +1159,32 @@ export function patchAsphaltAndCloudMaterial(mat: THREE.MeshStandardMaterial): v
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        float macroA = texture2D(uWaterNoiseMap, vWorldPosCustom.xz * 0.042).r;
-        float macroB = texture2D(uWaterNoiseMap, vWorldPosCustom.xz * 0.17).r;
-        float asphaltVar = mix(0.92, 1.08, macroA * 0.65 + macroB * 0.35);
-        float puddleVal = texture2D(uWaterNoiseMap, vWorldPosCustom.xz * 0.028 + vec2(0.14, 0.29)).r;
-        float puddleMask = smoothstep(0.47, 0.63, puddleVal) * uGlobalWetness;
-        diffuseColor.rgb *= asphaltVar * mix(1.0, 0.68, puddleMask * 0.75);`
+        float puddleMask = 0.0;
+        if (uShaderQuality >= 0.5) {
+          float macroA = texture2D(uWaterNoiseMap, vWorldPosCustom.xz * 0.042).r;
+          float macroB = texture2D(uWaterNoiseMap, vWorldPosCustom.xz * 0.17).r;
+          float asphaltVar = mix(0.92, 1.08, macroA * 0.65 + macroB * 0.35);
+          float puddleVal = texture2D(uWaterNoiseMap, vWorldPosCustom.xz * 0.028 + vec2(0.14, 0.29)).r;
+          puddleMask = smoothstep(0.47, 0.63, puddleVal) * uGlobalWetness;
+          diffuseColor.rgb *= asphaltVar * mix(1.0, 0.68, puddleMask * 0.75);
+        }`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.38, uGlobalWetness * 0.8);
-        roughnessFactor = mix(roughnessFactor, 0.06, puddleMask);`
+        if (uShaderQuality >= 0.5) {
+          roughnessFactor = mix(roughnessFactor, 0.38, uGlobalWetness * 0.8);
+          roughnessFactor = mix(roughnessFactor, 0.06, puddleMask);
+        }`
       )
       .replace(
         '#include <dithering_fragment>',
-        `{
+        `if (uShaderQuality >= 0.5) {
           vec2 cloudUv = vWorldPosCustom.xz * 0.0021 + vec2(uGlobalTime * 0.0026, uGlobalTime * 0.0011);
           float cloudVal = texture2D(uCloudShadowMap, cloudUv).r;
           float cloudShade = smoothstep(0.45, 0.78, cloudVal) * clamp(uGlobalCloudCover * 1.25, 0.0, 1.0);
-          gl_FragColor.rgb *= 1.0 - cloudShade * 0.22 * (1.0 - uGlobalNight * 0.9);
+          float csMult = uShaderQuality >= 1.5 ? 0.22 : 0.16;
+          gl_FragColor.rgb *= 1.0 - cloudShade * csMult * (1.0 - uGlobalNight * 0.9);
           if (puddleMask > 0.02) {
             float fresnel = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
             vec3 puddleRefl = mix(uGlobalSkyTint * 0.42, vec3(0.14, 0.22, 0.36), uGlobalNight);
@@ -1061,6 +1209,7 @@ export function patchCloudShadowMaterial(
     shader.uniforms.uGlobalNight = WORLD_SHADER_UNIFORMS.uGlobalNight;
     shader.uniforms.uCloudShadowMap = WORLD_SHADER_UNIFORMS.uCloudShadowMap;
     shader.uniforms.uWaterNoiseMap = WORLD_SHADER_UNIFORMS.uWaterNoiseMap;
+    shader.uniforms.uShaderQuality = WORLD_SHADER_UNIFORMS.uShaderQuality;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -1086,6 +1235,7 @@ export function patchCloudShadowMaterial(
       uniform float uGlobalTime;
       uniform float uGlobalCloudCover;
       uniform float uGlobalNight;
+      uniform float uShaderQuality;
       uniform sampler2D uCloudShadowMap;
       uniform sampler2D uWaterNoiseMap;
       varying vec3 vWorldPosCustom;`
@@ -1095,18 +1245,21 @@ export function patchCloudShadowMaterial(
       frag = frag.replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        float gMacro = texture2D(uWaterNoiseMap, vWorldPosCustom.xz * 0.011).r;
-        diffuseColor.rgb *= mix(vec3(0.88, 0.96, 0.86), vec3(1.08, 1.04, 0.86), gMacro);`
+        if (uShaderQuality >= 0.5) {
+          float gMacro = texture2D(uWaterNoiseMap, vWorldPosCustom.xz * 0.011).r;
+          diffuseColor.rgb *= mix(vec3(0.88, 0.96, 0.86), vec3(1.08, 1.04, 0.86), gMacro);
+        }`
       );
     }
 
     frag = frag.replace(
       '#include <dithering_fragment>',
-      `{
+      `if (uShaderQuality >= 0.5) {
         vec2 cloudUv = vWorldPosCustom.xz * 0.0021 + vec2(uGlobalTime * 0.0026, uGlobalTime * 0.0011);
         float cloudVal = texture2D(uCloudShadowMap, cloudUv).r;
         float cloudShade = smoothstep(0.45, 0.78, cloudVal) * clamp(uGlobalCloudCover * 1.25, 0.0, 1.0);
-        gl_FragColor.rgb *= 1.0 - cloudShade * 0.24 * (1.0 - uGlobalNight * 0.9);
+        float csMult = uShaderQuality >= 1.5 ? 0.24 : 0.18;
+        gl_FragColor.rgb *= 1.0 - cloudShade * csMult * (1.0 - uGlobalNight * 0.9);
       }
       #include <dithering_fragment>`
     );
@@ -1124,19 +1277,22 @@ export function patchFresnelRimMaterial(
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uGlobalSkyTint = WORLD_SHADER_UNIFORMS.uGlobalSkyTint;
     shader.uniforms.uGlobalNight = WORLD_SHADER_UNIFORMS.uGlobalNight;
+    shader.uniforms.uShaderQuality = WORLD_SHADER_UNIFORMS.uShaderQuality;
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform vec3 uGlobalSkyTint;
-        uniform float uGlobalNight;`
+        uniform float uGlobalNight;
+        uniform float uShaderQuality;`
       )
       .replace(
         '#include <dithering_fragment>',
-        `{
+        `if (uShaderQuality >= 0.5) {
           float fresnelRim = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.2);
           vec3 rimTint = mix(uGlobalSkyTint, vec3(0.32, 0.48, 0.72), uGlobalNight);
-          gl_FragColor.rgb += rimTint * fresnelRim * ${strength.toFixed(3)};
+          float qMult = uShaderQuality >= 1.5 ? 1.0 : 0.7;
+          gl_FragColor.rgb += rimTint * fresnelRim * ${(strength).toFixed(3)} * qMult;
         }
         #include <dithering_fragment>`
       );
@@ -1150,6 +1306,7 @@ export function createCinematicGradeShader(): {
     uGlobalEvening: { value: number };
     uGlobalNight: { value: number };
     uSpeedRatio: { value: number };
+    uShaderQuality: { value: number };
   };
   vertexShader: string;
   fragmentShader: string;
@@ -1160,6 +1317,7 @@ export function createCinematicGradeShader(): {
       uGlobalEvening: WORLD_SHADER_UNIFORMS.uGlobalEvening,
       uGlobalNight: WORLD_SHADER_UNIFORMS.uGlobalNight,
       uSpeedRatio: WORLD_SHADER_UNIFORMS.uSpeedRatio,
+      uShaderQuality: WORLD_SHADER_UNIFORMS.uShaderQuality,
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -1173,6 +1331,7 @@ export function createCinematicGradeShader(): {
       uniform float uGlobalEvening;
       uniform float uGlobalNight;
       uniform float uSpeedRatio;
+      uniform float uShaderQuality;
       varying vec2 vUv;
 
       void main() {
@@ -1180,8 +1339,10 @@ export function createCinematicGradeShader(): {
         float dist = length(centered);
         vec3 col = texture2D(tDiffuse, vUv).rgb;
 
-        // Lightweight outer-edge radial speed blur when sprinting / descending fast
-        float blurAmt = smoothstep(0.32, 0.85, dist) * smoothstep(0.35, 1.0, uSpeedRatio) * 0.012;
+        // Lightweight outer-edge radial speed blur when sprinting / descending fast (HIGH only)
+        float blurAmt = uShaderQuality >= 1.5
+          ? smoothstep(0.32, 0.85, dist) * smoothstep(0.35, 1.0, uSpeedRatio) * 0.012
+          : 0.0;
         if (blurAmt > 0.0005) {
           vec2 dir = centered * blurAmt;
           vec3 s1 = texture2D(tDiffuse, vUv - dir * 0.5).rgb;

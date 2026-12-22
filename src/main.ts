@@ -8,8 +8,10 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import {
   createCinematicGradeShader,
   createProceduralSkyEnvMap,
+  setGlobalShaderQuality,
   updateWorldShaderUniforms,
 } from './assets/shaders';
+import { GRAPHICS_QUALITY_CONFIG } from './core/graphics';
 
 import {
   countUncachedAssets,
@@ -364,7 +366,8 @@ function main(): void {
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2('#cfe3f0', 0.00072);
-  scene.environment = createProceduralSkyEnvMap(renderer);
+  const skyEnvTex = createProceduralSkyEnvMap(renderer);
+  scene.environment = skyEnvTex;
   scene.environmentIntensity = 0.52;
 
   const camera = new THREE.PerspectiveCamera(
@@ -1072,22 +1075,53 @@ function main(): void {
   };
 
   let qualityPreset: QualityPreset = loadQualityPreset(isMobileTouch());
-  let cullDist = qualityPreset === 'ringan' ? 75 : qualityPreset === 'standar' ? 120 : 160;
+  let cullDist = GRAPHICS_QUALITY_CONFIG[qualityPreset].cullDist;
+  let currentShadowMapSize = shadowMapSize;
 
   const applyQualityPreset = (preset: QualityPreset): void => {
     qualityPreset = preset;
     saveQualityPreset(preset);
-    cullDist = preset === 'ringan' ? 75 : preset === 'standar' ? 120 : 160;
-    const maxDpr = preset === 'ringan' ? 1.0 : preset === 'standar' ? 1.35 : 1.5;
+    const cfg = GRAPHICS_QUALITY_CONFIG[preset];
+    const mobile = isMobileTouch();
+    setGlobalShaderQuality(cfg.shaderTier);
+    cullDist = cfg.cullDist;
+    if (camera.far !== cfg.cameraFar) {
+      camera.far = cfg.cameraFar;
+      camera.updateProjectionMatrix();
+    }
+    const maxDpr = mobile ? cfg.maxDprMobile : cfg.maxDprDesktop;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
-    renderer.shadowMap.enabled = preset !== 'ringan';
-    if (preset === 'ringan') sun.castShadow = false;
+    scene.environment = cfg.iblScale > 0 ? skyEnvTex : null;
+
+    if (!cfg.shadowsEnabled) {
+      sun.castShadow = false;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
+    } else {
+      renderer.shadowMap.autoUpdate = true;
+      sun.castShadow = true;
+      const targetMapSize = mobile ? cfg.shadowMapMobile : cfg.shadowMapDesktop;
+      if (targetMapSize !== currentShadowMapSize) {
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+        sun.shadow.mapSize.set(targetMapSize, targetMapSize);
+        currentShadowMapSize = targetMapSize;
+      }
+      sun.shadow.camera.left = -cfg.shadowExtent;
+      sun.shadow.camera.right = cfg.shadowExtent;
+      sun.shadow.camera.top = cfg.shadowExtent;
+      sun.shadow.camera.bottom = -cfg.shadowExtent;
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+
+    freeRoamWorld?.setGraphicsQuality(preset);
     syncViewportSize(true);
   };
   applyQualityPreset(qualityPreset);
 
   const updateFollowSunShadow = (fx: number, fy: number, fz: number): void => {
-    if (qualityPreset === 'ringan' || phase === 'shop_garage' || weather.currentNightLevel > 0.72) {
+    const cfg = GRAPHICS_QUALITY_CONFIG[qualityPreset];
+    if (!cfg.shadowsEnabled || phase === 'shop_garage' || weather.currentNightLevel > 0.72) {
       sun.castShadow = false;
       return;
     }
@@ -1104,10 +1138,11 @@ function main(): void {
 
   const renderScene = (): void => {
     syncViewportSize(false);
-    if (qualityPreset === 'tinggi' || qualityPreset === 'standar') {
+    const cfg = GRAPHICS_QUALITY_CONFIG[qualityPreset];
+    if (cfg.cinematicGrade || cfg.bloomMode !== 'off') {
       bloomPass.enabled =
-        qualityPreset === 'tinggi' || (qualityPreset === 'standar' && timeOfDay === 'malam');
-      cinematicPass.enabled = phase !== 'shop_garage';
+        cfg.bloomMode === 'always' || (cfg.bloomMode === 'night' && timeOfDay === 'malam');
+      cinematicPass.enabled = cfg.cinematicGrade && phase !== 'shop_garage';
       composer.render();
     } else {
       renderer.render(scene, camera);
@@ -1863,6 +1898,7 @@ function main(): void {
     freeRoamWorld = new FreeRoamWorld();
     freeRoamWorld.setWeather(weather.mode);
     freeRoamWorld.setTimeOfDay(timeOfDay);
+    freeRoamWorld.setGraphicsQuality(qualityPreset);
     freeRoamSim = new FreeRoamSimulation(selectedBike);
     freeRoamEvents = new FreeRoamEventManager(freeRoamWorld);
     freeRoamSim.player.cyclistId = selectedCyclist;
@@ -3944,6 +3980,7 @@ function main(): void {
   const qualityTagEl = document.getElementById('quality-tag');
   const qualityCounterEl = document.getElementById('quality-counter');
   const qualityDotsEl = document.getElementById('quality-dots');
+  const qualitySpecGridEl = document.getElementById('quality-spec-grid');
   let qualityDotBtns: HTMLButtonElement[] = [];
 
   const syncQualityCarouselUI = (dir: -1 | 0 | 1 = 0): void => {
@@ -3952,9 +3989,35 @@ function main(): void {
       QUALITY_CATALOG.findIndex((q) => q.id === qualityPreset)
     );
     const entry = QUALITY_CATALOG[idx];
+    const cfg = GRAPHICS_QUALITY_CONFIG[entry.id];
+    const mobile = isMobileTouch();
     if (qualityNameEl) qualityNameEl.textContent = t(entry.nameKey);
     if (qualityTagEl) qualityTagEl.textContent = t(entry.tagKey);
     if (qualityCounterEl) qualityCounterEl.textContent = `${idx + 1} / ${QUALITY_CATALOG.length}`;
+    if (qualitySpecGridEl) {
+      const dprVal = Math.min(window.devicePixelRatio || 1, mobile ? cfg.maxDprMobile : cfg.maxDprDesktop);
+      const shadowVal = cfg.shadowsEnabled
+        ? `${mobile ? cfg.shadowMapMobile : cfg.shadowMapDesktop}px`
+        : t('qspec_off');
+      const glslVal =
+        cfg.shaderTier === 0 ? t('qspec_fast') : cfg.shaderTier === 1 ? t('qspec_std') : t('qspec_full');
+      const postVal =
+        cfg.bloomMode === 'off'
+          ? t('qspec_off')
+          : cfg.bloomMode === 'night'
+            ? t('qspec_grade_night')
+            : t('qspec_full_bloom');
+      const specs: Array<[string, string]> = [
+        [t('qspec_res'), `${dprVal.toFixed(2)}×`],
+        [t('qspec_shadow'), shadowVal],
+        [t('qspec_glsl'), glslVal],
+        [t('qspec_post'), postVal],
+        [t('qspec_view'), `${cfg.cullDist}m`],
+      ];
+      qualitySpecGridEl.innerHTML = specs
+        .map(([k, v]) => `<div class="quality-spec-chip"><span>${k}</span><strong>${v}</strong></div>`)
+        .join('');
+    }
     qualityDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
     triggerSlideAnim(qualitySlideEl, dir);
   };
@@ -6012,10 +6075,11 @@ function main(): void {
             : Math.abs(player.speed) * 3.6;
     const speedRatio =
       phase === 'racing' ? THREE.MathUtils.clamp((activeSpeedKmh - 28) / 34, 0, 1) : 0;
+    const qCfg = GRAPHICS_QUALITY_CONFIG[qualityPreset];
     const windStrength =
-      gameMode === 'coastal_gravel' && coastalSim
+      (gameMode === 'coastal_gravel' && coastalSim
         ? 1.0 + Math.abs(coastalSim.currentWindSpeedKmh) / 22 + weather.currentWetness * 0.65
-        : 1.0 + weather.currentWetness * 0.75;
+        : 1.0 + weather.currentWetness * 0.75) * qCfg.windScale;
     updateWorldShaderUniforms({
       time: elapsed,
       windStrength,
@@ -6024,14 +6088,15 @@ function main(): void {
       night: weather.currentNightLevel,
       evening: weather.currentEveningLevel,
       skyTint: weather.currentHemiColor,
-      speedRatio,
+      speedRatio: qCfg.speedBlur ? speedRatio : 0,
     });
     if (scene.environment) {
-      scene.environmentIntensity = THREE.MathUtils.clamp(
-        0.56 - weather.currentNightLevel * 0.40 - weather.currentEveningLevel * 0.14 - weather.currentWetness * 0.08,
-        0.14,
-        0.62
-      );
+      scene.environmentIntensity =
+        THREE.MathUtils.clamp(
+          0.56 - weather.currentNightLevel * 0.40 - weather.currentEveningLevel * 0.14 - weather.currentWetness * 0.08,
+          0.14,
+          0.62
+        ) * qCfg.iblScale;
     }
 
     if (
