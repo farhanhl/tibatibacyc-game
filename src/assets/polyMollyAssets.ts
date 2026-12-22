@@ -3,6 +3,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { fetchCachedArrayBuffer } from './assetCache';
+import {
+  getPainterlyGrassTexture,
+  patchCloudShadowMaterial,
+  patchFoliageWindMaterial,
+  patchFresnelRimMaterial,
+} from './shaders';
 
 export interface PolyAssetTemplate {
   scene: THREE.Group;
@@ -217,25 +223,52 @@ export function getUnloadedPolyAssets(relPaths: readonly string[]): string[] {
   return Array.from(new Set(relPaths)).filter((p) => !loadedAssetPaths.has(p));
 }
 
+function getPolyShadowFlags(relPath: string): { cast: boolean; receive: boolean } {
+  if (
+    relPath === POLY_UTILITIES.groundTileWater ||
+    relPath === POLY_UTILITIES.groundMarkingLine ||
+    relPath === POLY_UTILITIES.groundMarkingArrow
+  ) {
+    return { cast: false, receive: false };
+  }
+  if (
+    relPath === POLY_UTILITIES.groundTileGrass ||
+    relPath === POLY_UTILITIES.groundTileDirt ||
+    relPath === POLY_UTILITIES.groundTileGravel ||
+    relPath === POLY_UTILITIES.groundTileSand ||
+    relPath === POLY_UTILITIES.pavingTile ||
+    relPath === POLY_UTILITIES.crosswalk ||
+    relPath === POLY_UTILITIES.curbCorner ||
+    relPath === POLY_UTILITIES.drainCover ||
+    relPath === POLY_UTILITIES.speedBump
+  ) {
+    return { cast: false, receive: true };
+  }
+  return { cast: true, receive: true };
+}
+
 function normalizeMaterialForNoEnvMap(mat: THREE.Material): void {
   if (mat instanceof THREE.MeshStandardMaterial) {
-    mat.metalness = Math.min(mat.metalness, 0.42);
-    mat.roughness = Math.max(mat.roughness, 0.36);
+    mat.metalness = Math.min(mat.metalness, 0.48);
+    mat.roughness = Math.max(mat.roughness, 0.32);
   }
 }
 
 const polyWindowGlowMats = new Set<THREE.MeshStandardMaterial>();
 const polyLampGlowMats = new Set<THREE.MeshStandardMaterial>();
-let polyNightActive = false;
-let polyEveningActive = false;
+let polyNightLevel = 0;
+let polyEveningLevel = 0;
+const POLY_WIN_EVEN_COL = new THREE.Color(0xffb85c);
+const POLY_WIN_NIGHT_COL = new THREE.Color(0xffc96b);
+const POLY_LAMP_EVEN_COL = new THREE.Color(0xffca7a);
+const POLY_LAMP_NIGHT_COL = new THREE.Color(0xffe49e);
 
 function applyPolyWindowGlow(mat: THREE.MeshStandardMaterial): void {
-  if (polyNightActive) {
-    mat.emissive.setHex(0xffc96b);
-    mat.emissiveIntensity = 0.72;
-  } else if (polyEveningActive) {
-    mat.emissive.setHex(0xffb85c);
-    mat.emissiveIntensity = 0.28;
+  const intensity = Math.max(polyNightLevel * 0.72, polyEveningLevel * 0.28);
+  if (intensity > 0.005) {
+    const denom = Math.max(0.001, polyNightLevel + polyEveningLevel);
+    mat.emissive.lerpColors(POLY_WIN_EVEN_COL, POLY_WIN_NIGHT_COL, polyNightLevel / denom);
+    mat.emissiveIntensity = intensity;
   } else {
     mat.emissive.setHex(0x000000);
     mat.emissiveIntensity = 0;
@@ -243,23 +276,29 @@ function applyPolyWindowGlow(mat: THREE.MeshStandardMaterial): void {
 }
 
 function applyPolyLampGlow(mat: THREE.MeshStandardMaterial): void {
-  if (polyNightActive) {
-    mat.emissive.setHex(0xffe49e);
-    mat.emissiveIntensity = 2.1;
-  } else if (polyEveningActive) {
-    mat.emissive.setHex(0xffca7a);
-    mat.emissiveIntensity = 0.7;
+  const intensity = Math.max(polyNightLevel * 2.1, polyEveningLevel * 0.7);
+  if (intensity > 0.005) {
+    const denom = Math.max(0.001, polyNightLevel + polyEveningLevel);
+    mat.emissive.lerpColors(POLY_LAMP_EVEN_COL, POLY_LAMP_NIGHT_COL, polyNightLevel / denom);
+    mat.emissiveIntensity = intensity;
   } else {
     mat.emissive.setHex(0x000000);
     mat.emissiveIntensity = 0;
   }
 }
 
-export function setPolyNightMode(isNight: boolean, isEvening = false): void {
-  polyNightActive = isNight;
-  polyEveningActive = !isNight && isEvening;
+export function setPolyAtmosphereLevels(nightLevel: number, eveningLevel: number): void {
+  const nl = THREE.MathUtils.clamp(nightLevel, 0, 1);
+  const el = THREE.MathUtils.clamp(eveningLevel, 0, 1);
+  if (Math.abs(nl - polyNightLevel) < 0.004 && Math.abs(el - polyEveningLevel) < 0.004) return;
+  polyNightLevel = nl;
+  polyEveningLevel = el;
   for (const mat of polyWindowGlowMats) applyPolyWindowGlow(mat);
   for (const mat of polyLampGlowMats) applyPolyLampGlow(mat);
+}
+
+export function setPolyNightMode(isNight: boolean, isEvening = false): void {
+  setPolyAtmosphereLevels(isNight ? 1 : 0, !isNight && isEvening ? 1 : 0);
 }
 
 export function loadPolyAsset(relPath: string): Promise<PolyAssetTemplate> {
@@ -276,18 +315,54 @@ export function loadPolyAsset(relPath: string): Promise<PolyAssetTemplate> {
             '',
             (gltf) => {
               const root = gltf.scene;
+              const shadowFlags = getPolyShadowFlags(relPath);
+              const isGrassTile = relPath === POLY_UTILITIES.groundTileGrass;
               let isSkinned = false;
               const skinnedMeshes: THREE.SkinnedMesh[] = [];
 
               root.traverse((obj) => {
                 if (obj instanceof THREE.SkinnedMesh) {
                   isSkinned = true;
+                  obj.frustumCulled = false;
                   if (obj.visible) skinnedMeshes.push(obj);
                 }
                 if (obj instanceof THREE.Mesh) {
                   if (/^col_/i.test(obj.name)) {
                     obj.visible = false;
+                  } else {
+                    obj.castShadow = shadowFlags.cast;
+                    obj.receiveShadow = shadowFlags.receive;
                   }
+                  if (isGrassTile && !Array.isArray(obj.material) && obj.material instanceof THREE.MeshStandardMaterial) {
+                    const m = obj.material;
+                    if (!m.map || m.color.g >= m.color.r * 1.05) {
+                      if (!obj.geometry.getAttribute('uv')) {
+                        const posAttr = obj.geometry.getAttribute('position');
+                        if (posAttr) {
+                          const uvs = new Float32Array(posAttr.count * 2);
+                          for (let vi = 0; vi < posAttr.count; vi++) {
+                            uvs[vi * 2] = posAttr.getX(vi) * 0.5;
+                            uvs[vi * 2 + 1] = posAttr.getZ(vi) * 0.5;
+                          }
+                          obj.geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+                        }
+                      }
+                      const grassMat = m.clone();
+                      const grassTex = getPainterlyGrassTexture().clone();
+                      grassTex.repeat.set(8, 8);
+                      grassTex.needsUpdate = true;
+                      grassMat.map = grassTex;
+                      grassMat.color.setHex(0xffffff);
+                      grassMat.roughness = 0.92;
+                      grassMat.metalness = 0.0;
+                      patchCloudShadowMaterial(grassMat, true);
+                      obj.material = grassMat;
+                    }
+                  }
+                  const isTreeFoliage =
+                    relPath.startsWith('tree/') && relPath !== POLY_TREES.deadTree;
+                  const isVehicleOrHelmet =
+                    relPath.startsWith('vehicles/') || relPath.includes('helmet');
                   if (!Array.isArray(obj.material) && obj.material instanceof THREE.MeshStandardMaterial) {
                     const isLampMesh =
                       (relPath === POLY_UTILITIES.streetLamp && /^heads$/i.test(obj.name)) ||
@@ -303,9 +378,20 @@ export function loadPolyAsset(relPath: string): Promise<PolyAssetTemplate> {
                       applyPolyLampGlow(glowMat);
                     } else if (isWindowMesh) {
                       const winMat = obj.material.clone();
+                      patchFresnelRimMaterial(winMat, 0.34);
                       obj.material = winMat;
                       polyWindowGlowMats.add(winMat);
                       applyPolyWindowGlow(winMat);
+                    } else if (isTreeFoliage) {
+                      const isBush = relPath === POLY_TREES.bush;
+                      patchFoliageWindMaterial(
+                        obj.material,
+                        isBush ? 0.06 : 0.12,
+                        isBush ? 0.15 : 0.65,
+                        isBush ? 1.2 : 4.2
+                      );
+                    } else if (isVehicleOrHelmet) {
+                      patchFresnelRimMaterial(obj.material, 0.22);
                     }
                   }
                   if (Array.isArray(obj.material)) {
@@ -688,6 +774,11 @@ export function instantiatePolyCharacter(
 ): PolyCharacterInstance {
   const cloned = cloneSkeleton(tpl.scene) as THREE.Group;
   cloned.scale.setScalar(scale);
+  cloned.traverse((obj) => {
+    if (obj instanceof THREE.SkinnedMesh) {
+      obj.frustumCulled = false;
+    }
+  });
 
   const mixer = new THREE.AnimationMixer(cloned);
   let activeAction: THREE.AnimationAction | null = null;
@@ -741,10 +832,14 @@ function buildStaticInstancedMesh(
   material: THREE.Material | THREE.Material[],
   transforms: PolyInstanceTransform[],
   dummy: THREE.Object3D,
-  parent: THREE.Object3D
+  parent: THREE.Object3D,
+  castShadow = false,
+  receiveShadow = false
 ): void {
   const inst = new THREE.InstancedMesh(geo, material, transforms.length);
   inst.frustumCulled = false;
+  inst.castShadow = castShadow;
+  inst.receiveShadow = receiveShadow;
   for (let i = 0; i < transforms.length; i++) {
     const t = transforms[i];
     dummy.position.set(t.x, t.y, t.z);
@@ -774,6 +869,7 @@ export function buildInstancedPolyModel(
         }
       });
 
+      const shadowFlags = getPolyShadowFlags(relPath);
       const dummy = new THREE.Object3D();
       const singleMatBuckets = new Map<THREE.Material, THREE.Mesh[]>();
       const multiMatMeshes: THREE.Mesh[] = [];
@@ -795,7 +891,7 @@ export function buildInstancedPolyModel(
         if (group.length === 1) {
           const geo = group[0].geometry.clone();
           geo.applyMatrix4(group[0].matrixWorld);
-          buildStaticInstancedMesh(geo, mat, transforms, dummy, parent);
+          buildStaticInstancedMesh(geo, mat, transforms, dummy, parent, shadowFlags.cast, shadowFlags.receive);
           continue;
         }
 
@@ -826,12 +922,12 @@ export function buildInstancedPolyModel(
 
         if (merged) {
           merged.computeBoundingSphere();
-          buildStaticInstancedMesh(merged, mat, transforms, dummy, parent);
+          buildStaticInstancedMesh(merged, mat, transforms, dummy, parent, shadowFlags.cast, shadowFlags.receive);
         } else {
           for (const m of group) {
             const geo = m.geometry.clone();
             geo.applyMatrix4(m.matrixWorld);
-            buildStaticInstancedMesh(geo, mat, transforms, dummy, parent);
+            buildStaticInstancedMesh(geo, mat, transforms, dummy, parent, shadowFlags.cast, shadowFlags.receive);
           }
         }
       }
@@ -839,7 +935,7 @@ export function buildInstancedPolyModel(
       for (const mesh of multiMatMeshes) {
         const geo = mesh.geometry.clone();
         geo.applyMatrix4(mesh.matrixWorld);
-        buildStaticInstancedMesh(geo, mesh.material, transforms, dummy, parent);
+        buildStaticInstancedMesh(geo, mesh.material, transforms, dummy, parent, shadowFlags.cast, shadowFlags.receive);
       }
     })
     .catch(() => { });

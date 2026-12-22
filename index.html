@@ -674,35 +674,62 @@
     </div>
   </div>
 
-  <!-- Pause Menu Overlay (Main Menu Style) -->
+  <!-- Pause Menu Overlay (Full Map + Controls) -->
   <section id="pause-menu" aria-labelledby="pause-heading" hidden>
-    <img class="menu-wallpaper" src="./assets/images/wallpaper.webp" alt="" aria-hidden="true" />
-    <div class="menu-scrim" aria-hidden="true"></div>
-    <div class="title-hero">
-      <div class="title-brand">
-        <div class="title-brand-text">
-          <h1 id="pause-heading">TIBA-TIBA CYCLING</h1>
-          <p id="pause-sub" class="title-sub" data-i18n="pause_default_sub">PAUSED</p>
+    <div class="pause-map-shell">
+      <aside class="pause-sidebar">
+        <div class="pause-brand">
+          <img class="pause-logo" src="./assets/images/logo.jpg" alt="" aria-hidden="true" />
+          <div>
+            <h1 id="pause-heading">TIBA-TIBA CYCLING</h1>
+            <span id="pause-mode-tag" class="pause-mode-tag" data-i18n="pause_map_title">CITY MAP</span>
+          </div>
+        </div>
+        <nav class="pause-nav" aria-label="Pause Menu" data-i18n-aria="pause_nav_aria">
+          <button id="pause-resume-btn" type="button" class="btn-primary menu-btn">
+            <span data-i18n="pause_resume">RESUME</span>
+            <span class="menu-arrow" aria-hidden="true"><i data-lucide="Play"></i></span>
+          </button>
+          <button id="pause-setting-btn" type="button" class="btn-secondary menu-btn">
+            <span data-i18n="pause_settings">SETTINGS</span>
+            <span class="menu-arrow" aria-hidden="true"><i data-lucide="Settings"></i></span>
+          </button>
+          <button id="pause-restart-btn" type="button" class="btn-secondary menu-btn">
+            <span data-i18n="pause_restart">RESTART</span>
+            <span class="menu-arrow" aria-hidden="true"><i data-lucide="RotateCcw"></i></span>
+          </button>
+          <button id="pause-main-menu-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
+            <span data-i18n="pause_main_menu">MAIN MENU</span>
+            <span class="menu-arrow" aria-hidden="true"><i data-lucide="Home"></i></span>
+          </button>
+        </nav>
+        <div id="pause-map-legend" class="pause-legend">
+          <div class="pause-legend-item"><span class="legend-swatch swatch-player"></span><span data-i18n="pause_legend_player">Your Position</span></div>
+          <div class="pause-legend-item"><span class="legend-swatch swatch-bike"></span><span data-i18n="pause_legend_bike">Your Bike</span></div>
+          <div class="pause-legend-item"><span class="legend-swatch swatch-water"></span><span data-i18n="pause_legend_water">Canal & River</span></div>
+          <div class="pause-legend-item"><span class="legend-swatch swatch-park"></span><span data-i18n="pause_legend_park">Park & Forest</span></div>
+          <div class="pause-legend-item"><span class="legend-swatch swatch-flyover"></span><span data-i18n="pause_legend_flyover">Flyover</span></div>
+        </div>
+      </aside>
+      <div id="pause-map-stage" class="pause-map-stage" aria-label="Full map">
+        <div id="pause-map-viewport" class="pause-map-viewport">
+          <svg id="pause-fullmap-svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <pattern id="pause-map-grid" width="10" height="10" patternUnits="userSpaceOnUse">
+                <path d="M 10 0 L 0 0 0 10" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="0.25" />
+              </pattern>
+            </defs>
+            <rect x="0" y="0" width="100" height="100" fill="url(#pause-map-grid)" />
+            <g id="pause-fullmap-content"></g>
+            <g id="pause-fullmap-labels"></g>
+          </svg>
+        </div>
+        <div class="pause-map-controls">
+          <button id="pause-zoom-in" type="button" class="pause-map-ctrl-btn" aria-label="Zoom in">+</button>
+          <button id="pause-zoom-out" type="button" class="pause-map-ctrl-btn" aria-label="Zoom out">−</button>
+          <button id="pause-zoom-reset" type="button" class="pause-map-ctrl-btn pause-map-ctrl-reset" data-i18n="pause_map_reset">Reset</button>
         </div>
       </div>
-      <nav class="main-menu-nav" aria-label="Pause Menu" data-i18n-aria="pause_nav_aria">
-        <button id="pause-resume-btn" type="button" class="btn-primary menu-btn">
-          <span data-i18n="pause_resume">RESUME</span>
-          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Play"></i></span>
-        </button>
-        <button id="pause-setting-btn" type="button" class="btn-secondary menu-btn">
-          <span data-i18n="pause_settings">SETTINGS</span>
-          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Settings"></i></span>
-        </button>
-        <button id="pause-restart-btn" type="button" class="btn-secondary menu-btn">
-          <span data-i18n="pause_restart">RESTART</span>
-          <span class="menu-arrow" aria-hidden="true"><i data-lucide="RotateCcw"></i></span>
-        </button>
-        <button id="pause-main-menu-btn" type="button" class="btn-secondary menu-btn menu-btn-exit">
-          <span data-i18n="pause_main_menu">MAIN MENU</span>
-          <span class="menu-arrow" aria-hidden="true"><i data-lucide="Home"></i></span>
-        </button>
-      </nav>
     </div>
   </section>
 

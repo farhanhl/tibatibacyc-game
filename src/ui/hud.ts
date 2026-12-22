@@ -6,6 +6,7 @@ import { CourierRushController } from '../modes/career/courierSim';
 import { DownhillSimulation } from '../modes/downhill/downhillSim';
 import { DownhillTrack } from '../modes/downhill/downhillTrack';
 import { FreeRoamSimulation, FreeRoamWorld, worldToMinimapFreeRoam } from '../modes/freeroam/freeroam';
+import { FreeRoamEventManager } from '../modes/freeroam/freeRoamEvents';
 import { createIconSvg } from '../core/icons';
 import { KoplingController } from '../modes/career/koplingSim';
 import {
@@ -58,6 +59,8 @@ export class HudController {
   private readonly districtEl = el('district-label');
   private readonly lapEl = el('lap-label');
   private readonly posRankEl = el('pos-rank');
+  private readonly rankWrapEl = this.posRankEl.parentElement as HTMLElement | null;
+  private readonly hudTopCenterEl = this.posRankEl.closest('.hud-top-center') as HTMLElement | null;
   private readonly posDenomEl = el('pos-denom');
   private readonly progressFillEl = el('progress-fill');
   private readonly toastEl = el('toast');
@@ -65,6 +68,7 @@ export class HudController {
   private readonly cadenceEl = el('cadence');
   private readonly staminaFillEl = el('stamina-fill');
   private readonly timerEl = el('timer');
+  private readonly hudTimerEl = this.timerEl.closest('.hud-timer') as HTMLElement | null;
   private readonly gapEl = el('gap');
   private readonly helpEl = el('help');
   private readonly roamCompassEl = el('roam-compass');
@@ -100,8 +104,17 @@ export class HudController {
   private readonly btnRestartEl = el<HTMLButtonElement>('btn-restart');
   private readonly btnModeEl = el<HTMLButtonElement>('btn-mode');
   private readonly pauseMenuEl = el<HTMLElement>('pause-menu');
-  private readonly pauseSubEl = el<HTMLElement>('pause-sub');
   private readonly pauseRestartBtnEl = el<HTMLButtonElement>('pause-restart-btn');
+  private readonly pauseFullMapContentEl = document.getElementById('pause-fullmap-content') as SVGGElement | null;
+  private readonly pauseFullMapLabelsEl = document.getElementById('pause-fullmap-labels') as SVGGElement | null;
+  private readonly pauseMapViewportEl = document.getElementById('pause-map-viewport') as HTMLElement | null;
+  private readonly pauseMapStageEl = document.getElementById('pause-map-stage') as HTMLElement | null;
+  private readonly pauseLegendEl = document.getElementById('pause-map-legend') as HTMLElement | null;
+  private readonly pauseModeTagEl = document.getElementById('pause-mode-tag') as HTMLElement | null;
+  private pauseMapZoom = 1;
+  private pauseMapPanX = 0;
+  private pauseMapPanY = 0;
+  private pauseMapBound = false;
   private readonly garageGoBtnEl = el<HTMLButtonElement>('garage-go-btn');
   private readonly garageSubEl = el('garage-sub');
   private readonly helpDismountEl = el('help-dismount');
@@ -147,6 +160,8 @@ export class HudController {
   private readonly clubRaceDots: SVGCircleElement[] = [];
   private readonly freeRoamPeerDots: SVGCircleElement[] = [];
   private freeRoamPeersGroup: SVGGElement | null = null;
+  private freeRoamEventPinsGroup: SVGGElement | null = null;
+  private readonly freeRoamEventPinEls: SVGCircleElement[] = [];
   private freeRoamPlayerMarker: SVGPolygonElement | null = null;
   private freeRoamBikeMarker: SVGCircleElement | null = null;
   private readonly tmpSample: TrackSample = {
@@ -183,7 +198,6 @@ export class HudController {
   private lastCompassLabel = '';
   private lastCompassDist = '';
   private lastCompassKind = '';
-  private lastSpotDiscovered: boolean[] = [];
   private isFreeRoamMode = false;
   private currentMode: GameMode = 'race';
   private currentDifficulty: CareerDifficulty = 'medium';
@@ -281,7 +295,7 @@ export class HudController {
     this.minimapCoastalEl.toggleAttribute('hidden', !isCoastal);
     this.minimapCoastalEl.style.display = isCoastal ? '' : 'none';
     for (const dot of this.freeRoamSpotDots) {
-      dot.style.display = isRoam ? '' : 'none';
+      dot.style.display = 'none';
     }
     for (const dot of this.courierPinDots) {
       dot.style.display = isCourier || isBtw || isKopling ? '' : 'none';
@@ -337,7 +351,7 @@ export class HudController {
       headingEl.textContent = isRoam ? t('garage_heading') : t('garage_career_heading');
     }
     this.posDenomEl.textContent = isRoam
-      ? '/ 7'
+      ? ''
       : isCourier
         ? t('courier_del_unit')
         : isBtw
@@ -348,6 +362,11 @@ export class HudController {
               ? '/ 6'
               : '/ 8';
     this.helpDismountEl.toggleAttribute('hidden', !isRoam);
+    if (this.rankWrapEl) this.rankWrapEl.hidden = isRoam;
+    if (this.hudTopCenterEl) this.hudTopCenterEl.hidden = isRoam;
+    if (this.hudTimerEl) this.hudTimerEl.hidden = isRoam;
+    const progTrackEl = this.progressFillEl.parentElement;
+    if (progTrackEl) progTrackEl.hidden = isRoam;
     this.helpInteractEl.toggleAttribute('hidden', !isRoam);
     this.touchDismountEl.toggleAttribute('hidden', !isRoam);
     this.lastDismountHidden = !isRoam;
@@ -638,6 +657,10 @@ export class HudController {
     this.clubRaceDots.length = 0;
     this.clubRaceDotsGroup = addEl('g', {}) as SVGGElement;
 
+    // Active Free Roam Random Event pins layer
+    this.freeRoamEventPinEls.length = 0;
+    this.freeRoamEventPinsGroup = addEl('g', { id: 'freeroam-event-pins' }) as SVGGElement;
+
     // Player directional triangle marker
     this.freeRoamPlayerMarker = addEl('polygon', {
       points: '0,-4.5 3.4,3.5 0,1.8 -3.4,3.5',
@@ -645,7 +668,6 @@ export class HudController {
       stroke: '#ffffff',
       'stroke-width': '1.1',
     }) as SVGPolygonElement;
-    this.lastSpotDiscovered = world.spots.map((s) => s.discovered);
   }
 
   initCoastalMinimap(track: CoastalGravelTrack, racers: RacerState[]): void {
@@ -847,42 +869,166 @@ export class HudController {
     });
   }
 
-  showPauseModal(player: RacerState, raceTime: number): void {
+  private applyPauseMapTransform(): void {
+    if (!this.pauseMapViewportEl) return;
+    this.pauseMapViewportEl.style.transform = `translate(${this.pauseMapPanX.toFixed(1)}px, ${this.pauseMapPanY.toFixed(1)}px) scale(${this.pauseMapZoom.toFixed(2)})`;
+  }
+
+  private bindPauseMapControls(): void {
+    if (this.pauseMapBound) return;
+    this.pauseMapBound = true;
+    const zoomInBtn = document.getElementById('pause-zoom-in');
+    const zoomOutBtn = document.getElementById('pause-zoom-out');
+    const zoomResetBtn = document.getElementById('pause-zoom-reset');
+    zoomInBtn?.addEventListener('click', () => {
+      this.pauseMapZoom = Math.min(2.6, this.pauseMapZoom + 0.35);
+      this.applyPauseMapTransform();
+    });
+    zoomOutBtn?.addEventListener('click', () => {
+      this.pauseMapZoom = Math.max(1, this.pauseMapZoom - 0.35);
+      if (this.pauseMapZoom <= 1.01) {
+        this.pauseMapPanX = 0;
+        this.pauseMapPanY = 0;
+      }
+      this.applyPauseMapTransform();
+    });
+    zoomResetBtn?.addEventListener('click', () => {
+      this.pauseMapZoom = 1;
+      this.pauseMapPanX = 0;
+      this.pauseMapPanY = 0;
+      this.applyPauseMapTransform();
+    });
+
+    const stage = this.pauseMapStageEl;
+    if (stage) {
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let basePanX = 0;
+      let basePanY = 0;
+      stage.addEventListener('pointerdown', (e) => {
+        if ((e.target as HTMLElement | null)?.closest('.pause-map-controls')) return;
+        dragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        basePanX = this.pauseMapPanX;
+        basePanY = this.pauseMapPanY;
+        stage.classList.add('is-dragging');
+        stage.setPointerCapture?.(e.pointerId);
+      });
+      stage.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const maxPan = 220 * this.pauseMapZoom;
+        this.pauseMapPanX = THREE.MathUtils.clamp(basePanX + (e.clientX - startX), -maxPan, maxPan);
+        this.pauseMapPanY = THREE.MathUtils.clamp(basePanY + (e.clientY - startY), -maxPan, maxPan);
+        this.applyPauseMapTransform();
+      });
+      const stopDrag = (): void => {
+        dragging = false;
+        stage.classList.remove('is-dragging');
+      };
+      stage.addEventListener('pointerup', stopDrag);
+      stage.addEventListener('pointercancel', stopDrag);
+      stage.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          const delta = e.deltaY < 0 ? 0.25 : -0.25;
+          this.pauseMapZoom = THREE.MathUtils.clamp(this.pauseMapZoom + delta, 1, 2.6);
+          if (this.pauseMapZoom <= 1.01) {
+            this.pauseMapPanX = 0;
+            this.pauseMapPanY = 0;
+          }
+          this.applyPauseMapTransform();
+        },
+        { passive: false }
+      );
+    }
+  }
+
+  private syncPauseFullMap(): void {
+    this.bindPauseMapControls();
+    this.pauseMapZoom = 1;
+    this.pauseMapPanX = 0;
+    this.pauseMapPanY = 0;
+    this.applyPauseMapTransform();
+
+    if (!this.pauseFullMapContentEl || !this.pauseFullMapLabelsEl) return;
+    this.pauseFullMapContentEl.replaceChildren();
+    this.pauseFullMapLabelsEl.replaceChildren();
+
+    const isCity =
+      this.currentMode === 'freeroam' ||
+      this.currentMode === 'courier' ||
+      this.currentMode === 'bike_to_work' ||
+      this.currentMode === 'kopling';
+    const srcGroup = isCity
+      ? this.minimapFreeroamEl
+      : this.currentMode === 'downhill'
+        ? this.minimapDownhillEl
+        : this.currentMode === 'coastal_gravel'
+          ? this.minimapCoastalEl
+          : this.minimapRaceEl;
+
+    for (const child of Array.from(srcGroup.children)) {
+      const clone = child.cloneNode(true) as Element;
+      if (clone.hasAttribute('id')) clone.removeAttribute('id');
+      clone.querySelectorAll('[id]').forEach((elNode) => elNode.removeAttribute('id'));
+      this.pauseFullMapContentEl.appendChild(clone);
+    }
+
+    if (this.pauseLegendEl) this.pauseLegendEl.hidden = !isCity;
+    if (this.pauseModeTagEl) {
+      this.pauseModeTagEl.textContent = t('pause_map_title');
+    }
+
+    if (isCity) {
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const landmarks: Array<[string, number, number]> = [
+        ['HUTAN KOTA', -382, -10],
+        ['BUNDARAN PIRAMIDA', 0, -280],
+        ['STADION PATRIOT', -72, -88],
+        ['ALUN-ALUN', -140, 130],
+        ['MASJID AGUNG', -85, 224],
+        ['GANG HARAPAN', 140, -140],
+        ['FLYOVER', 140, 65],
+        ['METROPOLITAN MALL', -178, 348],
+        ['KALIMALANG', 148, 305],
+        ['GRAND GALAXY', 280, 115],
+      ];
+      for (const [label, wx, wz] of landmarks) {
+        const [mx, my] = worldToMinimapFreeRoam(wx, wz);
+        const txt = document.createElementNS(svgNS, 'text');
+        txt.setAttribute('x', mx.toFixed(1));
+        txt.setAttribute('y', my.toFixed(1));
+        txt.setAttribute('class', 'pause-map-label');
+        txt.textContent = label;
+        this.pauseFullMapLabelsEl.appendChild(txt);
+      }
+    }
+  }
+
+  showPauseModal(_player: RacerState, _raceTime: number): void {
     this.modalEl.classList.remove('is-paused');
     this.modalEl.hidden = true;
-    this.pauseSubEl.textContent = t('pause_sub_race', {
-      rank: ordinal(player.rank),
-      time: formatTime(raceTime),
-    });
     this.pauseRestartBtnEl.hidden = false;
+    this.syncPauseFullMap();
     this.pauseMenuEl.hidden = false;
   }
 
-  showFreeRoamPauseModal(sim: FreeRoamSimulation): void {
-    const found = sim.stats.spotsFound ?? 0;
-    const total = sim.stats.totalSpots ?? 7;
+  showFreeRoamPauseModal(_sim: FreeRoamSimulation): void {
     this.modalEl.classList.remove('is-paused');
     this.modalEl.hidden = true;
-    this.pauseSubEl.textContent = t('pause_sub_freeroam', {
-      found,
-      total,
-      km: sim.stats.distanceKm.toFixed(2),
-      time: formatTime(sim.elapsedTime),
-    });
     this.pauseRestartBtnEl.hidden = true;
+    this.syncPauseFullMap();
     this.pauseMenuEl.hidden = false;
   }
 
-  showCoastalPauseModal(player: RacerState, raceTime: number, sim: CoastalGravelSimulation): void {
+  showCoastalPauseModal(_player: RacerState, _raceTime: number, _sim: CoastalGravelSimulation): void {
     this.modalEl.classList.remove('is-paused');
     this.modalEl.hidden = true;
-    this.pauseSubEl.textContent = t('coastal_pause_sub', {
-      rank: ordinal(player.rank),
-      lap: sim.currentLap,
-      total: sim.totalLaps,
-      time: formatTime(raceTime),
-    });
     this.pauseRestartBtnEl.hidden = false;
+    this.syncPauseFullMap();
     this.pauseMenuEl.hidden = false;
   }
 
@@ -1061,14 +1207,11 @@ export class HudController {
       : t('kopling_loaner_notice');
   }
 
-  showBikeToWorkPauseModal(btw: BikeToWorkController): void {
+  showBikeToWorkPauseModal(_btw: BikeToWorkController): void {
     this.modalEl.classList.remove('is-paused');
     this.modalEl.hidden = true;
-    this.pauseSubEl.textContent = t('btw_pause_sub', {
-      clock: btw.getClockText(),
-      neat: Math.round(btw.neatness * 100),
-    });
     this.pauseRestartBtnEl.hidden = false;
+    this.syncPauseFullMap();
     this.pauseMenuEl.hidden = false;
   }
 
@@ -1124,14 +1267,11 @@ export class HudController {
     this.modalEl.hidden = false;
   }
 
-  showKoplingPauseModal(kopling: KoplingController): void {
+  showKoplingPauseModal(_kopling: KoplingController): void {
     this.modalEl.classList.remove('is-paused');
     this.modalEl.hidden = true;
-    this.pauseSubEl.textContent = t('kopling_pause_sub', {
-      cups: kopling.cupsSold,
-      rev: kopling.revenue,
-    });
     this.pauseRestartBtnEl.hidden = false;
+    this.syncPauseFullMap();
     this.pauseMenuEl.hidden = false;
   }
 
@@ -1186,14 +1326,11 @@ export class HudController {
     this.modalEl.hidden = false;
   }
 
-  showCourierPauseModal(courier: CourierRushController): void {
+  showCourierPauseModal(_courier: CourierRushController): void {
     this.modalEl.classList.remove('is-paused');
     this.modalEl.hidden = true;
-    this.pauseSubEl.textContent = t('courier_pause_sub', {
-      deliveries: courier.deliveries,
-      score: courier.score,
-    });
     this.pauseRestartBtnEl.hidden = false;
+    this.syncPauseFullMap();
     this.pauseMenuEl.hidden = false;
   }
 
@@ -1978,7 +2115,8 @@ export class HudController {
     sim: FreeRoamSimulation,
     world: FreeRoamWorld,
     dt: number,
-    onlineDuel?: { targetName: string; targetX: number; targetZ: number; elapsedSec: number } | null
+    onlineDuel?: { targetName: string; targetX: number; targetZ: number; elapsedSec: number } | null,
+    randomEvents?: FreeRoamEventManager | null
   ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -2014,14 +2152,6 @@ export class HudController {
     }
     this.staminaFillEl.style.transform = `scaleX(${r.stamina.toFixed(3)})`;
 
-    const found = sim.stats.spotsFound ?? 0;
-    const total = world.spots.length;
-    const spotStr = `${t('hud_spot_label')} ${found}`;
-    if (spotStr !== this.lastRank) {
-      this.lastRank = spotStr;
-      this.posRankEl.textContent = spotStr;
-    }
-
     const lapStr = t('hud_freeroam_dist', { km: sim.stats.distanceKm.toFixed(2) });
     if (lapStr !== this.lastLap) {
       this.lastLap = lapStr;
@@ -2033,9 +2163,6 @@ export class HudController {
       this.lastDistrict = zoneLabel;
       this.districtEl.textContent = zoneLabel;
     }
-
-    const pct = total > 0 ? (found / total) * 100 : 0;
-    this.progressFillEl.style.width = `${pct.toFixed(1)}%`;
 
     const timerStr = formatTime(sim.elapsedTime);
     if (timerStr !== this.lastTimer) {
@@ -2058,7 +2185,6 @@ export class HudController {
         ? t('hud_mount_bike')
         : t('hud_on_foot_dist', { dist: Math.round(bikeDist) });
     } else {
-      const nearest = sim.getNearestUndiscoveredDist(world);
       if (sim.currentSurface === 'mud') {
         gapStr =
           r.bikeType === 'mtb'
@@ -2087,23 +2213,12 @@ export class HudController {
             ? t('hud_climb', { pct: pctGrade })
             : t('hud_descent', { pct: pctGrade });
       } else {
-        gapStr = nearest
-          ? t('hud_nearest_spot', { dist: nearest.dist })
-          : t('hud_all_spots');
+        gapStr = t('hud_freeroam_free');
       }
     }
     if (gapStr !== this.lastGap) {
       this.lastGap = gapStr;
       this.gapEl.textContent = gapStr;
-    }
-
-    for (let i = 0; i < world.spots.length; i++) {
-      const disc = world.spots[i].discovered;
-      if (this.lastSpotDiscovered[i] !== disc) {
-        this.lastSpotDiscovered[i] = disc;
-        const pin = this.freeRoamSpotDots[i];
-        if (pin) pin.setAttribute('fill', disc ? '#22c55e' : '#facc15');
-      }
     }
 
     if (this.freeRoamBikeMarker) {
@@ -2126,7 +2241,8 @@ export class HudController {
       );
     }
 
-    // Compass Arrow (Online Duel overrides normal compass target)
+    // Compass Arrow (Online Duel overrides normal compass target; active Random Event takes priority over idle targets)
+    const evCompass = !onlineDuel && !sim.activeClubRace ? randomEvents?.getCompassTarget(sim) ?? null : null;
     if (onlineDuel) {
       const dx = onlineDuel.targetX - sim.x;
       const dz = onlineDuel.targetZ - sim.z;
@@ -2139,6 +2255,30 @@ export class HudController {
       this.compassLabelEl.textContent = onlineDuel.targetName;
       this.compassDistEl.textContent = `${dist}M`;
       this.roamCompassEl.className = 'club_race';
+      this.lastCompassKind = '';
+    } else if (evCompass) {
+      const dx = evCompass.x - sim.x;
+      const dz = evCompass.z - sim.z;
+      const dist = Math.round(Math.hypot(dx, dz));
+      const dotF = dx * Math.sin(sim.yaw) + dz * Math.cos(sim.yaw);
+      const dotR = dx * -Math.cos(sim.yaw) + dz * Math.sin(sim.yaw);
+      const deg = (Math.atan2(dotR, dotF) * 180) / Math.PI;
+      this.roamCompassEl.hidden = false;
+      this.compassArrowEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      if (evCompass.label !== this.lastCompassLabel) {
+        this.lastCompassLabel = evCompass.label;
+        this.compassLabelEl.textContent = evCompass.label;
+      }
+      const distStr = `${dist}M`;
+      if (distStr !== this.lastCompassDist) {
+        this.lastCompassDist = distStr;
+        this.compassDistEl.textContent = distStr;
+      }
+      const evClass = `random_event theme-${evCompass.theme}`;
+      if (evClass !== this.lastCompassKind) {
+        this.lastCompassKind = evClass;
+        this.roamCompassEl.className = evClass;
+      }
     } else {
       const compass = sim.getCompassTarget(world);
       if (compass) {
@@ -2160,6 +2300,9 @@ export class HudController {
       } else {
         this.roamCompassEl.hidden = true;
       }
+    }
+    if (this.hudTopCenterEl) {
+      this.hudTopCenterEl.hidden = this.roamCompassEl.hidden;
     }
 
     // Active Club Race Minimap Route & Rivals
@@ -2207,10 +2350,39 @@ export class HudController {
       }
     }
 
-    // Active Club Race, Online Duel, Segment, or Mini-Mission Banner
+    // Active Random Event Minimap Pins
+    if (this.freeRoamEventPinsGroup) {
+      const evPins = randomEvents?.getMinimapPins() ?? [];
+      while (this.freeRoamEventPinEls.length < evPins.length) {
+        const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        c.setAttribute('r', '2.9');
+        c.setAttribute('stroke', '#ffffff');
+        c.setAttribute('stroke-width', '0.9');
+        c.setAttribute('class', 'event-minimap-pin');
+        this.freeRoamEventPinsGroup.appendChild(c);
+        this.freeRoamEventPinEls.push(c);
+      }
+      for (let i = 0; i < this.freeRoamEventPinEls.length; i++) {
+        const el = this.freeRoamEventPinEls[i];
+        const pin = evPins[i];
+        if (!pin) {
+          el.setAttribute('hidden', '');
+          continue;
+        }
+        el.removeAttribute('hidden');
+        const [mx, my] = worldToMinimapFreeRoam(pin.x, pin.z);
+        el.setAttribute('cx', mx.toFixed(1));
+        el.setAttribute('cy', my.toFixed(1));
+        el.setAttribute('fill', pin.color);
+      }
+    }
+
+    // Active Club Race, Online Duel, Random Event, Segment, or Mini-Mission Banner
+    const evHud = !sim.activeClubRace && !onlineDuel ? randomEvents?.getHudState() ?? null : null;
     if (sim.activeClubRace) {
       const cr = sim.activeClubRace;
       this.challengeBannerEl.hidden = false;
+      this.challengeBannerEl.removeAttribute('data-theme');
       this.challengeTitleEl.textContent = t(cr.kind === 'bekasi_loop' ? 'club_bekasi_short' : 'club_gravel_short');
       this.challengeTimerEl.textContent = formatTime(cr.elapsedSec);
       this.challengeMetaEl.textContent = t('hud_club_race_meta', {
@@ -2221,12 +2393,20 @@ export class HudController {
       });
     } else if (onlineDuel) {
       this.challengeBannerEl.hidden = false;
+      this.challengeBannerEl.removeAttribute('data-theme');
       this.challengeTitleEl.textContent = t('mp_duel_btn');
       this.challengeTimerEl.textContent = `${onlineDuel.elapsedSec.toFixed(1)}S`;
       this.challengeMetaEl.textContent = t('hud_duel_meta', { target: onlineDuel.targetName });
+    } else if (evHud) {
+      this.challengeBannerEl.hidden = false;
+      this.challengeBannerEl.dataset.theme = evHud.kind;
+      this.challengeTitleEl.textContent = evHud.title;
+      this.challengeTimerEl.textContent = formatTime(Math.max(0, evHud.timerSec));
+      this.challengeMetaEl.textContent = evHud.meta;
     } else if (sim.activeMission) {
       const locM = localizeMission(sim.activeMission.id);
       this.challengeBannerEl.hidden = false;
+      this.challengeBannerEl.removeAttribute('data-theme');
       this.challengeTitleEl.textContent = locM.title.toUpperCase();
       this.challengeTimerEl.textContent = `${Math.max(0, sim.missionTimer).toFixed(1)}S`;
       this.challengeMetaEl.textContent =
@@ -2237,11 +2417,13 @@ export class HudController {
             : locM.desc.toUpperCase();
     } else if (sim.activeSegment) {
       this.challengeBannerEl.hidden = false;
+      this.challengeBannerEl.removeAttribute('data-theme');
       this.challengeTitleEl.textContent = localizeSegmentName(sim.activeSegment.id).toUpperCase();
       this.challengeTimerEl.textContent = `${sim.segmentTimer.toFixed(1)}S`;
       this.challengeMetaEl.textContent = t('hud_gold', { sec: sim.activeSegment.goldSec });
     } else {
       this.challengeBannerEl.hidden = true;
+      this.challengeBannerEl.removeAttribute('data-theme');
     }
 
     // Trick / Near-Miss Combo Badge
@@ -2254,7 +2436,18 @@ export class HudController {
     }
 
     // Interaction Prompt & Mobile Action Button
-    const prompt = sim.getActivePrompt(world);
+    const evPrompt = randomEvents?.getActivePrompt(sim, world) ?? null;
+    const basePrompt = sim.getActivePrompt(world);
+    const filteredBasePrompt =
+      randomEvents?.isCommitted() &&
+      basePrompt &&
+      (basePrompt.kind === 'club_race' || basePrompt.kind === 'mission')
+        ? null
+        : basePrompt;
+    const prompt =
+      sim.onFoot && sim.bikeFallen && basePrompt?.kind === 'lift_bike'
+        ? basePrompt
+        : evPrompt ?? filteredBasePrompt;
     const promptText = prompt ? prompt.text : '';
     if (promptText !== this.lastPrompt) {
       this.lastPrompt = promptText;
@@ -2435,15 +2628,11 @@ export class HudController {
     }
   }
 
-  showDownhillPauseModal(player: RacerState, sim: DownhillSimulation): void {
+  showDownhillPauseModal(_player: RacerState, _sim: DownhillSimulation): void {
     this.modalEl.classList.remove('is-paused');
     this.modalEl.hidden = true;
-    this.pauseSubEl.textContent = t('pause_sub_downhill', {
-      rank: ordinal(player.rank),
-      elev: Math.round(sim.currentElevation),
-      time: formatTime(sim.raceTime),
-    });
     this.pauseRestartBtnEl.hidden = false;
+    this.syncPauseFullMap();
     this.pauseMenuEl.hidden = false;
   }
 

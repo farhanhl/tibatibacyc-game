@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ALL_CYCLIST_IDS } from '../../assets/polyMollyAssets';
 import { t } from '../../core/i18n';
-import { wrapTrackAbsDist } from '../../core/collision';
+import { triggerNpcKnockdown, wrapTrackAbsDist } from '../../core/collision';
 import { CAREER_DIFFICULTY_CONFIG, scaleSpeedHit } from '../../core/difficulty';
 import { CityLife } from '../../systems/traffic';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
@@ -1025,7 +1025,7 @@ export class RaceSimulation {
             }
           }
           for (const p of cityLife.pedestrians) {
-            if (!p.group || !p.group.visible || p.dodgeTimer > 0) continue;
+            if (!p.group || !p.group.visible || p.knock.state !== 'none' || p.knock.cooldown > 0 || r.hopY >= 1.15) continue;
             let ds = wrappedS - p.s;
             if (ds > track.length * 0.5) ds -= track.length;
             if (ds < -track.length * 0.5) ds += track.length;
@@ -1034,6 +1034,9 @@ export class RaceSimulation {
               r.speed = Math.max(3.5, r.speed * scaleSpeedHit(0.78, hazardMult));
               r.wobbleTimer = 0.35;
               const pushSign = r.lat >= p.lat ? 1 : -1;
+              const kx = this.tmpSample.tangent.x - this.tmpSample.right.x * pushSign * 0.7;
+              const kz = this.tmpSample.tangent.z - this.tmpSample.right.z * pushSign * 0.7;
+              triggerNpcKnockdown(p.knock, kx, kz);
               r.lat = THREE.MathUtils.clamp(
                 p.lat + pushSign * 0.72,
                 -(ROAD_HALF_WIDTH + 3.15),

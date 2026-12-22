@@ -4,6 +4,12 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import {
+  createCinematicGradeShader,
+  createProceduralSkyEnvMap,
+  updateWorldShaderUniforms,
+} from './assets/shaders';
 
 import {
   countUncachedAssets,
@@ -104,6 +110,10 @@ import {
   RemotePlayerState,
 } from './modes/freeroam/multiplayer';
 import {
+  FreeRoamEventCallbacks,
+  FreeRoamEventManager,
+} from './modes/freeroam/freeRoamEvents';
+import {
   createDownhillRacers,
   DownhillCallbacks,
   DownhillSimulation,
@@ -124,6 +134,7 @@ import {
   KOPLING_POLY_ASSET_PATHS,
   preloadPolyAssets,
   RACE_POLY_ASSET_PATHS,
+  setPolyAtmosphereLevels,
   setPolyNightMode,
 } from './assets/polyMollyAssets';
 import { createInitialRacers, RaceCallbacks, RaceSimulation } from './modes/race/race';
@@ -345,12 +356,16 @@ function main(): void {
   const initSize = getViewportSize();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(initSize.w, initSize.h, false);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2('#cfe3f0', 0.00072);
+  scene.environment = createProceduralSkyEnvMap(renderer);
+  scene.environmentIntensity = 0.52;
 
   const camera = new THREE.PerspectiveCamera(
     65,
@@ -368,6 +383,8 @@ function main(): void {
     0.88
   );
   composer.addPass(bloomPass);
+  const cinematicPass = new ShaderPass(createCinematicGradeShader());
+  composer.addPass(cinematicPass);
   composer.addPass(new OutputPass());
 
   let lastRenderW = initSize.w;
@@ -398,8 +415,19 @@ function main(): void {
 
   const sunDir = new THREE.Vector3(-0.58, 0.28, -0.76).normalize();
   const sun = new THREE.DirectionalLight('#fff2cc', 2.2);
-  sun.position.copy(sunDir).multiplyScalar(400);
-  scene.add(sun);
+  const shadowMapSize = window.matchMedia?.('(pointer: coarse)').matches ? 512 : 1024;
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  sun.shadow.camera.left = -58;
+  sun.shadow.camera.right = 58;
+  sun.shadow.camera.top = 58;
+  sun.shadow.camera.bottom = -58;
+  sun.shadow.camera.near = 15;
+  sun.shadow.camera.far = 260;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.035;
+  sun.position.copy(sunDir).multiplyScalar(110);
+  scene.add(sun, sun.target);
 
   // Real Night Bike Headlight (SpotLight + close warm fill PointLight)
   const playerHeadlight = new THREE.SpotLight(0xfff1cc, 0, 68, Math.PI * 0.30, 0.58, 1.05);
@@ -535,6 +563,7 @@ function main(): void {
 
   let freeRoamWorld: FreeRoamWorld | null = null;
   let freeRoamSim: FreeRoamSimulation | null = null;
+  let freeRoamEvents: FreeRoamEventManager | null = null;
   let courierSim: CourierRushController | null = null;
   let bikeToWorkSim: BikeToWorkController | null = null;
   let koplingSim: KoplingController | null = null;
@@ -1051,15 +1080,34 @@ function main(): void {
     cullDist = preset === 'ringan' ? 75 : preset === 'standar' ? 120 : 160;
     const maxDpr = preset === 'ringan' ? 1.0 : preset === 'standar' ? 1.35 : 1.5;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    renderer.shadowMap.enabled = preset !== 'ringan';
+    if (preset === 'ringan') sun.castShadow = false;
     syncViewportSize(true);
   };
   applyQualityPreset(qualityPreset);
 
+  const updateFollowSunShadow = (fx: number, fy: number, fz: number): void => {
+    if (qualityPreset === 'ringan' || phase === 'shop_garage' || weather.currentNightLevel > 0.72) {
+      sun.castShadow = false;
+      return;
+    }
+    sun.castShadow = true;
+    const tx = Math.round(fx * 0.5) * 2;
+    const ty = Math.round(fy * 0.5) * 2;
+    const tz = Math.round(fz * 0.5) * 2;
+    sun.target.position.set(tx, ty, tz);
+    sun.target.updateMatrixWorld();
+    const dir = weather.currentSunDir;
+    const dy = Math.max(0.32, dir.y);
+    sun.position.set(tx + dir.x * 110, ty + dy * 110, tz + dir.z * 110);
+  };
+
   const renderScene = (): void => {
     syncViewportSize(false);
-    const useBloom =
-      qualityPreset === 'tinggi' || (qualityPreset === 'standar' && timeOfDay === 'malam');
-    if (useBloom) {
+    if (qualityPreset === 'tinggi' || qualityPreset === 'standar') {
+      bloomPass.enabled =
+        qualityPreset === 'tinggi' || (qualityPreset === 'standar' && timeOfDay === 'malam');
+      cinematicPass.enabled = phase !== 'shop_garage';
       composer.render();
     } else {
       renderer.render(scene, camera);
@@ -1816,6 +1864,7 @@ function main(): void {
     freeRoamWorld.setWeather(weather.mode);
     freeRoamWorld.setTimeOfDay(timeOfDay);
     freeRoamSim = new FreeRoamSimulation(selectedBike);
+    freeRoamEvents = new FreeRoamEventManager(freeRoamWorld);
     freeRoamSim.player.cyclistId = selectedCyclist;
     freeRoamPlayerMesh = new CyclistMesh(freeRoamWorld.group, freeRoamSim.player);
     freeRoamPlayerMesh.setHeadlightActive(timeOfDay === 'malam');
@@ -2424,6 +2473,7 @@ function main(): void {
     resetCameraOrbit();
     resetLiveryPreviewToEquipped();
     resetHelmetPreviewToEquipped();
+    freeRoamEvents?.reset();
     restoreOutdoorSceneFromShop();
     applyGameMode('race');
     phase = 'title';
@@ -2498,6 +2548,7 @@ function main(): void {
       const isOnline = multiplayer.isConnected();
       freeRoamSim.isOnline = isOnline;
       freeRoamSim.reset(selectedBike, freeRoamWorld);
+      freeRoamEvents?.reset();
       freeRoamPlayerMesh.setBikeType(selectedBike);
       freeRoamPlayerMesh.setLivery(getSelectedLivery());
       freeRoamPlayerMesh.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
@@ -3011,6 +3062,7 @@ function main(): void {
           freeRoamSim.cancelClubRace(freeRoamWorld, freeRoamCallbacks);
         }
         freeRoamSim.reset(selectedBike, freeRoamWorld);
+        freeRoamEvents?.reset();
         freeRoamPlayerMesh.setBikeType(selectedBike);
         freeRoamPlayerMesh.setLivery(getSelectedLivery());
         freeRoamPlayerMesh.setHelmet(getEffectiveHelmet(), getSelectedHelmetColor());
@@ -3185,8 +3237,46 @@ function main(): void {
     hud.setMuted(audio.toggleMute());
   };
 
-  const applyAtmosphereNow = (): void => {
+  let lastHeadlightsOn = false;
+  const getAtmosphereTargets = () => {
+    const skyMats: THREE.ShaderMaterial[] = [city.skyMat];
+    if (coastalWorld) skyMats.push(coastalWorld.skyMat);
+    if (downhillWorld) skyMats.push(downhillWorld.skyMat);
+    return {
+      scene,
+      skyMats,
+      roadMat: track.roadMat,
+      sidewalkMat: track.sidewalkMat,
+      hemi,
+      sun,
+      bloomPass,
+    };
+  };
+
+  const syncWorldAtmosphereLevels = (nightLevel: number, eveningLevel: number): void => {
+    setPolyAtmosphereLevels(nightLevel, eveningLevel);
+    city.setAtmosphereLevels(nightLevel, eveningLevel);
+    freeRoamWorld?.setAtmosphereLevels(nightLevel, eveningLevel);
+    downhillWorld?.setAtmosphereLevels(nightLevel, eveningLevel);
+    coastalWorld?.setAtmosphereLevels(nightLevel, eveningLevel);
+    const lightsOn = nightLevel > 0.45;
+    if (lightsOn !== lastHeadlightsOn) {
+      lastHeadlightsOn = lightsOn;
+      setVehicleNightMode(lightsOn);
+      cyclistMeshes.forEach((m) => m.setHeadlightActive(lightsOn));
+      freeRoamPlayerMesh?.setHeadlightActive(lightsOn);
+      downhillMeshes.forEach((m) => m.setHeadlightActive(lightsOn));
+      coastalMeshes.forEach((m) => m.setHeadlightActive(lightsOn));
+    }
+  };
+
+  const applyAtmosphereNow = (instant = true): void => {
     if (phase === 'shop_garage') return;
+    if (!instant) {
+      weather.startTransition(weather.mode, timeOfDay, 2.4);
+      freeRoamWorld?.setTimeOfDayDiscrete(timeOfDay);
+      return;
+    }
     weather.applyAtmosphere(
       weather.mode,
       timeOfDay,
@@ -3195,15 +3285,14 @@ function main(): void {
       track.roadMat,
       hemi,
       sun,
-      bloomPass
+      bloomPass,
+      track.sidewalkMat
     );
     const isNight = timeOfDay === 'malam';
     const isEvening = timeOfDay === 'sore';
+    lastHeadlightsOn = isNight;
     setVehicleNightMode(isNight);
     setPolyNightMode(isNight, isEvening);
-    track.roadMat.uniforms.uNight.value = isNight ? 1.0 : 0.0;
-    track.sidewalkMat.uniforms.uNight.value = isNight ? 1.0 : 0.0;
-    track.sidewalkMat.uniforms.uEvening.value = isEvening ? 1.0 : 0.0;
     city.setTimeOfDay(timeOfDay);
     freeRoamWorld?.setTimeOfDay(timeOfDay);
     cyclistMeshes.forEach((m) => m.setHeadlightActive(isNight));
@@ -3218,7 +3307,8 @@ function main(): void {
         track.roadMat,
         hemi,
         sun,
-        bloomPass
+        bloomPass,
+        track.sidewalkMat
       );
       coastalWorld.setTimeOfDay(timeOfDay);
     }
@@ -3233,7 +3323,8 @@ function main(): void {
         track.roadMat,
         hemi,
         sun,
-        bloomPass
+        bloomPass,
+        track.sidewalkMat
       );
     }
   };
@@ -3242,7 +3333,7 @@ function main(): void {
     if (phase === 'shop_garage') return;
     const next = weather.mode === 'cerah' ? 'gerimis' : 'cerah';
     weather.mode = next;
-    applyAtmosphereNow();
+    applyAtmosphereNow(false);
     streetEvents.setWeather(next);
     freeRoamWorld?.setWeather(next);
     hud.setWeather(next);
@@ -3253,7 +3344,7 @@ function main(): void {
     if (phase === 'shop_garage') return;
     timeOfDay = TIME_OF_DAY_ORDER[(TIME_OF_DAY_ORDER.indexOf(timeOfDay) + 1) % TIME_OF_DAY_ORDER.length];
     freeRoamClockSec = Math.max(0, TIME_OF_DAY_ORDER.indexOf(timeOfDay)) * FREEROAM_PHASE_SEC;
-    applyAtmosphereNow();
+    applyAtmosphereNow(false);
     hud.setTimeOfDay(timeOfDay);
     hud.showToast(getTimeOfDayToast(timeOfDay), 2.0);
   };
@@ -3313,6 +3404,13 @@ function main(): void {
         gameMode === 'courier' || gameMode === 'bike_to_work' || gameMode === 'kopling';
       if (phase !== 'racing' || !freeRoamSim || !freeRoamWorld) return false;
       if (gameMode === 'freeroam') {
+        if (freeRoamSim.onFoot && freeRoamSim.bikeFallen && freeRoamSim.getDistanceToBike() <= 4.4) {
+          freeRoamSim.toggleDismount(freeRoamWorld, freeRoamCallbacks);
+          return true;
+        }
+        if (freeRoamEvents?.tryInteract(freeRoamSim, freeRoamWorld, freeRoamEventCallbacks)) {
+          return true;
+        }
         return freeRoamSim.tryInteract(freeRoamWorld, freeRoamCallbacks);
       }
       if (isCityCareer && freeRoamSim.onFoot && freeRoamSim.bikeFallen) {
@@ -5130,6 +5228,29 @@ function main(): void {
     },
   };
 
+  const freeRoamEventCallbacks: FreeRoamEventCallbacks = {
+    onEventToast: (msg, dur) => {
+      hud.showToast(msg, dur ?? 3.2);
+    },
+    onAwardCoins: (coins) => {
+      awardCoins(coins, false);
+    },
+    onStaminaBoost: (delta) => {
+      if (freeRoamSim) {
+        freeRoamSim.player.stamina = Math.min(1, freeRoamSim.player.stamina + delta);
+      }
+    },
+    onPlaySfx: (kind) => {
+      if (kind === 'alert') audio.playSegmentStart();
+      else if (kind === 'interact') audio.playInteract();
+      else if (kind === 'catch') audio.playOvertake();
+      else if (kind === 'cat_meow') audio.playCatMeow();
+      else if (kind === 'startle') audio.playHorn(true);
+      else if (kind === 'win') audio.playMedal(true);
+      else if (kind === 'fail') audio.playHazardBump();
+    },
+  };
+
   const freeRoamCallbacks: FreeRoamCallbacks = {
     onSpotFound: (spot, foundCount, total) => {
       audio.playOvertake();
@@ -5179,6 +5300,14 @@ function main(): void {
           hud.showToast(t('kopling_bell_called_toast'), 1.8);
           return;
         }
+      }
+      if (
+        gameMode === 'freeroam' &&
+        !multiplayer.isConnected() &&
+        freeRoamSim &&
+        freeRoamEvents?.onPlayerBell(freeRoamSim, freeRoamEventCallbacks)
+      ) {
+        return;
       }
       if (multiplayer.isConnected() && freeRoamSim) {
         multiplayer.sendBell(freeRoamSim.x, freeRoamSim.z);
@@ -5261,6 +5390,7 @@ function main(): void {
       );
     },
     onMissionStart: (mission) => {
+      freeRoamEvents?.cancelSilent();
       audio.playSegmentStart();
       const loc = localizeMission(mission.id);
       hud.showToast(t('toast_mission_start', { desc: loc.desc, sec: mission.timeLimitSec }), 2.5);
@@ -5381,6 +5511,7 @@ function main(): void {
       hud.showToast(t('toast_need_ticket'), 2.6);
     },
     onBoardBoat: (kind) => {
+      freeRoamEvents?.cancelSilent();
       audio.playBoatHorn();
       hud.setDismounted(false);
       const msg =
@@ -5440,6 +5571,7 @@ function main(): void {
       audio.playCarHornShort();
     },
     onClubRaceStart: (kind: ClubRaceKind, laps: number, rivalsCount: number) => {
+      freeRoamEvents?.cancelSilent();
       audio.playSegmentStart();
       hud.showToast(
         t('toast_club_start', {
@@ -5747,13 +5879,16 @@ function main(): void {
     pitchSlope = 0,
     scale = 1
   ): void => {
-    if (!active || timeOfDay === 'pagi' || timeOfDay === 'siang') {
+    const nl = weather.currentNightLevel;
+    const el = weather.currentEveningLevel;
+    const headI = Math.min(28, nl * 28 + el * 7) * scale;
+    const fillI = Math.min(4.8, nl * 4.8 + el * 1.1) * scale;
+    if (!active || headI < 0.05) {
       playerHeadlight.intensity = 0;
       playerNightFill.intensity = 0;
       return;
     }
-    const isNight = timeOfDay === 'malam';
-    playerHeadlight.intensity = (isNight ? 28 : 7) * scale;
+    playerHeadlight.intensity = headI;
     playerHeadlight.position.set(origin.x + fwd.x * 0.45, origin.y + 1.25, origin.z + fwd.z * 0.45);
     playerHeadlightTarget.position.set(
       origin.x + fwd.x * 16.0,
@@ -5762,7 +5897,7 @@ function main(): void {
     );
     playerHeadlightTarget.updateMatrixWorld();
 
-    playerNightFill.intensity = (isNight ? 4.8 : 1.1) * scale;
+    playerNightFill.intensity = fillI;
     playerNightFill.position.set(origin.x + fwd.x * 1.8, origin.y + 1.9, origin.z + fwd.z * 1.8);
   };
   const applyOrbitChaseCamera = (
@@ -5831,6 +5966,8 @@ function main(): void {
     elapsed += dt;
 
     if (phase === 'shop_garage' && garageWorld) {
+      sun.castShadow = false;
+      scene.environmentIntensity = 0.35;
       garageWorld.update(dt);
       const clampedPitch = THREE.MathUtils.clamp(camOrbitPitch, 0.02, 0.55);
       const horiz = Math.cos(clampedPitch) * shopCamDist;
@@ -5857,6 +5994,45 @@ function main(): void {
 
     city.skyMat.uniforms.uTime.value = elapsed;
     weather.update(dt, camera.position);
+    if (weather.stepAtmosphere(dt, getAtmosphereTargets())) {
+      syncWorldAtmosphereLevels(weather.currentNightLevel, weather.currentEveningLevel);
+    }
+
+    const activeSpeedKmh =
+      (gameMode === 'freeroam' ||
+        gameMode === 'courier' ||
+        gameMode === 'bike_to_work' ||
+        gameMode === 'kopling') &&
+      freeRoamSim
+        ? Math.abs(freeRoamSim.player.speed) * 3.6
+        : gameMode === 'downhill' && downhillPlayer
+          ? Math.abs(downhillPlayer.speed) * 3.6
+          : gameMode === 'coastal_gravel' && coastalPlayer
+            ? Math.abs(coastalPlayer.speed) * 3.6
+            : Math.abs(player.speed) * 3.6;
+    const speedRatio =
+      phase === 'racing' ? THREE.MathUtils.clamp((activeSpeedKmh - 28) / 34, 0, 1) : 0;
+    const windStrength =
+      gameMode === 'coastal_gravel' && coastalSim
+        ? 1.0 + Math.abs(coastalSim.currentWindSpeedKmh) / 22 + weather.currentWetness * 0.65
+        : 1.0 + weather.currentWetness * 0.75;
+    updateWorldShaderUniforms({
+      time: elapsed,
+      windStrength,
+      wetness: weather.currentWetness,
+      cloudCover: weather.currentCloudCover,
+      night: weather.currentNightLevel,
+      evening: weather.currentEveningLevel,
+      skyTint: weather.currentHemiColor,
+      speedRatio,
+    });
+    if (scene.environment) {
+      scene.environmentIntensity = THREE.MathUtils.clamp(
+        0.56 - weather.currentNightLevel * 0.40 - weather.currentEveningLevel * 0.14 - weather.currentWetness * 0.08,
+        0.14,
+        0.62
+      );
+    }
 
     if (
       (gameMode === 'freeroam' ||
@@ -5869,6 +6045,8 @@ function main(): void {
     ) {
       if (phase === 'garage') {
         garageBikePosTmp.set(-10.1, 0.22, 42);
+      } else {
+        roamPosTmp.set(freeRoamSim.x, freeRoamSim.y, freeRoamSim.z);
       }
       freeRoamWorld.update(
         dt,
@@ -5876,8 +6054,9 @@ function main(): void {
         camera.position.x,
         camera.position.z,
         cullDist,
-        phase === 'garage' ? garageBikePosTmp : new THREE.Vector3(freeRoamSim.x, freeRoamSim.y, freeRoamSim.z),
-        freeRoamCallbacks.onTrafficHorn
+        phase === 'garage' ? garageBikePosTmp : roamPosTmp,
+        freeRoamCallbacks.onTrafficHorn,
+        phase === 'garage' ? garageBikePosTmp : undefined
       );
       streetEvents.updateParticles(dt);
 
@@ -5909,26 +6088,67 @@ function main(): void {
         }
       } else if (phase === 'racing') {
         if (gameMode === 'freeroam') {
-          let nextTod: TimeOfDay;
+          let clockSec: number;
           if (multiplayer.isConnected()) {
-            const idx = Math.floor(Date.now() / (FREEROAM_PHASE_SEC * 1000)) % TIME_OF_DAY_ORDER.length;
-            nextTod = TIME_OF_DAY_ORDER[idx];
+            clockSec = (Date.now() / 1000) % (FREEROAM_PHASE_SEC * TIME_OF_DAY_ORDER.length);
           } else {
             freeRoamClockSec = (freeRoamClockSec + dt) % (FREEROAM_PHASE_SEC * TIME_OF_DAY_ORDER.length);
-            const idx = Math.floor(freeRoamClockSec / FREEROAM_PHASE_SEC) % TIME_OF_DAY_ORDER.length;
-            nextTod = TIME_OF_DAY_ORDER[idx];
+            clockSec = freeRoamClockSec;
           }
+          const phaseFloat = clockSec / FREEROAM_PHASE_SEC;
+          const idx = Math.floor(phaseFloat) % TIME_OF_DAY_ORDER.length;
+          const phaseFrac = phaseFloat - Math.floor(phaseFloat);
+          const nextIdx = (idx + 1) % TIME_OF_DAY_ORDER.length;
+          const nextTod = TIME_OF_DAY_ORDER[idx];
           if (nextTod !== timeOfDay) {
             timeOfDay = nextTod;
-            applyAtmosphereNow();
+            freeRoamWorld.setTimeOfDayDiscrete(timeOfDay);
             hud.setTimeOfDay(timeOfDay);
             hud.showToast(getTimeOfDayToast(timeOfDay), 2.0);
+          }
+          if (!weather.isTransitioning) {
+            const blendT = THREE.MathUtils.clamp((phaseFrac - 44 / 60) / (16 / 60), 0, 1);
+            weather.applyContinuousBlend(
+              weather.mode,
+              TIME_OF_DAY_ORDER[idx],
+              TIME_OF_DAY_ORDER[nextIdx],
+              blendT,
+              getAtmosphereTargets()
+            );
+            syncWorldAtmosphereLevels(weather.currentNightLevel, weather.currentEveningLevel);
           }
         }
         const roamInput = ticketModalOpen
           ? { steer: 0, pedal: false, brake: false, sprint: false, hop: false, wheelie: false, bell: false }
           : input.sample();
         freeRoamSim.step(roamInput, freeRoamWorld, freeRoamCallbacks, dt, weather.mode === 'gerimis');
+        if (
+          freeRoamWorld.knockdownNearbyNpcs(
+            freeRoamSim.x,
+            freeRoamSim.z,
+            freeRoamSim.yaw,
+            freeRoamSim.player.speed,
+            freeRoamSim.player.hopY,
+            freeRoamSim.onFlyover
+          )
+        ) {
+          freeRoamSim.player.speed *= 0.82;
+          freeRoamSim.player.wobbleTimer = Math.max(freeRoamSim.player.wobbleTimer, 0.24);
+          audio.playHazardBump();
+        }
+        if (gameMode === 'freeroam' && freeRoamEvents) {
+          if (multiplayer.isConnected()) {
+            freeRoamEvents.cancelSilent();
+          } else {
+            const allowEvents =
+              !freeRoamSim.courierMode &&
+              !freeRoamSim.activeClubRace &&
+              !freeRoamSim.activeMission &&
+              !freeRoamSim.activeSegment &&
+              !freeRoamSim.activeBoat;
+            freeRoamEvents.step(dt, elapsed, freeRoamSim, freeRoamWorld, allowEvents, freeRoamEventCallbacks);
+          }
+        }
         if (gameMode === 'courier' && courierSim) {
           courierSim.step(
             freeRoamSim.x,
@@ -6069,7 +6289,13 @@ function main(): void {
         } else if (gameMode === 'kopling' && koplingSim) {
           hud.updateKopling(freeRoamSim, koplingSim, dt);
         } else {
-          hud.updateFreeRoam(freeRoamSim, freeRoamWorld, dt, onlineDuel);
+          hud.updateFreeRoam(
+            freeRoamSim,
+            freeRoamWorld,
+            dt,
+            onlineDuel,
+            gameMode === 'freeroam' && !multiplayer.isConnected() ? freeRoamEvents : null
+          );
         }
         if (multiplayer.isConnected()) {
           multiplayer.sendLocalState(buildLocalPacket());
@@ -6320,6 +6546,8 @@ function main(): void {
         camera.updateProjectionMatrix();
       }
 
+      const shadowFocus = phase === 'garage' ? garageBikePosTmp : roamPosTmp;
+      updateFollowSunShadow(shadowFocus.x, shadowFocus.y, shadowFocus.z);
       renderScene();
       return;
     }
@@ -6389,7 +6617,9 @@ function main(): void {
           downhillSim.currentElevation,
           weather.mode,
           timeOfDay,
-          scene
+          scene,
+          weather.currentBaseFogDensity,
+          weather.currentNightLevel
         );
         const nearPlane =
           camera.position.distanceTo(downhillWorld.flyingPlanePos) < 160;
@@ -6532,6 +6762,7 @@ function main(): void {
         }
       }
 
+      updateFollowSunShadow(camTarget.x, camTarget.y, camTarget.z);
       renderScene();
       return;
     }
@@ -6683,6 +6914,7 @@ function main(): void {
         }
       }
 
+      updateFollowSunShadow(camTarget.x, camTarget.y, camTarget.z);
       renderScene();
       return;
     }
@@ -6966,6 +7198,7 @@ function main(): void {
       camera.updateProjectionMatrix();
     }
 
+    updateFollowSunShadow(camTarget.x, camTarget.y, camTarget.z);
     renderScene();
   };
 

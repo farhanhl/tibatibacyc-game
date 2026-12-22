@@ -1249,41 +1249,41 @@ export class DownhillWorld {
     this.group.add(poleInst, this.lanternBulbsInst, this.lanternPoolsInst);
   }
 
-  setTimeOfDay(tod: TimeOfDay): void {
-    const isNight = tod === 'malam';
-    const isEvening = tod === 'sore';
+  setAtmosphereLevels(nightLevel: number, eveningLevel: number): void {
+    const nl = THREE.MathUtils.clamp(nightLevel, 0, 1);
+    const el = THREE.MathUtils.clamp(eveningLevel, 0, 1);
+    const glow = Math.max(nl, el * 0.35);
     if (this.lanternBulbsInst) {
-      this.lanternBulbsInst.visible = isNight || isEvening;
+      this.lanternBulbsInst.visible = glow > 0.02;
     }
     if (this.lanternPoolsInst) {
-      this.lanternPoolsInst.visible = isNight || isEvening;
+      this.lanternPoolsInst.visible = glow > 0.02;
     }
     if (this.lanternPoolMat) {
-      this.lanternPoolMat.opacity = isNight ? 0.32 : 0.10;
+      this.lanternPoolMat.opacity = THREE.MathUtils.clamp(nl * 0.32 + el * 0.1, 0, 0.32);
     }
     if (this.lanternBulbMat) {
-      this.lanternBulbMat.color.setHex(isNight ? 0xffe49e : 0xffbe6b);
+      const denom = Math.max(0.001, nl + el);
+      this.lanternBulbMat.color.setHex(0xffbe6b).lerp(new THREE.Color(0xffe49e), nl / denom);
     }
+  }
+
+  setTimeOfDay(tod: TimeOfDay): void {
+    this.setAtmosphereLevels(tod === 'malam' ? 1 : 0, tod === 'sore' ? 1 : 0);
   }
 
   applyAltitudeAtmosphere(
     elevation: number,
-    weatherMode: WeatherMode,
-    timeOfDay: TimeOfDay,
-    scene: THREE.Scene
+    _weatherMode: WeatherMode,
+    _timeOfDay: TimeOfDay,
+    scene: THREE.Scene,
+    baseFogDensity?: number,
+    nightLevel = 0
   ): void {
     if (!(scene.fog instanceof THREE.FogExp2)) return;
     const altFrac = THREE.MathUtils.clamp(elevation / 300, 0, 1);
-    const baseDensity =
-      timeOfDay === 'malam'
-        ? 0.00065
-        : timeOfDay === 'sore'
-          ? 0.00085
-          : weatherMode === 'gerimis'
-            ? 0.00115
-            : 0.00068;
-    // Slightly mistier pine air near 300m summit, clearer over Windy Ridge & warm valley
-    scene.fog.density = baseDensity + altFrac * (timeOfDay === 'malam' ? 0.00018 : 0.00032);
+    const base = baseFogDensity ?? scene.fog.density;
+    scene.fog.density = base + altFrac * THREE.MathUtils.lerp(0.00028, 0.00014, nightLevel);
   }
 
   update(

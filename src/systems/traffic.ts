@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { ALL_POLY_CHARACTER_PATHS, instantiatePolyCharacter, loadPolyAsset } from '../assets/polyMollyAssets';
+import {
+  NpcKnockdownState,
+  createNpcKnockdown,
+  stepNpcKnockdown,
+} from '../core/collision';
 import { CityTrack, ROAD_HALF_WIDTH } from '../modes/race/track';
 import { TrackSample, TrafficVehicle } from '../core/types';
 import { buildVehicleMesh, VehicleVisual } from '../entities/vehicles';
@@ -17,6 +22,7 @@ interface PedestrianSlot {
   group?: THREE.Group;
   mixer?: THREE.AnimationMixer;
   accum: number;
+  knock: NpcKnockdownState;
 }
 
 const PED_COUNT = 24;
@@ -57,6 +63,7 @@ export class CityLife {
         phase: i * 1.13,
         isJogger,
         accum: Math.random() * 0.05,
+        knock: createNpcKnockdown(),
       };
       this.pedestrians.push(ped);
       this.initialPedS.push(s);
@@ -175,6 +182,7 @@ export class CityLife {
       p.dodgeLat = 0;
       p.dodgeTimer = 0;
       p.lat = p.baseLat;
+      p.knock = createNpcKnockdown();
     }
   }
 
@@ -313,6 +321,7 @@ export class CityLife {
     // 2. Update Sidewalk Pedestrians & CFD Joggers
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
+      const knocked = stepNpcKnockdown(p.knock, dt);
       if (p.dodgeTimer > 0) {
         p.dodgeTimer = Math.max(0, p.dodgeTimer - dt);
         if (p.dodgeTimer === 0) p.dodgeLat = 0;
@@ -327,8 +336,10 @@ export class CityLife {
       ) * side;
       p.lat += (wantedLat - p.lat) * Math.min(1, 5.5 * dt);
 
-      p.s = (p.s + p.dir * p.speed * dt + len) % len;
-      p.phase += p.speed * (p.isJogger ? 4.8 : 4.2) * dt;
+      if (!knocked) {
+        p.s = (p.s + p.dir * p.speed * dt + len) % len;
+        p.phase += p.speed * (p.isJogger ? 4.8 : 4.2) * dt;
+      }
 
       track.sampleTrack(p.s, this.tmpSample);
 
@@ -360,18 +371,28 @@ export class CityLife {
       }
       if (p.group) {
         p.group.visible = true;
-        p.group.position.set(baseX, baseY, baseZ);
-        p.group.rotation.y = yaw;
+        p.group.position.set(baseX + p.knock.offsetX, baseY + p.knock.yOffset, baseZ + p.knock.offsetZ);
+        p.group.rotation.order = 'YXZ';
+        if (knocked) {
+          p.group.rotation.y = Math.atan2(p.knock.dirX, p.knock.dirZ);
+          p.group.rotation.x = p.knock.fallAngle;
+          p.group.rotation.z = 0;
+        } else {
+          p.group.rotation.y = yaw;
+          p.group.rotation.x = 0;
+          p.group.rotation.z = 0;
+        }
       }
-      if (p.mixer) {
+      if (p.mixer && p.knock.state !== 'falling' && p.knock.state !== 'down') {
+        const rate = p.knock.state === 'getting_up' ? 0.5 : 1.0;
         if (dSqP > midSq) {
-          p.accum += dt;
+          p.accum += dt * rate;
           if (p.accum >= 0.05) {
             p.mixer.update(p.accum);
             p.accum = 0;
           }
         } else {
-          p.mixer.update(dt);
+          p.mixer.update(dt * rate);
         }
       }
     }

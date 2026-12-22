@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CoastalGravelTrack } from './coastalGravelTrack';
-import { createCitySkyMaterial } from '../../assets/shaders';
+import { createCartoonWaterMaterial, createCitySkyMaterial } from '../../assets/shaders';
 import {
   attachPolyPhotographer,
   buildInstancedPolyModel,
@@ -111,7 +111,7 @@ export class CoastalGravelWorld {
 
   private readonly track: CoastalGravelTrack;
   private readonly oceanMesh: THREE.Mesh;
-  private readonly oceanMat: THREE.MeshStandardMaterial;
+  private readonly oceanMat: THREE.ShaderMaterial;
   private readonly windSocks: Array<{ group: THREE.Group; swivel?: THREE.Object3D }> = [];
   private readonly animatedChars: PolyCharacterInstance[] = [];
   private readonly wildlifeMeshes: Array<{ group: THREE.Group; baseS: number } | undefined> = [];
@@ -162,15 +162,17 @@ export class CoastalGravelWorld {
     this.skyDome.frustumCulled = false;
     this.group.add(this.skyDome);
 
-    this.oceanMat = new THREE.MeshStandardMaterial({
-      color: 0x0e7490,
-      roughness: 0.22,
-      metalness: 0.18,
+    this.oceanMat = createCartoonWaterMaterial({
+      uvScale: 0.016,
+      waterColor: '#00aaff',
+      waterAmt: 0.47,
+      specularBrightness: 1.85,
+      foamMode: 'none',
+      foamStrength: 0.55,
     });
     this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), this.oceanMat);
     this.oceanMesh.rotation.x = -Math.PI / 2;
     this.oceanMesh.position.set(200, -0.45, 20);
-    this.oceanMesh.receiveShadow = true;
     this.group.add(this.oceanMesh);
 
     this.buildIslandTerrain();
@@ -822,14 +824,15 @@ export class CoastalGravelWorld {
     if (this.photoFlashMesh) this.photoFlashMesh.visible = true;
   }
 
+  public setAtmosphereLevels(nightLevel: number, eveningLevel: number): void {
+    const nl = THREE.MathUtils.clamp(nightLevel, 0, 1);
+    const el = THREE.MathUtils.clamp(eveningLevel, 0, 1);
+    this.oceanMat.uniforms.uNight.value = nl;
+    this.oceanMat.uniforms.uEvening.value = el;
+  }
+
   public setTimeOfDay(tod: TimeOfDay): void {
-    if (tod === 'malam') {
-      this.oceanMat.color.set('#07293a');
-    } else if (tod === 'sore') {
-      this.oceanMat.color.set('#155e75');
-    } else {
-      this.oceanMat.color.set('#0e7490');
-    }
+    this.setAtmosphereLevels(tod === 'malam' ? 1 : 0, tod === 'sore' ? 1 : 0);
   }
 
   public reset(): void {
@@ -851,6 +854,7 @@ export class CoastalGravelWorld {
     windDir: number,
     windSpeedKmh: number
   ): void {
+    this.oceanMat.uniforms.uTime.value = elapsed;
     if (this.photoFlashTimer > 0) {
       this.photoFlashTimer = Math.max(0, this.photoFlashTimer - dt);
       if (this.photoFlashTimer === 0 && this.photoFlashMesh) {

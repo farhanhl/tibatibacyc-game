@@ -13,7 +13,7 @@ import {
   PolyInstanceTransform,
 } from '../../assets/polyMollyAssets';
 import { createCitySkyMaterial } from '../../assets/shaders';
-import { createContactShadowMaterial } from '../../assets/shadows';
+import { createTreeCanopyShadowMaterial } from '../../assets/shadows';
 import { CityTrack, ROAD_HALF_WIDTH } from './track';
 import { TimeOfDay } from '../../core/types';
 
@@ -123,6 +123,7 @@ export interface CityEnvironment {
   skyMat: THREE.ShaderMaterial;
   skyDome: THREE.Mesh;
   setTimeOfDay: (tod: TimeOfDay) => void;
+  setAtmosphereLevels: (nightLevel: number, eveningLevel: number) => void;
   update: (dt: number, elapsed: number, viewX?: number, viewZ?: number, cullDist?: number) => void;
 }
 
@@ -450,9 +451,10 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   const treeShadowGeo = new THREE.PlaneGeometry(5.6, 5.6);
   treeShadowGeo.rotateX(-Math.PI / 2);
 
+  const treeShadowMat = createTreeCanopyShadowMaterial(0.34);
   const treeShadowInst = new THREE.InstancedMesh(
     treeShadowGeo,
-    createContactShadowMaterial(0.38),
+    treeShadowMat,
     treeCount
   );
   treeShadowInst.frustumCulled = false;
@@ -616,16 +618,25 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   fWhiteInst.instanceMatrix.needsUpdate = true;
   scene.add(fPoleInst, fRedInst, fWhiteInst);
 
+  const setAtmosphereLevels = (nightLevel: number, eveningLevel: number): void => {
+    const nl = THREE.MathUtils.clamp(nightLevel, 0, 1);
+    const el = THREE.MathUtils.clamp(eveningLevel, 0, 1);
+    const glow = Math.max(nl, el * 0.35);
+    lampLensInst.visible = glow > 0.02;
+    const denom = Math.max(0.001, nl + el);
+    lampLensMat.color.setHex(0xffd199).lerp(new THREE.Color(0xfff0be), nl / denom);
+    lampPoolInst.visible = glow > 0.02;
+    lampPoolMat.opacity = THREE.MathUtils.clamp(nl * 0.3 + el * 0.1, 0, 0.3);
+    treeShadowMat.opacity = 0.34 * (1 - nl * 0.88) * (1 - el * 0.25);
+    treeShadowInst.visible = nl < 0.92;
+  };
+
   return {
     skyMat,
     skyDome,
+    setAtmosphereLevels,
     setTimeOfDay: (tod: TimeOfDay) => {
-      const isNight = tod === 'malam';
-      const isEvening = tod === 'sore';
-      lampLensInst.visible = isNight || isEvening;
-      lampLensMat.color.setHex(isNight ? 0xfff0be : 0xffd199);
-      lampPoolInst.visible = isNight || isEvening;
-      lampPoolMat.opacity = isNight ? 0.30 : 0.10;
+      setAtmosphereLevels(tod === 'malam' ? 1 : 0, tod === 'sore' ? 1 : 0);
     },
     update: (dt: number, elapsed: number, viewX = 0, viewZ = 0, cullDist = 120) => {
       // Animate traffic lights (Green 6s -> Yellow 1.5s -> Red 5s)

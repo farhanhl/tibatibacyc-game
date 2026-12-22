@@ -178,3 +178,102 @@ export class SpatialCircleGrid {
     return out;
   }
 }
+
+export interface NpcKnockdownState {
+  state: 'none' | 'falling' | 'down' | 'getting_up';
+  timer: number;
+  cooldown: number;
+  dirX: number;
+  dirZ: number;
+  offsetX: number;
+  offsetZ: number;
+  fallAngle: number;
+  yOffset: number;
+}
+
+export function createNpcKnockdown(): NpcKnockdownState {
+  return {
+    state: 'none',
+    timer: 0,
+    cooldown: 0,
+    dirX: 0,
+    dirZ: 1,
+    offsetX: 0,
+    offsetZ: 0,
+    fallAngle: 0,
+    yOffset: 0,
+  };
+}
+
+export function triggerNpcKnockdown(k: NpcKnockdownState, dirX: number, dirZ: number): void {
+  const len = Math.hypot(dirX, dirZ);
+  if (len > 0.001) {
+    k.dirX = dirX / len;
+    k.dirZ = dirZ / len;
+  } else {
+    k.dirX = 0;
+    k.dirZ = 1;
+  }
+  k.state = 'falling';
+  k.timer = 0;
+}
+
+export function stepNpcKnockdown(k: NpcKnockdownState, dt: number): boolean {
+  if (k.cooldown > 0) {
+    k.cooldown = Math.max(0, k.cooldown - dt);
+  }
+  if (k.state === 'none') {
+    if (k.offsetX !== 0 || k.offsetZ !== 0) {
+      const decay = Math.exp(-2.0 * dt);
+      k.offsetX *= decay;
+      k.offsetZ *= decay;
+      if (Math.abs(k.offsetX) < 0.004) k.offsetX = 0;
+      if (Math.abs(k.offsetZ) < 0.004) k.offsetZ = 0;
+    }
+    k.fallAngle = 0;
+    k.yOffset = 0;
+    return false;
+  }
+
+  k.timer += dt;
+  if (k.state === 'falling') {
+    const dur = 0.28;
+    const t = Math.min(1, k.timer / dur);
+    const u = 1 - (1 - t) * (1 - t);
+    k.fallAngle = u * (Math.PI * 0.47);
+    k.offsetX = k.dirX * (1.05 * u);
+    k.offsetZ = k.dirZ * (1.05 * u);
+    k.yOffset = Math.sin(t * Math.PI) * 0.14 + u * 0.10;
+    if (k.timer >= dur) {
+      k.state = 'down';
+      k.timer = 0;
+    }
+    return true;
+  }
+
+  if (k.state === 'down') {
+    const dur = 2.2;
+    k.fallAngle = Math.PI * 0.47 + Math.sin(k.timer * 5.0) * 0.02;
+    k.yOffset = 0.10;
+    if (k.timer >= dur) {
+      k.state = 'getting_up';
+      k.timer = 0;
+    }
+    return true;
+  }
+
+  // getting_up
+  const dur = 0.90;
+  const t = Math.min(1, k.timer / dur);
+  const u = t * t * (3 - 2 * t);
+  k.fallAngle = (1 - u) * (Math.PI * 0.47);
+  k.yOffset = (1 - u) * 0.10;
+  if (k.timer >= dur) {
+    k.state = 'none';
+    k.timer = 0;
+    k.cooldown = 2.0;
+    k.fallAngle = 0;
+    k.yOffset = 0;
+  }
+  return true;
+}

@@ -522,6 +522,17 @@ export function solveLegIK(
   ankle.rotation.x = -(hip.rotation.x + knee.rotation.x) + 0.05 + Math.sin(pedalAngle) * 0.09;
 }
 
+function enableShadowOnObject(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      if (mat && mat.transparent && !mat.depthWrite) return;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+}
+
 export class CyclistMesh {
   readonly root = new THREE.Group();
   private readonly shadowMesh: THREE.Mesh;
@@ -1029,6 +1040,7 @@ export class CyclistMesh {
     setupLeg(this.rightHip, this.rightKnee, this.rightAnkle, 0.115);
 
     this.root.add(this.leanGroup);
+    enableShadowOnObject(this.leanGroup);
     scene.add(this.root);
     this.setCyclistId(this.currentCyclistId);
 
@@ -1197,6 +1209,7 @@ export class CyclistMesh {
         this.rightHip.visible = false;
 
         inst.group.visible = this.riderVisible;
+        enableShadowOnObject(inst.group);
         this.leanGroup.add(inst.group);
         this.polyRiderGroup = inst.group;
         this.polyRiderInst = inst;
@@ -1267,6 +1280,7 @@ export class CyclistMesh {
       () => !this.disposed && cToken === this.cyclistLoadToken && hToken === this.helmetLoadToken,
       (node) => {
         this.activeHelmetNode = node;
+        enableShadowOnObject(node);
         if (this.ghostMode) {
           this.applyGhostToSubtree(node);
         }
