@@ -827,17 +827,34 @@ export interface PolyInstanceTransform {
   scaleZ?: number;
 }
 
-function buildStaticInstancedMesh(
+/**
+ * Freeze matrices on static subtrees so Three.js skips per-frame matrix recomputation.
+ * SkinnedMesh and any explicitly excluded dynamic nodes remain untouched.
+ */
+export function freezeStaticSubtree(
+  root: THREE.Object3D,
+  exclude?: ReadonlySet<THREE.Object3D>
+): void {
+  if (exclude?.has(root) || root instanceof THREE.SkinnedMesh) return;
+  root.updateMatrix();
+  root.matrixAutoUpdate = false;
+  for (let i = 0; i < root.children.length; i++) {
+    freezeStaticSubtree(root.children[i], exclude);
+  }
+}
+
+const INSTANCE_CHUNK_SIZE = 220;
+
+function emitInstancedChunk(
   geo: THREE.BufferGeometry,
   material: THREE.Material | THREE.Material[],
   transforms: PolyInstanceTransform[],
   dummy: THREE.Object3D,
   parent: THREE.Object3D,
-  castShadow = false,
-  receiveShadow = false
+  castShadow: boolean,
+  receiveShadow: boolean
 ): void {
   const inst = new THREE.InstancedMesh(geo, material, transforms.length);
-  inst.frustumCulled = false;
   inst.castShadow = castShadow;
   inst.receiveShadow = receiveShadow;
   for (let i = 0; i < transforms.length; i++) {
@@ -850,7 +867,58 @@ function buildStaticInstancedMesh(
     inst.setMatrixAt(i, dummy.matrix);
   }
   inst.instanceMatrix.needsUpdate = true;
+  inst.computeBoundingSphere();
+  if (inst.boundingSphere && Number.isFinite(inst.boundingSphere.radius)) {
+    inst.boundingSphere.radius += 2.5;
+    inst.frustumCulled = true;
+  } else {
+    inst.frustumCulled = false;
+  }
+  inst.updateMatrix();
+  inst.matrixAutoUpdate = false;
   parent.add(inst);
+}
+
+function buildStaticInstancedMesh(
+  geo: THREE.BufferGeometry,
+  material: THREE.Material | THREE.Material[],
+  transforms: PolyInstanceTransform[],
+  dummy: THREE.Object3D,
+  parent: THREE.Object3D,
+  castShadow = false,
+  receiveShadow = false
+): void {
+  if (transforms.length >= 24) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < transforms.length; i++) {
+      const t = transforms[i];
+      if (t.x < minX) minX = t.x;
+      if (t.x > maxX) maxX = t.x;
+      if (t.z < minZ) minZ = t.z;
+      if (t.z > maxZ) maxZ = t.z;
+    }
+    if (maxX - minX > INSTANCE_CHUNK_SIZE || maxZ - minZ > INSTANCE_CHUNK_SIZE) {
+      const buckets = new Map<string, PolyInstanceTransform[]>();
+      for (let i = 0; i < transforms.length; i++) {
+        const t = transforms[i];
+        const key = `${Math.floor(t.x / INSTANCE_CHUNK_SIZE)},${Math.floor(t.z / INSTANCE_CHUNK_SIZE)}`;
+        let list = buckets.get(key);
+        if (!list) {
+          list = [];
+          buckets.set(key, list);
+        }
+        list.push(t);
+      }
+      for (const bucket of buckets.values()) {
+        emitInstancedChunk(geo, material, bucket, dummy, parent, castShadow, receiveShadow);
+      }
+      return;
+    }
+  }
+  emitInstancedChunk(geo, material, transforms, dummy, parent, castShadow, receiveShadow);
 }
 
 export function buildInstancedPolyModel(

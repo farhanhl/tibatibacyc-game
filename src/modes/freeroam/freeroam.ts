@@ -35,6 +35,7 @@ import {
   attachPolyPhotographer,
   attachSeatedPolyCharacter,
   buildInstancedPolyModel,
+  freezeStaticSubtree,
   instantiatePolyCharacter,
   instantiatePolyStatic,
   loadPolyAsset,
@@ -1045,6 +1046,26 @@ export class FreeRoamWorld {
     this.buildTrafficLights();
     this.buildParkBenches();
     this.buildPolesAndWires();
+
+    // Freeze all static city/park/road/canal/LRT geometry before adding dynamic actors
+    const dynamicExclude = new Set<THREE.Object3D>();
+    for (const t of this.lrtTrains) dynamicExclude.add(t.group);
+    for (const w of this.watercrafts) dynamicExclude.add(w.group);
+    for (const a of this.anglers) {
+      dynamicExclude.add(a.rodPivot);
+      dynamicExclude.add(a.bobber);
+      dynamicExclude.add(a.ripple);
+    }
+    for (const s of this.smokePuffs) dynamicExclude.add(s.mesh);
+    for (const a of this.polyActors) dynamicExclude.add(a.group);
+    for (const p of this.pakOgahList) if (p.group) dynamicExclude.add(p.group);
+    if (this.cfdGroup) dynamicExclude.add(this.cfdGroup);
+    if (this.clubCheckpointMesh) dynamicExclude.add(this.clubCheckpointMesh);
+    if (this.clubNextCheckpointMesh) dynamicExclude.add(this.clubNextCheckpointMesh);
+    for (const mk of this.interactionMarkers) dynamicExclude.add(mk.group);
+    for (const child of this.group.children) {
+      freezeStaticSubtree(child, dynamicExclude);
+    }
 
     // 6 Discovery Spots, Segments, Racks, Drama & Roaming Peloton
     this.buildSpots();
@@ -6574,6 +6595,13 @@ export class FreeRoamWorld {
       inst.setMatrixAt(i, this.dummy.matrix);
     }
     inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    if (inst.boundingSphere) {
+      inst.boundingSphere.radius += 1.5;
+      inst.frustumCulled = true;
+    }
+    inst.updateMatrix();
+    inst.matrixAutoUpdate = false;
     this.treeShadowDecals = inst;
     this.group.add(inst);
   }
@@ -6649,6 +6677,13 @@ export class FreeRoamWorld {
     }
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingSphere();
+    if (inst.boundingSphere) {
+      inst.boundingSphere.radius += 1.5;
+      inst.frustumCulled = true;
+    }
+    inst.updateMatrix();
+    inst.matrixAutoUpdate = false;
     this.grassTuftsInst = inst;
     this.group.add(inst);
   }

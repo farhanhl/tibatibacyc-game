@@ -712,12 +712,20 @@ export class DownhillWorld {
       const postInst = new THREE.InstancedMesh(postGeo, postMat, postMats.length);
       postMats.forEach((m, idx) => postInst.setMatrixAt(idx, m));
       postInst.instanceMatrix.needsUpdate = true;
+      postInst.computeBoundingSphere();
+      if (postInst.boundingSphere) { postInst.boundingSphere.radius += 1.5; postInst.frustumCulled = true; }
+      postInst.updateMatrix();
+      postInst.matrixAutoUpdate = false;
       this.group.add(postInst);
     }
     if (tapeMats.length > 0) {
       const tapeInst = new THREE.InstancedMesh(tapeGeo, tapeRedMat, tapeMats.length);
       tapeMats.forEach((m, idx) => tapeInst.setMatrixAt(idx, m));
       tapeInst.instanceMatrix.needsUpdate = true;
+      tapeInst.computeBoundingSphere();
+      if (tapeInst.boundingSphere) { tapeInst.boundingSphere.radius += 1.5; tapeInst.frustumCulled = true; }
+      tapeInst.updateMatrix();
+      tapeInst.matrixAutoUpdate = false;
       this.group.add(tapeInst);
     }
   }
@@ -1246,6 +1254,12 @@ export class DownhillWorld {
     poleInst.instanceMatrix.needsUpdate = true;
     this.lanternBulbsInst.instanceMatrix.needsUpdate = true;
     this.lanternPoolsInst.instanceMatrix.needsUpdate = true;
+    for (const lInst of [poleInst, this.lanternBulbsInst, this.lanternPoolsInst]) {
+      lInst.computeBoundingSphere();
+      if (lInst.boundingSphere) { lInst.boundingSphere.radius += 1.5; lInst.frustumCulled = true; }
+      lInst.updateMatrix();
+      lInst.matrixAutoUpdate = false;
+    }
     this.group.add(poleInst, this.lanternBulbsInst, this.lanternPoolsInst);
   }
 

@@ -100,7 +100,6 @@ export class KoplingController {
   private buyerProp: THREE.Group | null = null;
 
   private patrolGroup = new THREE.Group();
-  private patrolDriver: PolyCharacterInstance | null = null;
   private patrolWaypoints: ReadonlyArray<{ x: number; z: number }> = [
     { x: -4.5, z: 220 },
     { x: -4.5, z: -242 },
@@ -383,16 +382,33 @@ export class KoplingController {
     return pins;
   }
 
-  public updateVisuals(dt: number, elapsed: number): void {
+  public updateVisuals(dt: number, elapsed: number, viewX?: number, viewZ?: number): void {
     const pulse = 1 + Math.sin(elapsed * 4.5) * 0.08;
+    const hasView = viewX !== undefined && viewZ !== undefined;
+    const animCullSq = 110 * 110;
+    const ringCullSq = 180 * 180;
     for (const node of this.hotspotNodes) {
-      node.ring.scale.setScalar(pulse);
-      for (const npc of node.npcs) npc.mixer.update(dt);
+      if (hasView) {
+        const dx = node.group.position.x - viewX!;
+        const dz = node.group.position.z - viewZ!;
+        const dSq = dx * dx + dz * dz;
+        if (dSq <= ringCullSq) node.ring.scale.setScalar(pulse);
+        if (dSq <= animCullSq) {
+          for (const npc of node.npcs) npc.mixer.update(dt);
+        }
+      } else {
+        node.ring.scale.setScalar(pulse);
+        for (const npc of node.npcs) npc.mixer.update(dt);
+      }
     }
     for (const rn of this.restockNodes) {
+      if (hasView) {
+        const dx = rn.group.position.x - viewX!;
+        const dz = rn.group.position.z - viewZ!;
+        if (dx * dx + dz * dz > ringCullSq) continue;
+      }
       rn.ring.scale.setScalar(pulse);
     }
-    this.patrolDriver?.mixer.update(dt);
     if (this.buyerProp && this.buyerProp.visible) {
       this.buyerProp.rotation.y += dt * 2.5;
     }
@@ -412,7 +428,7 @@ export class KoplingController {
   ): { bumped: boolean; pushX: number; pushZ: number } {
     const out = { bumped: false, pushX: 0, pushZ: 0 };
     if (this.finished) return out;
-    this.updateVisuals(dt, elapsed);
+    this.updateVisuals(dt, elapsed, px, pz);
 
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.timeLeft <= 0) {

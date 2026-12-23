@@ -4,6 +4,7 @@ import { createCartoonWaterMaterial, createCitySkyMaterial } from '../../assets/
 import {
   attachPolyPhotographer,
   buildInstancedPolyModel,
+  freezeStaticSubtree,
   instantiatePolyCharacter,
   instantiatePolyStatic,
   loadPolyAsset,
@@ -817,6 +818,17 @@ export class CoastalGravelWorld {
     buildInstancedPolyModel(POLY_TREES.coconutPalm, cocoTransforms, this.group);
     buildInstancedPolyModel(POLY_TREES.palm, palmTransforms, this.group);
     buildInstancedPolyModel(POLY_UTILITIES.amberRock, rockTransforms, this.group);
+
+    const dynamicExclude = new Set<THREE.Object3D>([this.skyDome]);
+    if (this.photoFlashMesh) dynamicExclude.add(this.photoFlashMesh);
+    if (this.planeGroup) dynamicExclude.add(this.planeGroup);
+    for (const b of this.boats) dynamicExclude.add(b.group);
+    for (const ws of this.windSocks) dynamicExclude.add(ws.group);
+    for (const wm of this.wildlifeMeshes) if (wm) dynamicExclude.add(wm.group);
+    for (const ch of this.animatedChars) dynamicExclude.add(ch.group);
+    for (const child of this.group.children) {
+      freezeStaticSubtree(child, dynamicExclude);
+    }
   }
 
   public triggerPhotoFlash(): void {
@@ -852,7 +864,10 @@ export class CoastalGravelWorld {
     dt: number,
     elapsed: number,
     windDir: number,
-    windSpeedKmh: number
+    windSpeedKmh: number,
+    viewX?: number,
+    viewZ?: number,
+    cullDist = 120
   ): void {
     this.oceanMat.uniforms.uTime.value = elapsed;
     if (this.photoFlashTimer > 0) {
@@ -862,7 +877,14 @@ export class CoastalGravelWorld {
       }
     }
 
+    const cullSq = cullDist * cullDist;
+    const hasView = viewX !== undefined && viewZ !== undefined;
     for (const ch of this.animatedChars) {
+      if (hasView) {
+        const dx = ch.group.position.x - viewX!;
+        const dz = ch.group.position.z - viewZ!;
+        if (dx * dx + dz * dz > cullSq) continue;
+      }
       ch.mixer.update(dt);
     }
 

@@ -443,6 +443,12 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   lampPoolInst.count = lIdx;
   lampLensInst.instanceMatrix.needsUpdate = true;
   lampPoolInst.instanceMatrix.needsUpdate = true;
+  lampLensInst.computeBoundingSphere();
+  if (lampLensInst.boundingSphere) { lampLensInst.boundingSphere.radius += 1.5; lampLensInst.frustumCulled = true; }
+  lampPoolInst.computeBoundingSphere();
+  if (lampPoolInst.boundingSphere) { lampPoolInst.boundingSphere.radius += 1.5; lampPoolInst.frustumCulled = true; }
+  lampLensInst.updateMatrix(); lampLensInst.matrixAutoUpdate = false;
+  lampPoolInst.updateMatrix(); lampPoolInst.matrixAutoUpdate = false;
   buildInstancedPolyModel(POLY_UTILITIES.streetLamp, lampTransforms, scene);
   scene.add(lampLensInst, lampPoolInst);
 
@@ -495,6 +501,9 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   }
   treeShadowInst.count = tIdx;
   treeShadowInst.instanceMatrix.needsUpdate = true;
+  treeShadowInst.computeBoundingSphere();
+  if (treeShadowInst.boundingSphere) { treeShadowInst.boundingSphere.radius += 1.5; treeShadowInst.frustumCulled = true; }
+  treeShadowInst.updateMatrix(); treeShadowInst.matrixAutoUpdate = false;
   scene.add(treeShadowInst);
   buildInstancedPolyModel(POLY_TREES.tree, blvdTrees, scene);
   buildInstancedPolyModel(POLY_TREES.palm, blvdPalms, scene);
@@ -530,6 +539,9 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   }
   hedgeInst.count = hIdx;
   hedgeInst.instanceMatrix.needsUpdate = true;
+  hedgeInst.computeBoundingSphere();
+  if (hedgeInst.boundingSphere) { hedgeInst.boundingSphere.radius += 1.5; hedgeInst.frustumCulled = true; }
+  hedgeInst.updateMatrix(); hedgeInst.matrixAutoUpdate = false;
   scene.add(hedgeInst);
 
   // 5c. Kampung Houses & Trees along Jalan Tikus + Bekasi Billboards, Traffic Lights & Halte
@@ -616,6 +628,12 @@ export function buildCity(scene: THREE.Object3D, track: CityTrack): CityEnvironm
   fPoleInst.instanceMatrix.needsUpdate = true;
   fRedInst.instanceMatrix.needsUpdate = true;
   fWhiteInst.instanceMatrix.needsUpdate = true;
+  for (const fInst of [fPoleInst, fRedInst, fWhiteInst]) {
+    fInst.computeBoundingSphere();
+    if (fInst.boundingSphere) { fInst.boundingSphere.radius += 1.5; fInst.frustumCulled = true; }
+    fInst.updateMatrix();
+    fInst.matrixAutoUpdate = false;
+  }
   scene.add(fPoleInst, fRedInst, fWhiteInst);
 
   const setAtmosphereLevels = (nightLevel: number, eveningLevel: number): void => {

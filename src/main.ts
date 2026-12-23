@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import {
   createCinematicGradeShader,
@@ -388,7 +387,6 @@ function main(): void {
   composer.addPass(bloomPass);
   const cinematicPass = new ShaderPass(createCinematicGradeShader());
   composer.addPass(cinematicPass);
-  composer.addPass(new OutputPass());
 
   let lastRenderW = initSize.w;
   let lastRenderH = initSize.h;
@@ -1119,30 +1117,60 @@ function main(): void {
   };
   applyQualityPreset(qualityPreset);
 
+  let lastShadowTx = Number.NaN;
+  let lastShadowTy = Number.NaN;
+  let lastShadowTz = Number.NaN;
+  let lastShadowDirX = Number.NaN;
+  let lastShadowDirY = Number.NaN;
+  let lastShadowDirZ = Number.NaN;
+
   const updateFollowSunShadow = (fx: number, fy: number, fz: number): void => {
     const cfg = GRAPHICS_QUALITY_CONFIG[qualityPreset];
     if (!cfg.shadowsEnabled || phase === 'shop_garage' || weather.currentNightLevel > 0.72) {
-      sun.castShadow = false;
+      if (sun.castShadow) {
+        sun.castShadow = false;
+        lastShadowTx = Number.NaN;
+      }
       return;
     }
-    sun.castShadow = true;
+    if (!sun.castShadow) {
+      sun.castShadow = true;
+      lastShadowTx = Number.NaN;
+    }
     const tx = Math.round(fx * 0.5) * 2;
     const ty = Math.round(fy * 0.5) * 2;
     const tz = Math.round(fz * 0.5) * 2;
-    sun.target.position.set(tx, ty, tz);
-    sun.target.updateMatrixWorld();
     const dir = weather.currentSunDir;
     const dy = Math.max(0.32, dir.y);
+    if (
+      tx === lastShadowTx &&
+      ty === lastShadowTy &&
+      tz === lastShadowTz &&
+      Math.abs(dir.x - lastShadowDirX) < 1e-4 &&
+      Math.abs(dy - lastShadowDirY) < 1e-4 &&
+      Math.abs(dir.z - lastShadowDirZ) < 1e-4
+    ) {
+      return;
+    }
+    lastShadowTx = tx;
+    lastShadowTy = ty;
+    lastShadowTz = tz;
+    lastShadowDirX = dir.x;
+    lastShadowDirY = dy;
+    lastShadowDirZ = dir.z;
+    sun.target.position.set(tx, ty, tz);
+    sun.target.updateMatrixWorld();
     sun.position.set(tx + dir.x * 110, ty + dy * 110, tz + dir.z * 110);
   };
 
   const renderScene = (): void => {
-    syncViewportSize(false);
     const cfg = GRAPHICS_QUALITY_CONFIG[qualityPreset];
     if (cfg.cinematicGrade || cfg.bloomMode !== 'off') {
       bloomPass.enabled =
         cfg.bloomMode === 'always' || (cfg.bloomMode === 'night' && timeOfDay === 'malam');
-      cinematicPass.enabled = cfg.cinematicGrade && phase !== 'shop_garage';
+      cinematicPass.enabled = true;
+      cinematicPass.uniforms.uGradeEnabled.value =
+        cfg.cinematicGrade && phase !== 'shop_garage' ? 1.0 : 0.0;
       composer.render();
     } else {
       renderer.render(scene, camera);
@@ -2388,9 +2416,17 @@ function main(): void {
 
         onReady();
         try {
-          renderer.compile(scene, camera);
+          if (typeof renderer.compileAsync === 'function') {
+            await renderer.compileAsync(scene, camera);
+          } else {
+            renderer.compile(scene, camera);
+          }
         } catch {
-          // ignore compile errors on older drivers
+          try {
+            renderer.compile(scene, camera);
+          } catch {
+            // ignore compile errors on older drivers
+          }
         }
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
@@ -5755,7 +5791,7 @@ function main(): void {
         bike: selectedBike,
         difficulty: selectedDifficulty,
         rank: playerRank,
-        laps: 2,
+        laps: coastalSim.totalLaps,
         finishTime,
         score: null,
         deliveries: null,
@@ -5768,7 +5804,8 @@ function main(): void {
       if (playerRank <= 3) audio.playCheer(0.6);
       phase = 'finished';
       finishModalTimer = window.setTimeout(() => {
-        if (!coastalPlayer || !coastalSim) return;
+        finishModalTimer = null;
+        if (phase !== 'finished' || !coastalPlayer || !coastalSim) return;
         hud.showCoastalFinishModal(coastalRacers, coastalPlayer, coastalSim.stats, coinsEarned, isNewPb);
       }, 900);
     },
@@ -6016,6 +6053,7 @@ function main(): void {
     prevTime = now;
 
     if (phase === 'paused') {
+      renderer.shadowMap.autoUpdate = false;
       if (gameMode === 'freeroam' && multiplayer.isConnected()) {
         multiplayer.sendLocalState(buildLocalPacket());
         updateRemoteRiders(dt);
@@ -6024,6 +6062,11 @@ function main(): void {
       audio.updateFreeRoamAmbience(false, false, false, false, 0, dt, false);
       renderScene();
       return;
+    }
+
+    const wantAutoShadow = GRAPHICS_QUALITY_CONFIG[qualityPreset].shadowsEnabled;
+    if (renderer.shadowMap.autoUpdate !== wantAutoShadow) {
+      renderer.shadowMap.autoUpdate = wantAutoShadow;
     }
 
     elapsed += dt;
@@ -6188,6 +6231,7 @@ function main(): void {
           : input.sample();
         freeRoamSim.step(roamInput, freeRoamWorld, freeRoamCallbacks, dt, weather.mode === 'gerimis');
         if (
+          !freeRoamSim.onFoot &&
           freeRoamWorld.knockdownNearbyNpcs(
             freeRoamSim.x,
             freeRoamSim.z,
@@ -6791,6 +6835,7 @@ function main(): void {
             .copy(dhPosTmp)
             .addScaledVector(roamLookTmp, 28)
             .addScaledVector(worldUpVec, 1.3 - Math.sin(camOrbitPitch) * 18);
+          camTarget.copy(dhPosTmp);
           camera.position.copy(desiredCamPos);
           camera.lookAt(desiredTarget);
           camera.rotateZ(-downhillPlayer.lean * 0.3);
@@ -6834,7 +6879,15 @@ function main(): void {
 
     if (gameMode === 'coastal_gravel' && coastalTrack && coastalWorld && coastalSim && coastalPlayer) {
       coastalWorld.skyMat.uniforms.uTime.value = elapsed;
-      coastalWorld.update(dt, elapsed, coastalSim.currentWindDir, coastalSim.currentWindSpeedKmh);
+      coastalWorld.update(
+        dt,
+        elapsed,
+        coastalSim.currentWindDir,
+        coastalSim.currentWindSpeedKmh,
+        camera.position.x,
+        camera.position.z,
+        cullDist
+      );
       audio.setOceanAmbience(phase === 'racing' || phase === 'countdown' || phase === 'finished');
 
       if (phase === 'countdown') {
@@ -6959,6 +7012,7 @@ function main(): void {
             .copy(coastalPosTmp)
             .addScaledVector(roamLookTmp, 28)
             .addScaledVector(worldUpVec, 1.3 - Math.sin(camOrbitPitch) * 18);
+          camTarget.copy(coastalPosTmp);
           camera.position.copy(desiredCamPos);
           camera.lookAt(desiredTarget);
           camera.rotateZ(-coastalPlayer.lean * 0.3);

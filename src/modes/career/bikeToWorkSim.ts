@@ -466,12 +466,20 @@ export class BikeToWorkController {
     callbacks.onPuddleSplash(this.neatness);
   }
 
-  public updateVisuals(dt: number, elapsed: number): void {
+  public updateVisuals(dt: number, elapsed: number, viewX?: number, viewZ?: number): void {
     const pulse = 1 + Math.sin(elapsed * 4.5) * 0.08;
     this.cpRing.scale.setScalar(pulse);
     this.destRing.scale.setScalar(pulse);
     this.coffeeRing.scale.setScalar(pulse);
-    this.destNpc?.mixer.update(dt);
+    if (this.destNpc) {
+      if (viewX === undefined || viewZ === undefined) {
+        this.destNpc.mixer.update(dt);
+      } else {
+        const dx = this.destNpc.group.position.x - viewX;
+        const dz = this.destNpc.group.position.z - viewZ;
+        if (dx * dx + dz * dz <= 110 * 110) this.destNpc.mixer.update(dt);
+      }
+    }
   }
 
   public step(
@@ -491,7 +499,7 @@ export class BikeToWorkController {
     if (this.finished) return { staminaBoost };
 
     const btwDiff = CAREER_DIFFICULTY_CONFIG[this.difficulty].bikeToWork;
-    this.updateVisuals(dt, elapsed);
+    this.updateVisuals(dt, elapsed, px, pz);
     this.clockMinutes += dt * btwDiff.clockMinPerSec;
 
     if (this.clockMinutes >= CUTOFF_CLOCK_MIN) {

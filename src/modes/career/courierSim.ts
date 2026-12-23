@@ -684,26 +684,55 @@ export class CourierRushController {
       }
     }
 
-    this.updateVisuals(dt, elapsed);
+    this.updateVisuals(dt, elapsed, px, pz);
   }
 
-  public updateVisuals(dt: number, elapsed: number): void {
+  public updateVisuals(dt: number, elapsed: number, viewX?: number, viewZ?: number): void {
     const pulse = 1 + Math.sin(elapsed * 5.0) * 0.1;
+    const hasView = viewX !== undefined && viewZ !== undefined;
+    const animCullSq = 110 * 110;
+    const ringCullSq = 180 * 180;
     for (let i = 0; i < this.pickupNodes.length; i++) {
       const node = this.pickupNodes[i];
       if (!node.group.visible) continue;
-      node.ring.scale.setScalar(pulse);
-      node.propSlot.rotation.y += dt * 1.8;
-      node.propSlot.position.y = 2.0 + Math.sin(elapsed * 3.0 + i) * 0.14;
-      node.npc?.mixer.update(dt);
-    }
-    if (this.dropoffGroup.visible) {
-      this.dropoffRing.scale.setScalar(pulse);
-      for (const npc of this.dropoffNpcs) {
-        if (npc.group.visible) npc.mixer.update(dt);
+      if (hasView) {
+        const dx = node.group.position.x - viewX!;
+        const dz = node.group.position.z - viewZ!;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > ringCullSq) continue;
+        node.ring.scale.setScalar(pulse);
+        node.propSlot.rotation.y += dt * 1.8;
+        node.propSlot.position.y = 2.0 + Math.sin(elapsed * 3.0 + i) * 0.14;
+        if (dSq <= animCullSq) node.npc?.mixer.update(dt);
+      } else {
+        node.ring.scale.setScalar(pulse);
+        node.propSlot.rotation.y += dt * 1.8;
+        node.propSlot.position.y = 2.0 + Math.sin(elapsed * 3.0 + i) * 0.14;
+        node.npc?.mixer.update(dt);
       }
     }
-    this.constructionWorker?.mixer.update(dt);
+    if (this.dropoffGroup.visible) {
+      const dropDx = hasView ? this.dropoffGroup.position.x - viewX! : 0;
+      const dropDz = hasView ? this.dropoffGroup.position.z - viewZ! : 0;
+      const dropDSq = dropDx * dropDx + dropDz * dropDz;
+      if (!hasView || dropDSq <= ringCullSq) {
+        this.dropoffRing.scale.setScalar(pulse);
+      }
+      if (!hasView || dropDSq <= animCullSq) {
+        for (const npc of this.dropoffNpcs) {
+          if (npc.group.visible) npc.mixer.update(dt);
+        }
+      }
+    }
+    if (this.constructionWorker) {
+      if (!hasView) {
+        this.constructionWorker.mixer.update(dt);
+      } else {
+        const dx = this.constructionWorker.group.position.x - viewX!;
+        const dz = this.constructionWorker.group.position.z - viewZ!;
+        if (dx * dx + dz * dz <= animCullSq) this.constructionWorker.mixer.update(dt);
+      }
+    }
   }
 
   public getCompassTarget(px: number, pz: number, pyaw: number): {

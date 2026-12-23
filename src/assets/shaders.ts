@@ -1307,6 +1307,7 @@ export function createCinematicGradeShader(): {
     uGlobalNight: { value: number };
     uSpeedRatio: { value: number };
     uShaderQuality: { value: number };
+    uGradeEnabled: { value: number };
   };
   vertexShader: string;
   fragmentShader: string;
@@ -1318,6 +1319,7 @@ export function createCinematicGradeShader(): {
       uGlobalNight: WORLD_SHADER_UNIFORMS.uGlobalNight,
       uSpeedRatio: WORLD_SHADER_UNIFORMS.uSpeedRatio,
       uShaderQuality: WORLD_SHADER_UNIFORMS.uShaderQuality,
+      uGradeEnabled: { value: 1.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -1332,42 +1334,48 @@ export function createCinematicGradeShader(): {
       uniform float uGlobalNight;
       uniform float uSpeedRatio;
       uniform float uShaderQuality;
+      uniform float uGradeEnabled;
       varying vec2 vUv;
 
       void main() {
-        vec2 centered = vUv - 0.5;
-        float dist = length(centered);
         vec3 col = texture2D(tDiffuse, vUv).rgb;
 
-        // Lightweight outer-edge radial speed blur when sprinting / descending fast (HIGH only)
-        float blurAmt = uShaderQuality >= 1.5
-          ? smoothstep(0.32, 0.85, dist) * smoothstep(0.35, 1.0, uSpeedRatio) * 0.012
-          : 0.0;
-        if (blurAmt > 0.0005) {
-          vec2 dir = centered * blurAmt;
-          vec3 s1 = texture2D(tDiffuse, vUv - dir * 0.5).rgb;
-          vec3 s2 = texture2D(tDiffuse, vUv - dir).rgb;
-          vec3 s3 = texture2D(tDiffuse, vUv + dir * 0.5).rgb;
-          col = col * 0.40 + (s1 + s2 + s3) * 0.20;
+        if (uGradeEnabled > 0.5) {
+          vec2 centered = vUv - 0.5;
+          float dist = length(centered);
+
+          // Lightweight outer-edge radial speed blur when sprinting / descending fast (HIGH only)
+          float blurAmt = uShaderQuality >= 1.5
+            ? smoothstep(0.32, 0.85, dist) * smoothstep(0.35, 1.0, uSpeedRatio) * 0.012
+            : 0.0;
+          if (blurAmt > 0.0005) {
+            vec2 dir = centered * blurAmt;
+            vec3 s1 = texture2D(tDiffuse, vUv - dir * 0.5).rgb;
+            vec3 s2 = texture2D(tDiffuse, vUv - dir).rgb;
+            vec3 s3 = texture2D(tDiffuse, vUv + dir * 0.5).rgb;
+            col = col * 0.40 + (s1 + s2 + s3) * 0.20;
+          }
+
+          // Subtle filmic contrast & vibrancy (HDR-safe: never invert values > 1.0)
+          float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          col = max(mix(vec3(luma), col, 1.08), vec3(0.0));
+          vec3 c01 = clamp(col, 0.0, 1.0);
+          vec3 curved = c01 * c01 * (3.0 - 2.0 * c01);
+          col = max(col + (curved - c01) * 0.14, vec3(0.0));
+
+          // Time-of-day grading (golden sunset warmth / cool night shadows)
+          col = mix(col, col * vec3(1.05, 0.99, 0.93), uGlobalEvening * 0.45);
+          col = mix(col, col * vec3(0.93, 0.98, 1.06), uGlobalNight * 0.35);
+
+          // Subtle vignette (tightens slightly at high speed)
+          float vigStrength = mix(0.11, 0.26, uSpeedRatio);
+          float vig = 1.0 - smoothstep(0.44, 0.96, dist) * vigStrength;
+          col *= vig;
         }
 
-        // Subtle filmic contrast & vibrancy (HDR-safe: never invert values > 1.0)
-        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col = max(mix(vec3(luma), col, 1.08), vec3(0.0));
-        vec3 c01 = clamp(col, 0.0, 1.0);
-        vec3 curved = c01 * c01 * (3.0 - 2.0 * c01);
-        col = max(col + (curved - c01) * 0.14, vec3(0.0));
-
-        // Time-of-day grading (golden sunset warmth / cool night shadows)
-        col = mix(col, col * vec3(1.05, 0.99, 0.93), uGlobalEvening * 0.45);
-        col = mix(col, col * vec3(0.93, 0.98, 1.06), uGlobalNight * 0.35);
-
-        // Subtle vignette (tightens slightly at high speed)
-        float vigStrength = mix(0.11, 0.26, uSpeedRatio);
-        float vig = 1.0 - smoothstep(0.44, 0.96, dist) * vigStrength;
-        col *= vig;
-
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   };

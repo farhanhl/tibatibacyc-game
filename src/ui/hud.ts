@@ -198,6 +198,9 @@ export class HudController {
   private lastCompassLabel = '';
   private lastCompassDist = '';
   private lastCompassKind = '';
+  private lastStaminaStr = '';
+  private lastProgressStr = '';
+  private lastDotCoords: string[] = [];
   private isFreeRoamMode = false;
   private currentMode: GameMode = 'race';
   private currentDifficulty: CareerDifficulty = 'medium';
@@ -223,6 +226,9 @@ export class HudController {
     this.lastCompassDist = '';
     this.lastCompassKind = '';
     this.lastDismountLabel = '';
+    this.lastStaminaStr = '';
+    this.lastProgressStr = '';
+    this.lastDotCoords = [];
     this.setMode(this.currentMode);
     this.setDifficulty(this.currentDifficulty);
     this.updateGarageStats(this.currentBike);
@@ -734,6 +740,7 @@ export class HudController {
 
     this.minimapRidersEl.innerHTML = '';
     this.riderDots.length = 0;
+    this.lastDotCoords.length = 0;
     for (const r of racers) {
       const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       dot.setAttribute('r', r.isPlayer ? '4.4' : '2.7');
@@ -744,6 +751,22 @@ export class HudController {
       }
       this.minimapRidersEl.appendChild(dot);
       this.riderDots.push(dot);
+    }
+  }
+
+  private setStaminaRatio(ratio: number): void {
+    const s = Math.max(0, Math.min(1, ratio)).toFixed(3);
+    if (s !== this.lastStaminaStr) {
+      this.lastStaminaStr = s;
+      this.staminaFillEl.style.transform = `scaleX(${s})`;
+    }
+  }
+
+  private setProgressRatio(ratio: number): void {
+    const s = Math.max(0, Math.min(1, ratio)).toFixed(3);
+    if (s !== this.lastProgressStr) {
+      this.lastProgressStr = s;
+      this.progressFillEl.style.transform = `scaleX(${s})`;
     }
   }
 
@@ -1133,7 +1156,7 @@ export class HudController {
       this.lastRpm = rpmStr;
       this.cadenceEl.textContent = rpmStr;
     }
-    this.staminaFillEl.style.transform = `scaleX(${player.stamina.toFixed(3)})`;
+    this.setStaminaRatio(player.stamina);
 
     const rankStr = ordinal(player.rank);
     if (rankStr !== this.lastRank) {
@@ -1152,7 +1175,7 @@ export class HudController {
       this.districtEl.textContent = secLabel;
     }
     const totalDist = track.length * sim.totalLaps;
-    this.progressFillEl.style.width = `${Math.min(100, (player.totalS / totalDist) * 100).toFixed(1)}%`;
+    this.setProgressRatio(player.totalS / totalDist);
 
     const timerStr = formatTime(sim.raceTime);
     if (timerStr !== this.lastTimer) {
@@ -1575,7 +1598,11 @@ export class HudController {
     }
 
     const kmh = Math.round(player.speed * 3.6);
-    this.speedEl.textContent = String(kmh).padStart(2, '0');
+    const speedStr = String(kmh).padStart(2, '0');
+    if (speedStr !== this.lastSpeed) {
+      this.lastSpeed = speedStr;
+      this.speedEl.textContent = speedStr;
+    }
     track.sampleRacerPose(player, this.tmpSample);
     const rpm =
       player.coasting && player.bikeType !== 'fixie'
@@ -1590,8 +1617,12 @@ export class HudController {
                 130
               )
             );
-    this.cadenceEl.textContent = String(rpm).padStart(2, '0');
-    this.staminaFillEl.style.transform = `scaleX(${player.stamina.toFixed(3)})`;
+    const rpmStr = String(rpm).padStart(2, '0');
+    if (rpmStr !== this.lastRpm) {
+      this.lastRpm = rpmStr;
+      this.cadenceEl.textContent = rpmStr;
+    }
+    this.setStaminaRatio(player.stamina);
 
     const rankStr = ordinal(player.rank);
     if (rankStr !== this.lastRank) {
@@ -1612,17 +1643,24 @@ export class HudController {
       this.districtEl.textContent = districtLabel;
     }
 
-    const pct = Math.min(100, Math.max(0, (player.totalS / (track.length * totalLaps)) * 100));
-    this.progressFillEl.style.width = `${pct.toFixed(1)}%`;
+    this.setProgressRatio(player.totalS / (track.length * totalLaps));
     this.updateDraftMeter(player.draftMeter ?? 0, true);
 
-    this.timerEl.textContent = formatTime(raceTime);
+    const timerStr = formatTime(raceTime);
+    if (timerStr !== this.lastTimer) {
+      this.lastTimer = timerStr;
+      this.timerEl.textContent = timerStr;
+    }
     const leader = racers.reduce((best, r) => (r.totalS > best.totalS ? r : best), racers[0]);
-    if (leader.id === player.id) {
-      this.gapEl.textContent = t('hud_leading_peloton');
-    } else {
-      const gapSec = Math.max(0, (leader.totalS - player.totalS) / Math.max(10, player.speed));
-      this.gapEl.textContent = t('hud_leader_gap', { sec: gapSec.toFixed(1) });
+    const gapStr =
+      leader.id === player.id
+        ? t('hud_leading_peloton')
+        : t('hud_leader_gap', {
+            sec: Math.max(0, (leader.totalS - player.totalS) / Math.max(10, player.speed)).toFixed(1),
+          });
+    if (gapStr !== this.lastGap) {
+      this.lastGap = gapStr;
+      this.gapEl.textContent = gapStr;
     }
 
     // Update Minimap Rider Dots
@@ -1632,8 +1670,14 @@ export class HudController {
       if (!dot) continue;
       track.sampleRacerPose(r, this.tmpSample);
       const [mx, my] = track.worldToMinimap(this.tmpSample.pos);
-      dot.setAttribute('cx', mx.toFixed(1));
-      dot.setAttribute('cy', my.toFixed(1));
+      const mxStr = mx.toFixed(1);
+      const myStr = my.toFixed(1);
+      const coordKey = `${mxStr},${myStr}`;
+      if (coordKey !== this.lastDotCoords[i]) {
+        this.lastDotCoords[i] = coordKey;
+        dot.setAttribute('cx', mxStr);
+        dot.setAttribute('cy', myStr);
+      }
     }
   }
 
@@ -1717,7 +1761,7 @@ export class HudController {
       this.lastRpm = rpmStr;
       this.cadenceEl.textContent = rpmStr;
     }
-    this.staminaFillEl.style.transform = `scaleX(${r.stamina.toFixed(3)})`;
+    this.setStaminaRatio(r.stamina);
 
     const zoneLabel = localizeFreeRoamZone(sim.currentZone);
     if (zoneLabel !== this.lastDistrict) {
@@ -1811,7 +1855,7 @@ export class HudController {
 
     const totalSteps = route.checkpoints.length + 1;
     const doneSteps = btw.checkpointIdx + (btw.arrived ? 1 : 0);
-    this.progressFillEl.style.width = `${Math.min(100, (doneSteps / totalSteps) * 100).toFixed(1)}%`;
+    this.setProgressRatio(doneSteps / totalSteps);
 
     const neatPct = Math.round(btw.neatness * 100);
     const timerStr = `${neatPct}%`;
@@ -1902,7 +1946,7 @@ export class HudController {
       this.lapEl.textContent = lapStr;
     }
 
-    this.progressFillEl.style.width = `${Math.min(100, (secLeft / 180) * 100).toFixed(1)}%`;
+    this.setProgressRatio(secLeft / 180);
 
     const revStr = `${kopling.revenue} ${t('kopling_rev_unit')}`;
     if (revStr !== this.lastTimer) {
@@ -1989,7 +2033,7 @@ export class HudController {
       this.lastRpm = rpmStr;
       this.cadenceEl.textContent = rpmStr;
     }
-    this.staminaFillEl.style.transform = `scaleX(${r.stamina.toFixed(3)})`;
+    this.setStaminaRatio(r.stamina);
 
     const secLeft = Math.max(0, courier.timeLeft);
     const timeMain = `${Math.floor(secLeft / 60)}:${String(Math.floor(secLeft % 60)).padStart(2, '0')}`;
@@ -2012,7 +2056,7 @@ export class HudController {
       this.districtEl.textContent = zoneLabel;
     }
 
-    this.progressFillEl.style.width = `${Math.min(100, (secLeft / 90) * 100).toFixed(1)}%`;
+    this.setProgressRatio(secLeft / 90);
 
     const scoreStr = `${courier.score} ${t('courier_pts_unit')}`;
     if (scoreStr !== this.lastTimer) {
@@ -2150,7 +2194,7 @@ export class HudController {
       this.lastRpm = rpmStr;
       this.cadenceEl.textContent = rpmStr;
     }
-    this.staminaFillEl.style.transform = `scaleX(${r.stamina.toFixed(3)})`;
+    this.setStaminaRatio(r.stamina);
 
     const lapStr = t('hud_freeroam_dist', { km: sim.stats.distanceKm.toFixed(2) });
     if (lapStr !== this.lastLap) {
@@ -2533,15 +2577,23 @@ export class HudController {
     }
 
     const kmh = Math.round(player.speed * 3.6);
-    this.speedEl.textContent = String(kmh).padStart(2, '0');
+    const speedStr = String(kmh).padStart(2, '0');
+    if (speedStr !== this.lastSpeed) {
+      this.lastSpeed = speedStr;
+      this.speedEl.textContent = speedStr;
+    }
     const rpm =
       player.coasting && player.bikeType !== 'fixie'
         ? 0
         : player.speed < 0.3
           ? 0
           : Math.round(THREE.MathUtils.clamp(44 + player.speed * 3.1 + (player.sprinting ? 18 : 0), 0, 130));
-    this.cadenceEl.textContent = String(rpm).padStart(2, '0');
-    this.staminaFillEl.style.transform = `scaleX(${player.stamina.toFixed(3)})`;
+    const rpmStr = String(rpm).padStart(2, '0');
+    if (rpmStr !== this.lastRpm) {
+      this.lastRpm = rpmStr;
+      this.cadenceEl.textContent = rpmStr;
+    }
+    this.setStaminaRatio(player.stamina);
 
     const rankStr = ordinal(player.rank);
     if (rankStr !== this.lastRank) {
@@ -2566,10 +2618,13 @@ export class HudController {
       this.districtEl.textContent = sectorLabel;
     }
 
-    const pct = Math.min(100, Math.max(0, (player.totalS / track.length) * 100));
-    this.progressFillEl.style.width = `${pct.toFixed(1)}%`;
+    this.setProgressRatio(player.totalS / track.length);
 
-    this.timerEl.textContent = formatTime(sim.raceTime);
+    const timerStr = formatTime(sim.raceTime);
+    if (timerStr !== this.lastTimer) {
+      this.lastTimer = timerStr;
+      this.timerEl.textContent = timerStr;
+    }
     if (sim.currentSurface === 'mud') {
       this.gapEl.textContent =
         player.bikeType === 'mtb' || player.bikeType === 'gravel'
