@@ -2416,17 +2416,9 @@ function main(): void {
 
         onReady();
         try {
-          if (typeof renderer.compileAsync === 'function') {
-            await renderer.compileAsync(scene, camera);
-          } else {
-            renderer.compile(scene, camera);
-          }
+          renderer.compile(scene, camera);
         } catch {
-          try {
-            renderer.compile(scene, camera);
-          } catch {
-            // ignore compile errors on older drivers
-          }
+          // ignore compile errors on older drivers
         }
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
