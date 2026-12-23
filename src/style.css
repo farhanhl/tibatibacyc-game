@@ -2486,46 +2486,6 @@ canvas.cam-dragging {
   gap: 8px;
 }
 
-.quality-spec-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-  margin: 8px 0 10px;
-}
-
-.quality-spec-chip {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 6px 4px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  text-align: center;
-}
-
-.quality-spec-chip span {
-  font-family: var(--font-mono);
-  font-size: 0.56rem;
-  letter-spacing: 0.08em;
-  color: rgba(203, 213, 225, 0.72);
-}
-
-.quality-spec-chip strong {
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  color: #f8fafc;
-  line-height: 1.15;
-}
-
-@media (max-width: 560px) {
-  .quality-spec-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 .settings-mini-btn {
   display: inline-flex;
   align-items: center;

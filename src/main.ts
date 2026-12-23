@@ -3997,18 +3997,15 @@ function main(): void {
   const QUALITY_CATALOG: Array<{
     id: QualityPreset;
     nameKey: 'quality_ringan_name' | 'quality_standar_name' | 'quality_tinggi_name';
-    tagKey: 'quality_ringan_tag' | 'quality_standar_tag' | 'quality_tinggi_tag';
   }> = [
-    { id: 'ringan', nameKey: 'quality_ringan_name', tagKey: 'quality_ringan_tag' },
-    { id: 'standar', nameKey: 'quality_standar_name', tagKey: 'quality_standar_tag' },
-    { id: 'tinggi', nameKey: 'quality_tinggi_name', tagKey: 'quality_tinggi_tag' },
+    { id: 'ringan', nameKey: 'quality_ringan_name' },
+    { id: 'standar', nameKey: 'quality_standar_name' },
+    { id: 'tinggi', nameKey: 'quality_tinggi_name' },
   ];
   const qualitySlideEl = document.getElementById('quality-slide');
   const qualityNameEl = document.getElementById('quality-name');
-  const qualityTagEl = document.getElementById('quality-tag');
   const qualityCounterEl = document.getElementById('quality-counter');
   const qualityDotsEl = document.getElementById('quality-dots');
-  const qualitySpecGridEl = document.getElementById('quality-spec-grid');
   let qualityDotBtns: HTMLButtonElement[] = [];
 
   const syncQualityCarouselUI = (dir: -1 | 0 | 1 = 0): void => {
@@ -4017,35 +4014,8 @@ function main(): void {
       QUALITY_CATALOG.findIndex((q) => q.id === qualityPreset)
     );
     const entry = QUALITY_CATALOG[idx];
-    const cfg = GRAPHICS_QUALITY_CONFIG[entry.id];
-    const mobile = isMobileTouch();
     if (qualityNameEl) qualityNameEl.textContent = t(entry.nameKey);
-    if (qualityTagEl) qualityTagEl.textContent = t(entry.tagKey);
     if (qualityCounterEl) qualityCounterEl.textContent = `${idx + 1} / ${QUALITY_CATALOG.length}`;
-    if (qualitySpecGridEl) {
-      const dprVal = Math.min(window.devicePixelRatio || 1, mobile ? cfg.maxDprMobile : cfg.maxDprDesktop);
-      const shadowVal = cfg.shadowsEnabled
-        ? `${mobile ? cfg.shadowMapMobile : cfg.shadowMapDesktop}px`
-        : t('qspec_off');
-      const glslVal =
-        cfg.shaderTier === 0 ? t('qspec_fast') : cfg.shaderTier === 1 ? t('qspec_std') : t('qspec_full');
-      const postVal =
-        cfg.bloomMode === 'off'
-          ? t('qspec_off')
-          : cfg.bloomMode === 'night'
-            ? t('qspec_grade_night')
-            : t('qspec_full_bloom');
-      const specs: Array<[string, string]> = [
-        [t('qspec_res'), `${dprVal.toFixed(2)}×`],
-        [t('qspec_shadow'), shadowVal],
-        [t('qspec_glsl'), glslVal],
-        [t('qspec_post'), postVal],
-        [t('qspec_view'), `${cfg.cullDist}m`],
-      ];
-      qualitySpecGridEl.innerHTML = specs
-        .map(([k, v]) => `<div class="quality-spec-chip"><span>${k}</span><strong>${v}</strong></div>`)
-        .join('');
-    }
     qualityDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
     triggerSlideAnim(qualitySlideEl, dir);
   };
@@ -4078,14 +4048,12 @@ function main(): void {
   const LANG_CATALOG: Array<{
     id: Language;
     nameKey: 'lang_en_name' | 'lang_id_name';
-    tagKey: 'lang_en_tag' | 'lang_id_tag';
   }> = [
-    { id: 'id', nameKey: 'lang_id_name', tagKey: 'lang_id_tag' },
-    { id: 'en', nameKey: 'lang_en_name', tagKey: 'lang_en_tag' },
+    { id: 'id', nameKey: 'lang_id_name' },
+    { id: 'en', nameKey: 'lang_en_name' },
   ];
   const langSlideEl = document.getElementById('lang-slide');
   const langNameEl = document.getElementById('lang-name');
-  const langTagEl = document.getElementById('lang-tag');
   const langCounterEl = document.getElementById('lang-counter');
   const langDotsEl = document.getElementById('lang-dots');
   let langDotBtns: HTMLButtonElement[] = [];
@@ -4098,7 +4066,6 @@ function main(): void {
     );
     const entry = LANG_CATALOG[idx];
     if (langNameEl) langNameEl.textContent = t(entry.nameKey);
-    if (langTagEl) langTagEl.textContent = t(entry.tagKey);
     if (langCounterEl) langCounterEl.textContent = `${idx + 1} / ${LANG_CATALOG.length}`;
     langDotBtns.forEach((d, i) => d.classList.toggle('active', i === idx));
     triggerSlideAnim(langSlideEl, dir);
